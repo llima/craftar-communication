@@ -70,6 +70,18 @@ test('older ones come by themselves while the page has room, once each, and stop
   w.says('n1', 'n2', 'n3', 'Too many requests. Try again at 11:20.')
 })
 
+test('the first page read again keeps the older ones, and does not ask for them again', async () => {
+  w.answer = (name, i) => (name !== 'cc.history' ? { items: [], before: null }
+    : i.before === null ? { items: [sent({ title: 'new' })], before: 9, say: null } : { items: [sent({ conversation: 'c2', title: 'old' })], before: null, say: null })
+  await w.tab('History')
+  await settle(20)
+  await w.tab('Team')
+  await w.tab('History')
+  await settle(20)
+  assert.deepEqual(w.of('cc.history').map((i) => i.before), [null, 9, null])
+  w.says('new', 'old')
+})
+
 test('a full page asks for more only near its end', async () => {
   w.answer = (name) => (name !== 'cc.history' ? { ok: true } : { items: [sent({ title: 'x'.repeat(400) })], before: 5, say: null })
   await w.tab('History')
@@ -141,6 +153,9 @@ test('a conversation brings its older messages, and says when it could not', asy
   await w.click('one')
   w.says('The service did not answer.')
   assert.deepEqual(w.of('cc.conversation').map((i) => i.older), [0, 1])
+  w.place().dispatch('scroll')
+  await settle()
+  assert.equal(w.of('cc.conversation').length, 2, 'not at each scroll')
   fail = false
   await w.show()
   await settle(20)

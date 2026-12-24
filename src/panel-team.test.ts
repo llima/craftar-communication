@@ -113,6 +113,8 @@ test('Remove refused is told beside the question, which stays', async () => {
   // Somebody else took them out meanwhile
   await w.show({ people: [someone('Ana', { me: true, role: 'owner' })] })
   w.not('Remove Ben')
+  await w.show()
+  w.not('Remove Ben from acme?')
 })
 
 test('a person: their role, their computers, and a code when they have none', async () => {
@@ -175,6 +177,15 @@ test('the days: what a shorter time deletes is counted before the button is ther
   await settle()
   w.says('Too many requests.')
   assert.equal(w.buttons()[0], '-Change')
+  // The count of a number that was left comes after that of the one that is there
+  await w.types('90', 330)
+  const late = count
+  await w.types('45', 330)
+  count({ count: 7, say: null })
+  await settle()
+  late({ count: 41, say: null })
+  await settle()
+  w.says('This deletes 7 messages now')
   await w.types('')
   await w.show()
   await w.click('Change')
@@ -226,7 +237,8 @@ test('Changes: the approved ones, and the older ones near the end of the page', 
   w.place().dispatch('scroll')
   await settle()
   w.says('Ben joined')
-  // The first page read again keeps what came after it
+  // The first page read again keeps what came after it, wherever the page is
+  w.place().scrollTop = 0
   await w.show()
   w.says('Ben joined')
 })
