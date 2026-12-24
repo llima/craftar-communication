@@ -419,8 +419,7 @@ async function applyInviteRevoked(state: LogState, record: InviteRevokedRecord, 
 
   const invite = state.invites.find(i => i.id === record.invite)
   if (!invite) throw new Refused('invite_closed', 'invite')
-  const currentEpoch = state.epochs[state.epochs.length - 1].number
-  if (invite.state !== 'open' || invite.epoch !== currentEpoch) throw new Refused('invite_closed', 'invite')
+  if (!isOpen(state, invite)) throw new Refused('invite_closed', 'invite')
 
   if (signerPerson.role !== 'owner' && signerPerson.id !== invite.by) throw new Refused('forbidden', 'by')
 
@@ -435,9 +434,7 @@ async function applyJoin(state: LogState, record: JoinRecord, hash: string, oute
   const seq = record.seq
   const invite = state.invites.find(i => i.id === record.invite)
   if (!invite) throw new Refused('invite_closed', 'invite')
-  if (invite.state !== 'open') throw new Refused('invite_closed', 'invite')
-  const currentEpoch = state.epochs[state.epochs.length - 1].number
-  if (invite.epoch !== currentEpoch) throw new Refused('invite_closed', 'epoch')
+  if (!isOpen(state, invite)) throw new Refused('invite_closed', 'invite')
 
   await verifyPayload('log', invite.key, { payload: outer['payload'] as string, sig: outer['sig'] as string })
   await verifyPayload('log', record.machine.sign, { payload: outer['payload'] as string, sig: outer['machineSig'] as string })
@@ -642,7 +639,14 @@ async function applyTeamDeleted(state: LogState, record: TeamDeletedRecord, hash
   return { state: newState, record, hash }
 }
 
+// Not used, not revoked, of the current epoch; and one made for another person only while they have no machine
+function isOpen(s: LogState, i: LogState['invites'][0]): boolean {
+  if (i.state !== 'open' || i.epoch !== s.epochs[s.epochs.length - 1].number) return false
+  if (i.kind === 'member' || i.by === i.person) return true
+  return !s.machines.some(m => m.person === i.person && isCurrent(m, s.seq))
+}
+
+// Expiry is the server's: the log judges no clock
 export function openInvites(s: LogState): LogState['invites'] {
-  const currentEpoch = s.epochs[s.epochs.length - 1]?.number ?? 0
-  return s.invites.filter(inv => inv.state === 'open' && inv.epoch === currentEpoch)
+  return s.invites.filter(i => isOpen(s, i))
 }

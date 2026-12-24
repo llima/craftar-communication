@@ -85,6 +85,26 @@
       "sign": "Td-ukUeuGmdMVja9s12tfIPcuYWEXhab9fYXzLBFnms",
       "box": null
     },
+    "invite bob4": {
+      "id": "7kK_c6lYtCXb89j03qCJ_w",
+      "sign": "s0G6LSGfDZaLovtSY3oQRD1A1htNc9uEtq2lpLwawqs",
+      "box": null
+    },
+    "bob4": {
+      "id": "zkTRoOSnAPvbU09Xr9R3zg",
+      "sign": "rQC3VIIAj1rHH5LjRgMTzdULp0JEWk4QTL_p8mWjHW8",
+      "box": "VFeF74_waW6Ai2qPsH7hZLkprfAWBlw4sY4f1ZtvNwg"
+    },
+    "invite bob5": {
+      "id": "zdeKLEKpmXkkqUc9QO45ww",
+      "sign": "dnVoO6WNI7kQuhc3AiSjaP33aNSQfrd8Rc8YTf1oSgg",
+      "box": null
+    },
+    "bob5": {
+      "id": "bokJbfD8mvusOHMnFB8Etw",
+      "sign": "a95Tx8O2Rfs0T-oFEKv7WOt0kAOQzJtdgQaZCmHS690",
+      "box": "Ri410N33v3BKykqYvFgUyFH9HkcRaUBcIDrAio9X2iw"
+    },
     "invite old": {
       "id": "rNBWobA9XZc5-dfvFiNH9A",
       "sign": "PvwhfZVwiq4PJDBcpYFnra1sNy7iuO0xjXY25vxiJ9g",

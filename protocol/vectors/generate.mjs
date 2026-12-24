@@ -1183,6 +1183,20 @@ function generateLogJson() {
   refuse('an invitation of an unknown kind', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.kind = 'owner' })
   refuse('an invitation with a date that does not exist', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.expiresAt = '2026-02-30T10:00:00Z' })
 
+  // two machine invitations from an owner: the first machine that enters closes the other
+  const bothInvited = add(backInvited, invite(backInvited, 'alice1', 'bob4', 'bob'))
+  const cameBack = add(bothInvited, join(bothInvited, 'bob3', 'bob3'))
+  accept('two invitations for a person with no machine, and the first one enters', cameBack)
+  refuse('the second one, once the person has a machine', 'invite_closed', cameBack, join(cameBack, 'bob4', 'bob4'))
+  refuse('invite-revoked of the second one, once the person has a machine', 'invite_closed', cameBack, revoke(cameBack, 'alice1', 'bob4'))
+  addCase({ name: 'openInvites with two for a person with no machine', op: 'openInvites', in: { state: bothInvited.st }, out: { invites: bothInvited.st.invites.slice(-2) } })
+  addCase({ name: 'openInvites without the second one, once the person has a machine', op: 'openInvites', in: { state: cameBack.st }, out: { invites: [] } })
+  const ownInvited = add(cameBack, invite(cameBack, 'bob3', 'bob5', 'bob'))
+  accept('the person who came back invites their own next machine', add(ownInvited, join(ownInvited, 'bob5', 'bob5')))
+  const ownFirst = add(bobInvites, invite(bobInvites, 'bob1', 'bob3', 'bob'))
+  const ownBoth = add(ownFirst, join(ownFirst, 'bob2', 'bob2'))
+  accept('two invitations a person made for themselves, both used', add(ownBoth, join(ownBoth, 'bob3', 'bob3')))
+
   // machineSig and the outer record
   for (const [name, t, d] of [['settings', two, settings(two, 'alice1', 30)], ['genesis', null, genesisDraft()], ['invite', two, invite(two, 'alice1', 'carol')]]) {
     refuse(`machineSig on ${name}`, 'unknown_field', t, d, (p, x) => { x.machineSeed = actors.alice1.sign })
