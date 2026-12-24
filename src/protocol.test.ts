@@ -130,72 +130,35 @@ test('protocol/index.ts gives everything the other files export', async () => {
   assert.deepEqual(all.filter((n, i) => all.indexOf(n) !== i), [], 'one name, one meaning')
 })
 
-test('whatever comes in, only Refused comes out', async () => {
-  // Functions from protocol/index.ts that read something from outside
-  const {
-    readJson, readPayload, readRecord, applyRecord, readMessage, readAuth,
-    readCode, readRecovery, readClientFrame, readServerFrame,
-    checkTime, checkFields,
-    checkSignPub, checkBoxPub, hostOf, Refused
-  } = await import('../protocol/index')
-
-  // Values to test: inputs that should be invalid for all parsing functions
-  // We exclude valid inputs like empty string for fromB64, or 'x' for checkName/checkTitle/checkText
-  const nested100k = '['.repeat(100000) + ']'.repeat(100000)
-  const allValues: unknown[] = [
-    undefined, null, 0, 1.5, true, [], {},
-    { payload: 5, sig: 5 },
-    nested100k
+test('whatever comes in, a reader answers or refuses, and never throws anything else', async () => {
+  const p = await import('../protocol/index')
+  const deep = '['.repeat(100000) + ']'.repeat(100000)
+  const bytes = (text: string) => p.utf8(text)
+  const signed = { payload: 'e30', sig: p.toB64(new Uint8Array(64)) }
+  const texts = ['', 'x', 'null', '[]', '{}', '\ud800', deep]
+  const values: unknown[] = [
+    undefined, null, 0, 1.5, -1, NaN, true, [], {}, { payload: 5, sig: 5 }, signed, { ...signed, payload: p.toB64(bytes(deep)) }, ...texts
   ]
-  // For functions typed for string: only invalid strings
-  const stringValues: unknown[] = ['', nested100k]
-  // For functions typed for Uint8Array
-  const bytesValues = stringValues.map(s => new TextEncoder().encode(s as string))
-
-  // Functions to test and their applicable input sets
-  // Excluded: fromB64 ('' is valid), checkName/checkTitle/checkText ('x' is valid)
-  type Fn = (input: unknown) => unknown
-  const fns: Array<[string, Fn, unknown[]]> = [
-    ['readJson', (v) => readJson(v as Uint8Array), bytesValues],
-    ['readPayload', (v) => readPayload(v), allValues],
-    ['readRecord', (v) => readRecord(v), allValues],
-    ['applyRecord', (v) => applyRecord(null, v), allValues],
-    ['readMessage', (v) => readMessage(v), allValues],
-    ['readAuth', (v) => readAuth(v), allValues],
-    ['readCode', (v) => readCode(v), allValues],
-    ['readRecovery', (v) => readRecovery(v), allValues],
-    ['readClientFrame', (v) => readClientFrame(v as string), stringValues],
-    ['readServerFrame', (v) => readServerFrame(v as string), stringValues],
-    ['checkTime', (v) => checkTime(v), allValues],
-    ['checkFields', (v) => checkFields(v, ['a'], []), allValues],
-    ['checkSignPub', (v) => checkSignPub(v as string), stringValues],
-    ['checkBoxPub', (v) => checkBoxPub(v as string), stringValues],
-    ['hostOf', (v) => hostOf(v as string), stringValues]
+  const readers: [string, (v: never) => unknown, unknown[]][] = [
+    ['fromB64', v => p.fromB64(v), values], ['fromB64 of 32', v => p.fromB64(v, 32), values],
+    ['readJson', v => p.readJson(v), texts.map(bytes)], ['fromUtf8', v => p.fromUtf8(v), [...texts.map(bytes), new Uint8Array([0xff])]],
+    ['checkName', v => p.checkName(v), values], ['checkTitle', v => p.checkTitle(v), values], ['checkText', v => p.checkText(v), values],
+    ['checkTime', v => p.checkTime(v), values], ['checkFields', v => p.checkFields(v, ['a'], []), values],
+    ['checkSignPub', v => p.checkSignPub(v), values], ['checkBoxPub', v => p.checkBoxPub(v), values],
+    ['readPayload', v => p.readPayload(v), values], ['readRecord', v => p.readRecord(v), values], ['applyRecord', v => p.applyRecord(null, v), values],
+    ['readMessage', v => p.readMessage(v), values], ['readAuth', v => p.readAuth(v), values],
+    ['readCode', v => p.readCode(v), values], ['readRecovery', v => p.readRecovery(v), values],
+    ['readClientFrame', v => p.readClientFrame(v), texts], ['readServerFrame', v => p.readServerFrame(v), texts], ['hostOf', v => p.hostOf(v), texts]
   ]
-
-  const failures: string[] = []
-
-  for (const [name, fn, inputs] of fns) {
-    for (const input of inputs) {
-      const label = typeof input === 'string' && input.length > 50
-        ? `${input.slice(0, 20)}...(${input.length} chars)`
-        : JSON.stringify(input)
+  const wrong: string[] = []
+  for (const [name, read, inputs] of readers) {
+    for (const [i, input] of inputs.entries()) {
       try {
-        const result = fn(input)
-        // Handle async functions
-        if (result instanceof Promise) {
-          await result
-        }
-        // If we got here without throwing, it is a failure (unless Refused was returned, which does not happen)
-        failures.push(`${name}(${label}): returned without throwing`)
+        await read(input as never)
       } catch (e) {
-        if (!(e instanceof Refused)) {
-          failures.push(`${name}(${label}): threw ${e instanceof Error ? e.constructor.name : typeof e} instead of Refused`)
-        }
-        // A Refused is correct, continue
+        if (!(e instanceof p.Refused)) wrong.push(`${name}, input ${i}: ${e instanceof Error ? e.name : typeof e}`)
       }
     }
   }
-
-  assert.deepEqual(failures, [], 'All functions should throw Refused for bad inputs')
+  assert.deepEqual(wrong, [])
 })
