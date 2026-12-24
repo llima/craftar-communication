@@ -1,0 +1,113 @@
+// The only file that makes elements. A drawing is described whole and laid over the one on the screen: what stays keeps its
+// element, and so its scroll, its focus and what is being typed. Text goes in as text, never as markup.
+
+import { around, guard, type Guarded } from './press'
+
+export type Props = {
+  /** What makes this one the same as in the drawing before */
+  key?: string
+  class?: string
+  label?: string
+  title?: string
+  role?: string
+  placeholder?: string
+  /** Of a field: put in when it is made, and again only when `fresh` changes. What the person typed stays. */
+  value?: string
+  fresh?: string
+  type?: string
+  disabled?: boolean
+  pressed?: boolean
+  /** The name of a text that a button waits for: `Guarded.seen` */
+  read?: string
+  /** What the person's press asks of the worker: only through `guard` */
+  press?: Omit<Guarded, 'seen'> & { seen?: string }
+  /** What only changes the page */
+  click?: () => void
+  input?: (value: string) => void
+  /** Fixed attributes of a drawing of ours, never a value that came from a person */
+  svg?: Record<string, string>
+}
+export type Node_ = { tag: string; props: Props; kids: (Node_ | string)[] }
+export type Kid = Node_ | string | null | false
+
+export const h = (tag: string, props: Props = {}, ...kids: Kid[]): Node_ => ({ tag, props, kids: kids.filter((k): k is Node_ | string => k !== null && k !== false && k !== '') })
+
+const SVG = 'http://www.w3.org/2000/svg'
+const TAGS = new Set(['div', 'header', 'nav', 'h1', 'h2', 'p', 'b', 'i', 'span', 'small', 'br', 'button', 'label', 'input', 'textarea', 'svg', 'rect', 'path'])
+
+type Its = { id: string; props: Props; now: Props }
+const its = new WeakMap<Node, Its>()
+const texts = new Map<string, HTMLElement>()
+export const textOf = (name: string): HTMLElement | null => texts.get(name) ?? null
+
+const idOf = (n: Node_ | string, at: Map<string, number>): string => {
+  const kind = typeof n === 'string' ? '#' : n.tag
+  if (typeof n !== 'string' && n.props.key !== undefined) return `${kind} ${n.props.key}`
+  const count = at.get(kind) ?? 0
+  at.set(kind, count + 1)
+  return `${kind} . ${count}`
+}
+
+/** Lays `kids` over what `root` holds. A button that moved starts its wait again. */
+export function draw(root: HTMLElement, kids: Kid[]): void {
+  around(root, () => lay(root, h('div', {}, ...kids).kids))
+}
+
+function lay(parent: Element, kids: (Node_ | string)[]): void {
+  const had = new Map<string, Node>()
+  for (const n of [...parent.childNodes]) had.set(its.get(n)?.id ?? '', n)
+  const counts = new Map<string, number>()
+  const wanted = kids.map((k) => ({ k, id: idOf(k, counts) }))
+  const stay = new Set(wanted.map((w) => w.id))
+  for (const [id, n] of had) if (!stay.has(id)) parent.removeChild(n)
+  // Only what is out of its place is moved: a move takes the focus and the scroll away
+  wanted.forEach(({ k, id }, i) => {
+    const old = had.get(id)
+    const n = old ?? make(k, id)
+    const there = parent.childNodes[i] ?? null
+    if (there !== n) parent.insertBefore(n, there)
+    fill(n, k)
+  })
+}
+
+function make(k: Node_ | string, id: string): Node {
+  if (typeof k === 'string') {
+    const n = document.createTextNode(k)
+    its.set(n, { id, props: {}, now: {} })
+    return n
+  }
+  if (!TAGS.has(k.tag)) throw new Error('tag')
+  const e = k.props.svg ? document.createElementNS(SVG, k.tag) : document.createElement(k.tag)
+  const mine: Its = { id, props: {}, now: k.props }
+  its.set(e, mine)
+  for (const [name, value] of Object.entries(k.props.svg ?? {})) e.setAttribute(name, value)
+  if (k.props.click) e.addEventListener('click', () => mine.now.click?.())
+  if (k.props.input) e.addEventListener('input', () => mine.now.input?.((e as HTMLInputElement).value))
+  return e
+}
+
+const ATTRIBUTES = [['class', 'class'], ['label', 'aria-label'], ['title', 'title'], ['role', 'role'], ['placeholder', 'placeholder'], ['type', 'type']] as const
+
+function fill(n: Node, k: Node_ | string): void {
+  if (typeof k === 'string') {
+    if (n.textContent !== k) n.textContent = k
+    return
+  }
+  const e = n as HTMLElement
+  const mine = its.get(e)!
+  const { props } = k
+  for (const [from, to] of ATTRIBUTES) {
+    if (props[from] === mine.props[from]) continue
+    if (props[from] === undefined) e.removeAttribute(to)
+    else e.setAttribute(to, props[from])
+  }
+  if (props.pressed !== mine.props.pressed) e.setAttribute('aria-pressed', String(props.pressed ?? false))
+  if (props.value !== undefined && (mine.props.value === undefined || props.fresh !== mine.props.fresh)) (e as HTMLInputElement).value = props.value
+  if (props.read !== undefined) texts.set(props.read, e)
+  mine.props = mine.now = props
+  lay(e, k.kids)
+  if (props.press) {
+    const { seen, ...p } = props.press
+    guard(e as HTMLButtonElement, { ...p, off: p.off || props.disabled, seen: seen === undefined ? undefined : () => textOf(seen) })
+  } else if (k.tag === 'button' || k.tag === 'input' || k.tag === 'textarea') (e as HTMLButtonElement).disabled = props.disabled ?? false
+}

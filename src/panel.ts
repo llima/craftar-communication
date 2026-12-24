@@ -2,19 +2,100 @@
 // with the global `orca` (OrcaFrameApi) already defined. The panel starts at its top level.
 // It reaches no network and stores nothing.
 
+import { draw, h, type Kid, type Node_ } from './dom'
+import { PANEL_CSS } from './panel-styles'
+import type { Did } from './requests'
+import { note, type Tab, type Ui } from './ui'
+import type { View } from './view'
+
+const TABS: Tab[] = ['Inbox', 'History', 'Team']
+
+/** The mark, ours */
+const logo = (): Node_ =>
+  h('svg', { svg: { class: 'logo', viewBox: '0 0 64 64', 'aria-hidden': 'true' } },
+    h('rect', { svg: { width: '64', height: '64', rx: '10', fill: '#0A0E13' } }),
+    h('path', { svg: { d: 'M14 12h24a5 5 0 0 1 5 5v12a5 5 0 0 1-5 5H24l-8 7v-7h-2a5 5 0 0 1-5-5V17a5 5 0 0 1 5-5z', fill: '#E7ECF1' } }),
+    h('path', { svg: { d: 'M47 26h3a5 5 0 0 1 5 5v11a5 5 0 0 1-5 5h-1v7l-8-7H31a5 5 0 0 1-5-5v-3h14a7 7 0 0 0 7-7z', fill: '#E9915A' } }))
+
+let view: View | null = null
+let tab: Tab = 'Inbox'
+let reading = false
+let again = false
+const says = new Map<string, string>()
+
+/** One reading at a time. A change that comes meanwhile asks for one more. */
+async function read(): Promise<void> {
+  if (reading) {
+    again = true
+    return
+  }
+  reading = true
+  try {
+    do {
+      again = false
+      view = (await orca.plugin.request('cc.view', {})) as View
+      show()
+    } while (again)
+  } catch {
+    // The worker is starting, or gone: what is on the screen stays, and each press is checked by the worker
+  } finally {
+    reading = false
+  }
+}
+
+const ui: Ui = {
+  get view() { return view as View },
+  ask: (name, input = {}) => orca.plugin.request(name, input) as Promise<never>,
+  async act(at, name, input) {
+    says.delete(at)
+    let did: Did = { ok: false, say: 'The service did not answer. Try again when you are connected.', marked: null }
+    try {
+      did = (await orca.plugin.request(name, input)) as Did
+    } finally {
+      if (!did.ok && did.say !== null) says.set(at, did.say)
+      await read()
+      show()
+    }
+    return did.ok
+  },
+  said: (at) => { const s = says.get(at); return s === undefined ? null : note(s, true, 'said') },
+  say(at, text) {
+    if (text === null) says.delete(at)
+    else says.set(at, text)
+    show()
+  },
+  redraw: show,
+  go(to) {
+    tab = to
+    show()
+  },
+}
+
+function show(): void {
+  if (view === null) return
+  const { screen, teamName, online, count } = view
+  const inside = screen === 'team'
+  const words = online ? 'Connected' : 'Offline'
+  draw(document.body, [
+    h('div', { class: 'p' },
+      h('header', {},
+        logo(), h('h1', {}, 'Craftar Communication', teamName !== null && inside && h('span', {}, teamName)),
+        h('i', { class: online ? 'dot' : 'dot off', role: 'img', label: words, title: words })),
+      inside && h('nav', { class: 'tabs' }, h('div', { class: 'vt' }, ...TABS.map((t) =>
+        h('button', { key: t, pressed: t === tab, click: () => ui.go(t) }, t, t === 'Inbox' && count > 0 && h('i', {}, ` ${count}`))))),
+      h('div', { class: 'c', key: inside ? tab : screen }, ...body())),
+  ])
+}
+
+function body(): Kid[] {
+  const { say } = view as View
+  return [say !== null && note(say)]
+}
+
 const style = document.createElement('style')
-style.textContent = `
-  body { font-family: system-ui, sans-serif; padding: 1rem; color: var(--orca-foreground, #333); }
-  h1 { font-size: 1.25rem; margin: 0 0 1rem 0; }
-  .message { opacity: 0.7; }
-`
+style.textContent = PANEL_CSS
 document.head.appendChild(style)
-
-const header = document.createElement('h1')
-header.textContent = 'Craftar Communication'
-document.body.appendChild(header)
-
-const message = document.createElement('p')
-message.className = 'message'
-message.textContent = 'Not connected yet.'
-document.body.appendChild(message)
+orca.plugin.on('cc.changed', () => void read())
+window.addEventListener('focus', () => void read())
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void read() })
+void read()
