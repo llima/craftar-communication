@@ -266,8 +266,6 @@ export class Mail {
     for (const x of (cursor.redo as Redo).lost) {
       if (!this.local(x) && !this.store.table('outbox').get(x)) continue
       await this.notDelivered(x)
-      // Its text is kept there now: it gives its room to the next one's
-      if (this.store.messages.pinned(x)) await this.store.messages.unpin(x)
       this.ids.lost = { ...this.ids.lost, [x]: this.today() }
       this.dirty.add('ids')
       // It is said from here on: a later try of the others does not say it again
@@ -275,6 +273,9 @@ export class Mail {
       const left = cursor.redo as Redo
       left.lost = left.lost.filter((y) => y !== x)
       this.dirty.add('cursor')
+      await this.commit()
+      // Its text is kept in the outbox now: it gives its room to the next one's
+      if (this.store.messages.pinned(x)) await this.store.messages.unpin(x)
     }
     // What is left is of the history that was read: messages that were deleted, and are there
     const { repeat: there } = cursor.redo as Redo

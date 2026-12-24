@@ -1325,3 +1325,34 @@ test('a text that the person let go does not come back while the others wait for
   await soon(200)
   assert.deepEqual([back(p).length > 0, back(p).filter(([x]) => gone.includes(x as string))], [true, []])
 })
+
+test('a text leaves its room only once it is said on the disk that it was lost, and is said once', async () => {
+  const a = await acme()
+  const { p, s, ben } = a
+  const event = s.next() - 1
+  const ids = [await sends(a, p, ben.person, 'one'), await sends(a, p, ben.person, 'two')]
+  const r = await restored(a, event)
+  const marks = p.store.blob('ids')
+  const put = marks.put.bind(marks)
+  let fails = true
+  marks.put = async (x) => { if (fails && p.store.table('outbox').all().length) throw new StoreFailed(); return put(x) }
+  await p.connect(r.incarnation)
+  await soon(30)
+  const [{ id: first }, more] = p.store.table<{ id: string }>('outbox').all()
+  const other = ids.find((id) => id !== first) as string
+  assert.equal(more, undefined)
+  assert.ok(ids.every((id) => p.store.messages.pinned(id)))
+  // One is let go right before a stop, while the other one still fails
+  fails = false
+  const mail = p.mail as unknown as { notDelivered(id: string): Promise<void> }
+  const real = mail.notDelivered
+  mail.notDelivered = async (id) => { if (id === other) throw new StoreFailed(); return real(id) }
+  p.timers.splice(0).forEach((run) => run())
+  await soon(30)
+  assert.deepEqual(back(p).map(([x]) => x), [first])
+  await p.outbox.discard(first)
+  const q = await p.again()
+  await q.connect(r.incarnation)
+  await over(q)
+  assert.deepEqual(back(q).map(([x]) => x), [other])
+})
