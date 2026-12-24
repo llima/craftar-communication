@@ -289,8 +289,8 @@ export class Plugin {
     const team = new Team({ vault, store, ask, clock, connected })
     const drafts = new Drafts(store.table<Draft>('drafts'), now)
     const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, look(this.orca.host), (id): Promise<void> => mail.handed(id))
-    const mail: Mail = new Mail({ team, store, deliveries, drafts, ask, clock, arrived: (i) => this.arrived(i) })
-    const outbox = new Outbox({ team, mail, vault, store, drafts, ask, clock, connected, after })
+    const mail: Mail = new Mail({ team, store, deliveries, drafts, ask, clock, after, arrived: (i) => this.arrived(i), notDelivered: (id): Promise<void> => outbox.notDelivered(id) })
+    const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, ask, clock, connected, after })
     const recovery = new Recovery({ team, store })
     const changes = new Changes({ team, mail, vault, store, recovery, ask, clock, connected, random: randomBytes, after })
     const entering = new Entering({ vault, store, team, recovery, clock, connection, post: (path, body) => ending.race(() => post(path, body)), random: randomBytes, after })
@@ -533,7 +533,7 @@ export class Plugin {
   private refresh(): void {
     this.watch()
     this.mend()
-    const unsure = this.outbox.back().filter((b) => b.why === 'unconfirmed').length
+    const unsure = this.outbox.back().filter((b) => b.why === 'unconfirmed' || b.why === 'not_delivered').length
     const now = item({ toSend: this.drafts.all().length + unsure, toHand: this.mail.toHand().length, offline: this.down, trying: this.vault.state() !== 'locked' || this.timers.has('mend') })
     const text = JSON.stringify(now)
     if (text !== this.bar) {

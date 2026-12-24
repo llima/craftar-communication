@@ -33,10 +33,15 @@ export type Item = {
   aside: boolean
 }
 
-/** `start`: where it began: what came before is this computer's past, and never news. `passed`: the computers whose removal's event came, by its number. `acks`: those not answered yet. */
-type Cursor = { at: number; start: number; passed: Record<string, number>; acks: string[] }
-/** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. */
-type Ids = { seen: Record<string, number>; gone: Record<string, number>; floor: number }
+/** `start`: where it began: what came before is this computer's past, and never news. `passed`: the computers whose removal's event came, by its number. `acks`: those not answered yet. `of`: the service that it is of. */
+type Cursor = { at: number; start: number; passed: Record<string, number>; acks: string[]; of?: string; redo?: Redo | null }
+/** What is still to be done once a restored team is open again, in this order. `repeat`: the deletions that the person pressed. `from`: how far
+ * the ones that this computer missed were read, up to `to`. `lost`: the person's messages that nobody was known to have, and that
+ * the history did not show yet. */
+type Redo = { repeat: string[]; from: number | null; to: number; lost: string[] }
+/** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. `own`: deleted by a
+ * press here. `lost`: sent by this person, and gone from the service. */
+type Ids = { seen: Record<string, number>; gone: Record<string, number>; own?: Record<string, number>; lost?: Record<string, number>; floor: number }
 type KeptRefusal = RefusedOne & { dismissed: boolean }
 type Header = Pick<MessagePayload, 'inReplyTo' | 'at' | 'epoch'>
 /** `wait`: it can not be judged now, and is neither refused nor passed */
@@ -45,6 +50,7 @@ type Judged = Refusal | 'wait' | null
 const DAY = 24 * 60 * 60_000
 const YEAR = 365
 const PAGE = 50
+const MINUTE = 60_000
 /** Pages asked for in one press, when all that they bring is here already */
 /** Of one answer to what was missed: more than a year of a busy team */
 const MOST_PAGES = 10_000
@@ -63,6 +69,9 @@ export class Mail {
   private readonly ask: Connection['ask']
   private readonly clock: TeamClock
   private readonly arrived: (i: Item) => void
+  private readonly after: (ms: number, run: () => void) => void
+  /** Before a message that the service lost is said to be: its text goes back to the person */
+  private readonly notDelivered: (id: string) => Promise<void>
   private readonly openOne: typeof openMessage
   private readonly blobs: { cursor: Blob<Cursor>; ids: Blob<Ids>; refusals: Blob<KeptRefusal[]> }
   /** What the network and the disk change together: a page, an event, a deletion */
@@ -85,9 +94,12 @@ export class Mail {
   private readonly back = new Map<string, number>()
   /** Conversations whose earlier messages were asked for in this connection */
   private readonly looked = new Set<string>()
+  /** The reading that follows a restore: the last one that was begun, and how far back its history is */
+  private redoing: { before: number | null } | null = null
 
   constructor(p: {
     team: Team; store: Store; deliveries: Deliveries; drafts: Drafts; ask: Connection['ask']; clock: TeamClock; arrived(i: Item): void
+    after(ms: number, run: () => void): void; notDelivered(id: string): Promise<void>
     open?: typeof openMessage
   }) {
     this.team = p.team
@@ -97,6 +109,8 @@ export class Mail {
     this.ask = p.ask
     this.clock = p.clock
     this.arrived = p.arrived
+    this.after = p.after
+    this.notDelivered = p.notDelivered
     this.openOne = p.open ?? openMessage
     this.blobs = { cursor: p.store.blob('cursor'), ids: p.store.blob('ids'), refusals: p.store.blob('refusals') }
     this.load()
@@ -112,6 +126,7 @@ export class Mail {
     this.live = false
     this.waitsForRoom = false
     this.readTo = 0
+    this.redoing = null
     for (const m of [this.headers, this.fetched, this.back, this.looked]) m.clear()
   }
 
@@ -128,11 +143,12 @@ export class Mail {
         // A removal in the log when the cursor begins has no event to come after
         const passed = first ? state.machines.filter((m) => m.to !== null && m.to <= r.seq).map((m) => [m.id, r.event]) : []
         const at = first ? r.event : 0
-        const cursor = { at, start: at, passed: Object.fromEntries(passed), acks: [] }
+        const cursor = { at, start: at, passed: Object.fromEntries(passed), acks: [], of: this.team.known() ?? undefined }
         // Before anything else is on the disk: a cursor made later would take the past for news
         await this.blobs.cursor.put(cursor)
         this.cursor = cursor
       }
+      if (this.cursor && this.team.following()) await this.ofThisService(r)
       // Beyond what there is: that number was never true, and what came since is read again
       if (this.cursor && this.team.following() && this.cursor.at > r.event) {
         this.cursor.at = Math.min(this.cursor.start, r.event)
@@ -140,6 +156,130 @@ export class Mail {
       }
       if (this.readTo > r.event) this.readTo = 0
       await this.sync()
+    })
+  }
+
+  /** The numbers of a service that was restored are given again: the cursor begins at its last one */
+  private async ofThisService(r: Ready): Promise<void> {
+    const [cursor, of] = [this.cursor as Cursor, this.team.known() as string]
+    if (cursor.of === of) return
+    if (cursor.of === undefined) {
+      cursor.of = of
+      return void this.dirty.add('cursor')
+    }
+    const mine = this.items(this.held().filter((k) => k.from === this.team.me().person && !k.deliveredAt))
+    // What only this computer has stays before what comes from now on
+    for (const k of this.held().filter((x) => x.event > r.event)) await this.renumber(k, r.event)
+    this.refused = this.refused.map((x, n) => ({ ...x, id: n - this.refused.length }))
+    this.dirty.add('refusals')
+    const passed = (this.team.state()?.machines ?? []).filter((m) => m.to !== null && m.to <= r.seq).map((m) => [m.id, r.event])
+    this.cursor = {
+      at: r.event, start: r.event, passed: Object.fromEntries(passed), acks: cursor.acks, of,
+      redo: { repeat: Object.keys(this.ids.own ?? {}), from: 0, to: r.event, lost: mine.filter((i) => i.sent === 'sent').map((i) => i.id) },
+    }
+    this.dirty.add('cursor')
+    this.readTo = 0
+    this.back.clear()
+    await this.commit()
+  }
+
+  private async renumber(k: Kept, event: number): Promise<void> {
+    if (this.fetched.has(k.id)) this.fetched.set(k.id, { ...k, event })
+    if (this.store.messages.get(k.id)) await this.store.messages.put({ ...k, event }, this.store.messages.pinned(k.id))
+  }
+
+  /** One part at a time, so that what comes meanwhile is not held. What a cut leaves, the next connection takes up. */
+  private async again(): Promise<void> {
+    if (!this.cursor?.redo) return
+    const mine = (this.redoing = { before: null })
+    const goes = () => mine === this.redoing && this.live && !!this.cursor?.redo
+    try {
+      while (await this.queue.run(async () => goes() && (await this.part(this.cursor?.redo as Redo, mine), true)));
+    } catch (e) {
+      if (e instanceof ServiceError && e.code === 'lost') return
+      const wait = e instanceof ServiceError && e.code === 'rate_limited' ? (e.retryAfter ?? 60) * 1_000 : MINUTE
+      this.after(wait, () => { if (goes()) void this.again() })
+    }
+  }
+
+  private async part(redo: Redo, reading: { before: number | null }): Promise<void> {
+    const cursor = this.cursor as Cursor
+    const done = async (left: Redo | null) => {
+      cursor.redo = left
+      this.dirty.add('cursor')
+      await this.commit()
+    }
+    const [id, ...repeat] = redo.repeat
+    if (id !== undefined) {
+      await this.ask({ type: 'delete', id }, 'ok').catch((e) => {
+        // It has it no more, or never had it
+        if (!(e instanceof ServiceError) || !['not_found', 'forbidden'].includes(e.code)) throw e
+      })
+      return done({ ...redo, repeat })
+    }
+    if (redo.from !== null) {
+      const a = await this.ask({ type: 'sync', after: redo.from }, 'events')
+      for (const e of a.events) if (e.kind === 'deleted' && this.local(e.id)) await this.deleted(e.id)
+      if (a.upTo < redo.to && (!a.more || a.upTo <= redo.from)) throw new ServiceError('internal')
+      return done({ ...redo, from: a.upTo >= redo.to ? null : a.upTo })
+    }
+    const { lowest, more } = await this.page(null, reading.before)
+    if (more) {
+      reading.before = lowest
+      return
+    }
+    for (const x of (cursor.redo as Redo).lost) {
+      if (!this.local(x)) continue
+      await this.notDelivered(x)
+      this.ids.lost = { ...this.ids.lost, [x]: this.today() }
+      this.dirty.add('ids')
+    }
+    await done(null)
+  }
+
+  /** The service has it, whoever sent it there */
+  private found(id: string): void {
+    const redo = this.cursor?.redo
+    if (redo?.lost.includes(id)) {
+      redo.lost = redo.lost.filter((x) => x !== id)
+      this.dirty.add('cursor')
+    }
+    if (!this.isLost(id)) return
+    delete this.ids.lost?.[id]
+    this.dirty.add('ids')
+  }
+
+  /** Sent by this person, and lost by the service before anybody was known to have it */
+  isLost(id: string): boolean {
+    return this.ids.lost?.[id] !== undefined
+  }
+
+  /** As it was signed */
+  wire(id: string): Signed | null {
+    return this.local(id)?.wire ?? null
+  }
+
+  /** Whether the message that the service has under that id is this person's, and says the same. It is kept when it is. */
+  holds(m: { id: string; conversation: string; to: string; title: string | null; text: string }): Promise<boolean> {
+    return this.queue.run(async () => {
+      for (let before: number | null = null, n = 0; n < MOST_PAGES; n++) {
+        const a: { messages: HistoryItem[]; more: boolean } = await this.ask({ type: 'history', limit: PAGE, conversation: m.conversation, ...(before && { before }) }, 'messages')
+        for (const i of a.messages) {
+          const it = this.read(i.message)
+          if (typeof it === 'string' || it.id !== m.id) continue
+          if (it.from.person !== this.team.me().person || it.to !== m.to || it.conversation !== m.conversation || (await this.judge(it, i.message)) !== null) return false
+          const c = await this.open(it)
+          if (typeof c === 'string' || c.text !== m.text || (c.title ?? null) !== m.title) return false
+          await this.past(i, m.conversation)
+          this.found(m.id)
+          await this.commit()
+          return this.local(m.id) !== null
+        }
+        const lowest = Math.min(...a.messages.map((i) => i.event))
+        if (!a.more || a.messages.length === 0 || (before !== null && lowest >= before)) return false
+        before = lowest
+      }
+      return false
     })
   }
 
@@ -274,6 +414,12 @@ export class Mail {
   sent(wire: Signed, event: number, receivedAt: string): Promise<void> {
     return this.queue.run(async () => {
       const m = readMessage(wire)
+      const k = this.local(m.id)
+      if (k && this.isLost(m.id)) {
+        this.found(m.id)
+        await this.renumber(k, event)
+        return this.commit()
+      }
       if (this.isKnown(m.id)) return
       await this.keep(m, wire, event, receivedAt, null, false)
       if (!this.store.messages.get(m.id)) this.remember(m, { event, message: wire, receivedAt, deliveredAt: null })
@@ -298,6 +444,7 @@ export class Mail {
         // It has it no more: that is what was asked
         if (!k || !(e instanceof ServiceError) || e.code !== 'not_found') throw e
       }
+      this.ids.own = { ...this.ids.own, [id]: this.today() }
       await this.deleted(id)
       await this.commit()
     })
@@ -317,7 +464,7 @@ export class Mail {
       const floor = day(now) - this.window()
       if (floor > this.ids.floor) {
         const young = (ids: Record<string, number>) => Object.fromEntries(Object.entries(ids).filter(([, d]) => d > floor))
-        this.ids = { seen: young(this.ids.seen), gone: young(this.ids.gone), floor }
+        this.ids = { seen: young(this.ids.seen), gone: young(this.ids.gone), own: young(this.ids.own ?? {}), lost: young(this.ids.lost ?? {}), floor }
         this.dirty.add('ids')
       }
       await this.commit()
@@ -420,6 +567,7 @@ export class Mail {
     }
     await this.commit()
     this.live = true
+    void this.again()
   }
 
   /** What comes after a message that has no room, but for the messages */
@@ -484,6 +632,7 @@ export class Mail {
     if (typeof m === 'string') return this.refuse(event, m)
     const mine = m.from.person === this.team.me().person
     if (this.isKnown(m.id)) {
+      if (mine) this.found(m.id)
       // One that was not kept here is not told as arrived
       if (!mine && (this.isGone(m.id) || this.store.messages.get(m.id))) this.ack(m.id)
       return true
@@ -680,6 +829,7 @@ export class Mail {
   private async past(i: HistoryItem, conversation: string | null): Promise<void> {
     const m = this.read(i.message)
     if (typeof m === 'string') return void this.refuse(i.event, m)
+    this.found(m.id)
     if (this.isGone(m.id) || this.expired(i.receivedAt) || (conversation && m.conversation !== conversation)) return
     if (this.local(m.id)) return i.deliveredAt ? this.delivered(m.id, i.deliveredAt) : undefined
     const why = this.isPast(m, i.event) ? 'proof' : (await this.judge(m, i.message)) ?? (await this.between(m, false))
@@ -717,6 +867,7 @@ export class Mail {
   private async delivered(id: string, at: string): Promise<void> {
     const k = this.local(id)
     if (!k || k.deliveredAt || k.from !== this.team.me().person) return
+    this.found(id)
     if (this.fetched.has(id)) this.fetched.set(id, { ...k, deliveredAt: at })
     if (this.store.messages.get(id)) await this.store.messages.put({ ...k, deliveredAt: at }, false)
   }

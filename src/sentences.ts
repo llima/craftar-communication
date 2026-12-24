@@ -119,6 +119,8 @@ export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): 
       return 'That conversation no longer exists on the server. This would start a new one.'
     case 'unconfirmed':
       return `The service cannot confirm that this was sent. Send makes a new message, so ${who} may get it twice.`
+    case 'not_delivered':
+      return 'Not delivered. The service lost it in a restore. Send it again if you still want to.'
     case 'recipient_left':
       return null
     default:

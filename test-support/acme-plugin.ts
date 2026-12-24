@@ -42,9 +42,9 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, async () => ({ answered: true, open: true, agent: 'claude', session: 's' }), (id) => mail.handed(id))
   const drafts = new Drafts(store.table<Draft>('drafts'), now)
   const news: Item[] = []
-  mail = new Mail({ team, store, deliveries, drafts, ask: s.ask, clock, arrived: (i) => news.push(i), open: o.open })
+  mail = new Mail({ team, store, deliveries, drafts, ask: s.ask, clock, after: (_, run) => void timers.push(run), arrived: (i) => news.push(i), notDelivered: (id) => outbox.notDelivered(id), open: o.open })
   const timers: (() => void)[] = []
-  const outbox = new Outbox({ team, mail, vault, store, drafts, ask: s.ask, clock, connected, after: (_, run) => void timers.push(run) })
+  const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, ask: s.ask, clock, connected, after: (_, run) => void timers.push(run) })
   const recovery = new Recovery({ team, store })
   const restorer = new Restorer({ team, ask: s.ask })
   const changes = new Changes({ team, mail, vault, store, recovery, ask: s.ask, clock, connected, random: P.randomBytes, after: (_, run) => void timers.push(run) })
