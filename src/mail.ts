@@ -179,7 +179,6 @@ export class Mail {
     }
     this.dirty.add('cursor')
     this.readTo = 0
-    this.back.clear()
     await this.commit()
   }
 

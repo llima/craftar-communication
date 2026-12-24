@@ -72,6 +72,18 @@ test('a refusal because the team was opened meanwhile is not a stopped offer', a
   assert.deepEqual([p.restorer.stopped(), p.team.gone()?.how], [false, 'left_out'])
 })
 
+test('a closed team whose log goes another way, or that takes no offer now: nothing is said to have failed', async () => {
+  const { p, r, t, ana, s, seq } = await lost()
+  r.refuse = () => 'restoring'
+  assert.equal(await p.connect(r.incarnation), false)
+  assert.deepEqual([r.offered, p.restorer.stopped()], [[seq + 1], false])
+  r.refuse = () => null
+  r.offered.length = 0
+  s.record(await t.add('settings', ana, { retentionDays: 40 }))
+  assert.equal(await p.connect(r.incarnation), false)
+  assert.deepEqual([r.offered, p.restorer.stopped(), p.team.gone(), kinds(p)], [[], false, null, ['restoring']])
+})
+
 test('records that are not kept here any more cannot be offered, and that is said', async () => {
   const { p, r, seq } = await lost()
   const blob = p.store.blob<{ seq: number }[]>('records')

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { write } from '../test-support/acme-mail'
-import { acme, plugin, soon, type Plugin } from '../test-support/acme-plugin'
+import { acme, soon, type Plugin } from '../test-support/acme-plugin'
 import { restore } from '../test-support/acme-restore'
 import { newMachine } from '../test-support/acme-team'
 import * as P from '../protocol/index'
@@ -277,14 +277,18 @@ test('events take their numbers again: a new refusal is told beside an old one, 
 test('a removal that the log held counts as passed from the new beginning on', async () => {
   const a = await acme()
   const { p, s, t, ana, cat, ben } = a
+  const before = { epoch: 1, head: { seq: t.state.seq, hash: t.state.hash }, key: t.keys[0] }
   s.record(await t.remove(ana, { persons: [cat.person] }))
   await p.connect()
   const r = await restored(a, s.next() - 1)
-  await p.connect(r.incarnation)
+  // It comes while the first reading goes on
+  p.hello(r.incarnation)
+  p.team.served()
+  const ready = s.ready()
+  assert.equal(await p.restorer.ready(ready), true)
+  s.message(await write(t, cat, ana.person, before))
+  await p.mail.resume(ready)
   await over(p)
-  s.record(await t.rekey(ana))
-  await p.connect(r.incarnation)
-  await p.mail.event(s.message(await write(t, cat, ana.person, { epoch: 1, key: t.keys[0], head: { seq: 1, hash: p.team.hashAt(1)! } })) as never)
   assert.deepEqual(p.mail.refusals().map((x) => x.why), ['proof'])
   const m = await write(t, ben, ana.person)
   await p.mail.event(s.message(m) as never)
@@ -330,7 +334,7 @@ test('another message has its id: the one that says the same is the one that was
 
 test('a lost message, sent again from another computer of the person, is not asked for twice', async () => {
   const a = await acme()
-  const { p, s, t, ana, ben } = a
+  const { p, s, ben } = a
   const event = s.next() - 1
   const id = await sends(a, p, ben.person, 'lost')
   const wire = p.store.messages.get(id)!.wire
@@ -340,5 +344,4 @@ test('a lost message, sent again from another computer of the person, is not ask
   assert.equal(back(p).length, 1)
   await p.mail.event(s.message({ wire }) as never)
   assert.deepEqual(back(p), [])
-  void [t, ana, plugin]
 })
