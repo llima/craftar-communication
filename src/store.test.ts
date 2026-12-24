@@ -29,7 +29,7 @@ const message = (n: number, bytes = 100, over: Partial<Kept> = {}): Kept => ({
 test('nothing of a text, title, name, coordinator or draft is in clear, in a value or in the name of an entry', async () => {
   const s = await setup()
   for (const name of ['drafts', 'deliveries', 'outbox', 'aside', 'origins', 'returned'] as const) await s.store.table<object>(name).put('MARKER-id', { a: 'MARKER' })
-  for (const name of ['log', 'records', 'cursor', 'ids', 'acks', 'refusals', 'clock', 'pending', 'recovery', 'notices'] as const) await s.store.blob<string>(name).put('MARKER')
+  for (const name of ['log', 'records', 'cursor', 'ids', 'refusals', 'clock', 'pending', 'recovery', 'notices'] as const) await s.store.blob<string>(name).put('MARKER')
   await s.store.messages.put(message(1, 9, { id: 'MARKER', from: 'MARKER' }), true)
   await s.store.cards.put({ setup: true, rule: false, update: null })
   assert.ok(!JSON.stringify([...s.data]).includes('MARKER'))

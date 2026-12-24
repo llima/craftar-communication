@@ -136,6 +136,11 @@ export class Team {
     })
   }
 
+  /** Whether the log goes on: not while it is restored, nor after a record that this version or its rules do not accept */
+  following(): boolean {
+    return this.held !== null && !this.stop && !this.restoring()
+  }
+
   warnings(): Warned[] {
     const held = this.held
     const out: Warned[] = []

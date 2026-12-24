@@ -1,0 +1,682 @@
+// The messages on this computer (Spec 68 sections 7 to 9, Spec 69 section 5.5): verified one by one before anything of them is shown.
+//
+// A message is kept first and counted as received once it opened. So one that is kept and not received yet waits for its key,
+// or for the end of what a stop cut, and both go on in the same way.
+
+import { checkReceived, openMessage, readMessage, readRecord, Refused } from '../protocol/index'
+import type { Content, HistoryItem, MessagePayload, Signed, TeamEvent } from '../protocol/index'
+import type { TeamClock } from './clock'
+import { ServiceError, type Connection, type Ready } from './connection'
+import type { Deliveries } from './deliveries'
+import type { Drafts } from './drafts'
+import { Queue } from './host'
+import type { Blob, Kept, Store } from './store'
+import type { Team } from './team'
+
+export type Refusal = 'proof' | 'hidden' | 'unreadable' | 'newer'
+/** Its number is the event's: the same message refused twice is told once */
+export type RefusedOne = { id: number; at: string; why: Refusal }
+export type Item = {
+  id: string
+  conversation: string
+  inReplyTo: string | null
+  from: string
+  to: string
+  at: string
+  receivedAt: string
+  key: 'open' | 'no_key'
+  /** The message it answers is not held */
+  orphan: boolean
+  mine: boolean
+  /** `null` when it is not mine */
+  sent: 'sent' | 'delivered' | 'answered' | null
+  aside: boolean
+}
+
+/** `passed`: the computers whose removal's event came, by its number. `acks`: those not answered yet. */
+type Cursor = { at: number; passed: Record<string, number>; acks: string[] }
+/** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. */
+type Ids = { seen: Record<string, number>; gone: Record<string, number>; floor: number }
+type KeptRefusal = RefusedOne & { dismissed: boolean }
+type Header = Pick<MessagePayload, 'inReplyTo' | 'at' | 'epoch'>
+/** `wait`: it can not be judged now, and is neither refused nor passed */
+type Judged = Refusal | 'wait' | null
+
+const DAY = 24 * 60 * 60_000
+const YEAR = 365
+const PAGE = 50
+/** Pages asked for in one press, when all that they bring is here already */
+const PAGES = 10
+const REFUSALS = 200
+const ACKS = 1_000
+/** In characters: older messages that this computer has no room to keep */
+const FETCHED = 8 * 1024 * 1024
+const day = (time: string) => Math.floor(Date.parse(time) / DAY)
+
+export class Mail {
+  private readonly team: Team
+  private readonly store: Store
+  private readonly deliveries: Deliveries
+  private readonly drafts: Drafts
+  private readonly ask: Connection['ask']
+  private readonly clock: TeamClock
+  private readonly arrived: (i: Item) => void
+  private readonly openOne: typeof openMessage
+  private readonly blobs: { cursor: Blob<Cursor>; ids: Blob<Ids>; refusals: Blob<KeptRefusal[]> }
+  /** What the network and the disk change together: a page, an event, a deletion */
+  private readonly queue = new Queue()
+
+  private cursor: Cursor | null = null
+  private ids: Ids = { seen: {}, gone: {}, floor: 0 }
+  private refused: KeptRefusal[] = []
+  private readonly dirty = new Set<'cursor' | 'ids' | 'refusals'>()
+  /** Received and not announced yet */
+  private news: string[] = []
+  /** The service pushes, and the cursor follows. Without it an event is left for the next `sync`. */
+  private live = false
+  private waitsForRoom = false
+  private readonly headers = new Map<string, Header>()
+  private readonly fetched = new Map<string, Kept>()
+  /** How far back `older` went, by conversation */
+  private readonly back = new Map<string, number>()
+  /** Conversations whose earlier messages were asked for in this connection */
+  private readonly looked = new Set<string>()
+
+  constructor(p: {
+    team: Team; store: Store; deliveries: Deliveries; drafts: Drafts; ask: Connection['ask']; clock: TeamClock; arrived(i: Item): void
+    open?: typeof openMessage
+  }) {
+    this.team = p.team
+    this.store = p.store
+    this.deliveries = p.deliveries
+    this.drafts = p.drafts
+    this.ask = p.ask
+    this.clock = p.clock
+    this.arrived = p.arrived
+    this.openOne = p.open ?? openMessage
+    this.blobs = { cursor: p.store.blob('cursor'), ids: p.store.blob('ids'), refusals: p.store.blob('refusals') }
+    this.load()
+  }
+
+  /** Again after the store opened, or was erased */
+  load(): void {
+    this.cursor = this.blobs.cursor.get()
+    this.ids = this.blobs.ids.get() ?? { seen: {}, gone: {}, floor: 0 }
+    this.refused = this.blobs.refusals.get() ?? []
+    this.dirty.clear()
+    this.news = []
+    this.live = false
+    this.waitsForRoom = false
+    for (const m of [this.headers, this.fetched, this.back, this.looked]) m.clear()
+  }
+
+  /** The log to its head, then what was missed, then live events */
+  resume(r: Ready): Promise<void> {
+    return this.queue.run(async () => {
+      this.live = false
+      this.looked.clear()
+      await this.team.catchUp()
+      const state = this.team.state()
+      if (!this.cursor && state && this.team.following()) {
+        // One whose cursor was lost reads everything again: what it knows is not news
+        const first = this.blobs.ids.get() === null && this.store.messages.newest().length === 0
+        // A removal in the log when the cursor begins has no event to come after
+        const passed = first ? state.machines.filter((m) => m.to !== null && m.to <= r.seq).map((m) => [m.id, r.event]) : []
+        this.cursor = { at: first ? r.event : 0, passed: Object.fromEntries(passed), acks: [] }
+        this.dirty.add('cursor').add('ids')
+        await this.commit()
+      }
+      await this.sync()
+    })
+  }
+
+  /** The person's *Check again* */
+  check(): Promise<void> {
+    return this.queue.run(async () => {
+      await this.team.catchUp()
+      await this.sync()
+    })
+  }
+
+  event(e: TeamEvent): Promise<void> {
+    return this.queue.run(async () => {
+      if (this.live) await this.take([e], e.event)
+    })
+  }
+
+  /** Opened each time, and kept by nobody here. `null`: it is not held, or its key is not. */
+  async content(id: string): Promise<Content | null> {
+    const k = this.local(id)
+    if (!k) return null
+    const read = await this.open(readMessage(k.wire))
+    return typeof read === 'string' ? null : read
+  }
+
+  async title(conversation: string): Promise<string | null> {
+    const first = this.of(conversation).find((k) => !this.header(k).inReplyTo)
+    return (first && (await this.content(first.id))?.title) ?? null
+  }
+
+  item(id: string): Item | null {
+    const k = this.local(id)
+    return k && this.items([k])[0]
+  }
+
+  /** The newest first */
+  all(): Item[] {
+    return this.items(this.held())
+  }
+
+  /** The oldest first */
+  conversation(id: string): Item[] {
+    return this.items(this.of(id))
+  }
+
+  /** Received, and not yet read by an agent, set aside, or waiting for one to read it */
+  toHand(): Item[] {
+    return this.items(this.held().filter((k) => {
+      if (!this.store.messages.pinned(k.id) || this.isAside(k.id) || this.deliveries.waiting(k.id)) return false
+      return (this.deliveries.of(k.id)?.readAt ?? null) === null
+    }))
+  }
+
+  refusals(): RefusedOne[] {
+    return this.refused.filter((r) => !r.dismissed).map(({ id, at, why }) => ({ id, at, why }))
+  }
+
+  dismiss(id: number): Promise<void> {
+    return this.queue.run(async () => {
+      this.refused = this.refused.map((r) => (r.id === id ? { ...r, dismissed: true } : r))
+      this.dirty.add('refusals')
+      await this.commit()
+    })
+  }
+
+  /** Until something that was not here comes, or there is no more */
+  older(conversation: string | null): Promise<{ more: boolean }> {
+    return this.queue.run(async () => {
+      const key = conversation ?? ''
+      const had = new Set(this.held().map((k) => k.id))
+      for (let n = 1; ; n++) {
+        const { lowest, more } = await this.page(conversation, this.back.get(key) ?? null)
+        if (lowest !== null) this.back.set(key, lowest)
+        if (!more || n === PAGES || this.held().some((k) => !had.has(k.id))) return { more }
+      }
+    })
+  }
+
+  /** Looks at one page before that event. Without a connection it looks at what is held. */
+  search(words: string, before: number | null): Promise<{ items: Item[]; before: number | null }> {
+    return this.queue.run(async () => {
+      const earlier = () => this.held().filter((k) => before === null || k.event < before)
+      let from: number | null
+      try {
+        const { lowest, more } = await this.page(null, before)
+        from = more ? lowest : null
+      } catch (e) {
+        if (!(e instanceof ServiceError) || e.code !== 'lost') throw e
+        const rest = earlier()
+        from = rest.length > PAGE ? rest[PAGE - 1].event : null
+      }
+      const wanted = plain(words).split(/\s+/).filter(Boolean)
+      const found: Kept[] = []
+      const [me, state] = [this.team.me().person, this.team.state()]
+      for (const k of earlier()) {
+        if (from !== null && k.event < from) continue
+        const c = await this.content(k.id)
+        if (!c) continue
+        const other = k.from === me ? k.to : k.from
+        const name = state?.persons.find((p) => p.id === other)?.name ?? ''
+        const all = plain([await this.title(k.conversation) ?? '', c.text, name].join('\n'))
+        if (wanted.every((w) => all.includes(w))) found.push(k)
+      }
+      return { items: this.items(found), before: from }
+    })
+  }
+
+  async aside(id: string): Promise<void> {
+    if (!this.local(id)) return
+    await this.store.table<string>('aside').put(id, id)
+    await this.unpin(id)
+  }
+
+  /** An agent read it. It may be told twice. */
+  handed(id: string): Promise<void> {
+    return this.unpin(id)
+  }
+
+  /** Before it is handed over again: it stays until it is read. `false`: it is not held, or there is no room. */
+  async hold(id: string): Promise<boolean> {
+    const k = this.local(id)
+    if (!k || !(await this.store.messages.put(k, true))) return false
+    await this.store.table<string>('aside').remove(id)
+    return !this.isGone(id)
+  }
+
+  /** One of ours that the service stored */
+  sent(wire: Signed, event: number, receivedAt: string): Promise<void> {
+    return this.queue.run(async () => {
+      const m = readMessage(wire)
+      if (this.isKnown(m.id)) return
+      await this.keep(m, wire, event, receivedAt, null, false)
+      this.received(m.id, false)
+      await this.commit()
+    })
+  }
+
+  /** For both, once the service has done it. One's own only. */
+  remove(id: string): Promise<void> {
+    return this.queue.run(async () => {
+      const k = this.local(id)
+      if (k && k.from !== this.team.me().person) throw new ServiceError('forbidden')
+      await this.ask({ type: 'delete', id }, 'ok')
+      await this.deleted(id)
+      await this.commit()
+    })
+  }
+
+  /** The retention, from the time the service received each, and the ids that are kept for a while */
+  sweep(): Promise<void> {
+    return this.queue.run(async () => {
+      const now = this.clock.atLeast()
+      if (!now || !this.team.state()) return
+      const failed: unknown[] = []
+      // One whose erasing was cut is still here
+      const old = [...this.store.messages.newest(), ...this.fetched.values()].filter((k) => this.isGone(k.id) || this.expired(k.receivedAt))
+      for (const { id } of old) await this.erase(id).catch((e) => failed.push(e))
+      const aside = this.store.table<string>('aside')
+      for (const id of aside.all()) if (!this.local(id)) await aside.remove(id).catch((e) => failed.push(e))
+      const floor = day(now) - this.window()
+      if (floor > this.ids.floor) {
+        const young = (ids: Record<string, number>) => Object.fromEntries(Object.entries(ids).filter(([, d]) => d > floor))
+        this.ids = { seen: young(this.ids.seen), gone: young(this.ids.gone), floor }
+        this.dirty.add('ids')
+      }
+      await this.commit()
+      if (failed.length) throw failed[0]
+    })
+  }
+
+  // What is held
+
+  private local(id: string): Kept | null {
+    return this.isGone(id) ? null : (this.store.messages.get(id) ?? this.fetched.get(id) ?? null)
+  }
+
+  /** The newest first */
+  private held(): Kept[] {
+    const kept = this.store.messages
+    const more = [...this.fetched.values()].filter((k) => !kept.get(k.id))
+    return [...kept.newest(), ...more].filter((k) => !this.isGone(k.id)).sort((a, b) => b.event - a.event)
+  }
+
+  private of(conversation: string): Kept[] {
+    return this.held().filter((k) => k.conversation === conversation).reverse()
+  }
+
+  private header(k: Kept): Header {
+    let h = this.headers.get(k.id)
+    if (!h) {
+      const { inReplyTo, at, epoch } = readMessage(k.wire)
+      this.headers.set(k.id, (h = { inReplyTo, at, epoch }))
+    }
+    return h
+  }
+
+  private items(list: Kept[]): Item[] {
+    const me = this.team.me().person
+    const answered = new Set(this.held().filter((k) => k.from !== me).map((k) => this.header(k).inReplyTo))
+    return list.map((k) => {
+      const { inReplyTo = null, at, epoch } = this.header(k)
+      const mine = k.from === me
+      const sent = answered.has(k.id) ? 'answered' : k.deliveredAt ? 'delivered' : 'sent'
+      return {
+        id: k.id, conversation: k.conversation, inReplyTo, from: k.from, to: k.to, at, receivedAt: k.receivedAt,
+        key: this.team.key(epoch) ? 'open' : 'no_key', orphan: inReplyTo !== null && !this.local(inReplyTo),
+        mine, sent: mine ? sent : null, aside: this.isAside(k.id),
+      }
+    })
+  }
+
+  private isGone(id: string): boolean {
+    return this.ids.gone[id] !== undefined
+  }
+
+  private isKnown(id: string): boolean {
+    return this.isGone(id) || this.ids.seen[id] !== undefined
+  }
+
+  private isAside(id: string): boolean {
+    return this.store.table<string>('aside').get(id) !== null
+  }
+
+  // Receiving
+
+  private async sync(): Promise<void> {
+    this.live = false
+    if (!this.cursor || !this.team.following() || !this.team.me().person) return
+    await this.waiting()
+    for (;;) {
+      const before = this.cursor.at
+      const a = await this.ask({ type: 'sync', after: before }, 'events')
+      if (!(await this.take(a.events, a.upTo))) return
+      if (!a.more) break
+      if (this.cursor.at <= before) throw new ServiceError('lost')
+    }
+    this.waitsForRoom = false
+    this.live = true
+  }
+
+  /** `false`: one can not be taken now, and the cursor stays before it. What came before it is kept, also when it fails. */
+  private async take(events: TeamEvent[], upTo: number): Promise<boolean> {
+    const cursor = this.cursor as Cursor
+    const to = (event: number) => {
+      if (event <= cursor.at) return
+      cursor.at = event
+      this.dirty.add('cursor')
+    }
+    this.live = false
+    try {
+      for (const e of events) {
+        if (e.event <= cursor.at) continue
+        if (!(await this.one(e))) return false
+        to(e.event)
+      }
+      to(upTo)
+    } finally {
+      await this.commit()
+    }
+    return (this.live = true)
+  }
+
+  private async one(e: TeamEvent): Promise<boolean> {
+    if (e.kind === 'message') return this.message(e.message, e.event, e.receivedAt)
+    if (e.kind === 'deleted') await this.deleted(e.id)
+    if (e.kind === 'delivered') await this.delivered(e.id, e.at)
+    if (e.kind === 'record') {
+      await this.team.record(e.record)
+      if (!this.team.following()) return false
+      const { seq } = (await readRecord(e.record)).record
+      await this.waiting()
+      for (const m of this.team.state()?.machines ?? []) if (m.to === seq) (this.cursor as Cursor).passed[m.id] ??= e.event
+    }
+    return true
+  }
+
+  private async message(wire: Signed, event: number, receivedAt: string): Promise<boolean> {
+    const m = this.read(wire)
+    if (typeof m === 'string') return this.refuse(event, m)
+    const mine = m.from.person === this.team.me().person
+    if (this.isKnown(m.id)) {
+      if (!mine) this.ack(m.id)
+      return true
+    }
+    const kept = this.store.messages.get(m.id)
+    if (kept) return this.finish(kept)
+    // The service stores nothing of a computer after its removal
+    const passed = (this.cursor as Cursor).passed[m.from.machine] !== undefined
+    const why = passed ? 'proof' : ((await this.judge(m, wire)) ?? (await this.between(m, true)))
+    if (why === 'wait') return false
+    if (why) return this.refuse(event, why)
+    const content = await this.open(m)
+    if (typeof content === 'string' && content !== 'no_key') return this.refuse(event, content)
+    if (!this.expired(receivedAt)) {
+      const news = !mine && day(m.at) > Math.max(this.ids.floor, this.today() - this.window())
+      if (!(await this.keep(m, wire, event, receivedAt, null, news))) return !(this.waitsForRoom = true)
+    }
+    if (content !== 'no_key') this.received(m.id, !mine)
+    return true
+  }
+
+  /** Those kept that did not open yet */
+  private async waiting(): Promise<void> {
+    for (const k of this.store.messages.newest().reverse()) if (!this.isKnown(k.id)) await this.finish(k)
+    await this.commit()
+  }
+
+  private async finish(k: Kept): Promise<true> {
+    const m = readMessage(k.wire)
+    const content = await this.open(m)
+    if (content === 'no_key') return true
+    if (typeof content === 'string') {
+      await this.erase(k.id)
+      return this.refuse(k.event, content)
+    }
+    this.received(k.id, k.from !== this.team.me().person && k.deliveredAt === null)
+    return true
+  }
+
+  private received(id: string, ack: boolean): void {
+    this.ids.seen[id] = this.today()
+    this.dirty.add('ids')
+    if (ack) this.ack(id)
+    if (this.store.messages.pinned(id)) this.news.push(id)
+  }
+
+  private ack(id: string): void {
+    const cursor = this.cursor as Cursor
+    if (cursor.acks.includes(id)) return
+    cursor.acks.push(id)
+    this.dirty.add('cursor')
+  }
+
+  /** The disk first, then the person, then the service */
+  private async commit(): Promise<void> {
+    const write = async (name: 'cursor' | 'ids' | 'refusals', put: () => Promise<void>) => {
+      if (!this.dirty.has(name)) return
+      await put()
+      this.dirty.delete(name)
+    }
+    // The cursor is the last: what it leaves behind is on the disk
+    await write('ids', () => this.blobs.ids.put(this.ids))
+    await write('refusals', () => this.blobs.refusals.put(this.refused))
+    await write('cursor', () => this.blobs.cursor.put(this.cursor))
+    for (const id of this.news.splice(0)) {
+      const i = this.item(id)
+      try {
+        if (i) this.arrived(i)
+      } catch {
+        // What the owner shows stops no message
+      }
+    }
+    await this.acknowledge()
+  }
+
+  /** What has no answer is sent again after the next change, a restart included */
+  private async acknowledge(): Promise<void> {
+    const cursor = this.cursor
+    while (cursor && cursor.acks.length > 0) {
+      const ids = cursor.acks.slice(0, ACKS)
+      try {
+        await this.ask({ type: 'ack', ids }, 'ok')
+      } catch {
+        return
+      }
+      cursor.acks.splice(0, ids.length)
+    }
+  }
+
+  // One message, with nothing of it told to anybody. What it throws is its own fault, whatever it is.
+
+  private read(wire: Signed): MessagePayload | Refusal {
+    try {
+      return readMessage(wire)
+    } catch (e) {
+      return unreadable(e)
+    }
+  }
+
+  private async open(m: MessagePayload): Promise<Content | Refusal | 'no_key'> {
+    // Outside: a key store that fails is not the message's fault
+    const key = this.team.key(m.epoch)
+    if (!key) return 'no_key'
+    try {
+      return await this.openOne(m, key)
+    } catch (e) {
+      return unreadable(e)
+    }
+  }
+
+  /** Rules 1 to 3 of Spec 68 section 7 */
+  private async judge(m: MessagePayload, wire: Signed): Promise<Judged> {
+    for (let again = false; ; again = true) {
+      const [state, me] = [this.team.state(), this.team.me().person]
+      if (!state || !me) return 'wait'
+      const why = await checkReceived(state, me, wire, (seq) => this.team.hashAt(seq)).then(() => null, (e: unknown) => e)
+      if (why === null) return null
+      if (!(why instanceof Refused)) return 'unreadable'
+      if (why.reason !== 'head_ahead' && why.reason !== 'log_split') return 'proof'
+      if (why.reason === 'head_ahead' && !again) {
+        await this.team.catchUp()
+        if (!this.team.following()) return 'wait'
+        continue
+      }
+      // Until its signature passes, nobody is named
+      const kind = why.reason === 'log_split' ? 'two_logs' : 'hidden_change'
+      if (why.where !== 'unsigned') await this.team.warn(kind, m.from.machine, m.head.seq, m.head.hash)
+      return 'hidden'
+    }
+  }
+
+  /** Rule 4: two persons, and one first message */
+  private async between(m: MessagePayload, fetch: boolean): Promise<Judged> {
+    if (fetch && m.inReplyTo && !this.local(m.inReplyTo) && !this.looked.has(m.conversation)) {
+      this.looked.add(m.conversation)
+      try {
+        await this.page(m.conversation, null)
+      } catch (e) {
+        if (!(e instanceof ServiceError) || e.code === 'lost') throw e
+      }
+    }
+    const pair = [m.from.person, m.to]
+    const others = this.of(m.conversation).filter((k) => k.id !== m.id)
+    if (others.some((k) => !pair.includes(k.from) || !pair.includes(k.to))) return 'proof'
+    if (!m.inReplyTo) return others.some((k) => !this.header(k).inReplyTo) ? 'proof' : null
+    const earlier = this.local(m.inReplyTo)
+    return earlier && earlier.conversation !== m.conversation ? 'proof' : null
+  }
+
+  private refuse(event: number, why: Refusal): true {
+    if (this.refused.some((r) => r.id === event)) return true
+    const one = { id: event, at: this.clock.atLeast() ?? '', why, dismissed: false }
+    this.refused = [...this.refused, one].sort((a, b) => a.id - b.id).slice(-REFUSALS)
+    this.dirty.add('refusals')
+    return true
+  }
+
+  // History
+
+  /** Judged by what its records say only, never announced */
+  private async page(conversation: string | null, before: number | null): Promise<{ lowest: number | null; more: boolean }> {
+    const a = await this.ask({ type: 'history', limit: PAGE, ...(conversation && { conversation }), ...(before && { before }) }, 'messages')
+    let lowest: number | null = null
+    try {
+      for (const i of a.messages) {
+        if (before !== null && i.event >= before) continue
+        lowest = Math.min(lowest ?? i.event, i.event)
+        // One that did not arrive yet does so by its event
+        if (this.cursor && i.event <= this.cursor.at) await this.past(i, conversation)
+      }
+    } finally {
+      await this.commit()
+    }
+    return { lowest, more: a.more && lowest !== null }
+  }
+
+  private async past(i: HistoryItem, conversation: string | null): Promise<void> {
+    const m = this.read(i.message)
+    if (typeof m === 'string') return void this.refuse(i.event, m)
+    if (this.isGone(m.id) || this.expired(i.receivedAt) || (conversation && m.conversation !== conversation)) return
+    if (this.local(m.id)) return i.deliveredAt ? this.delivered(m.id, i.deliveredAt) : undefined
+    const why = (await this.judge(m, i.message)) ?? (await this.between(m, false))
+    if (why === 'wait') return
+    if (why) return void this.refuse(i.event, why)
+    const content = await this.open(m)
+    if (typeof content === 'string' && content !== 'no_key') return void this.refuse(i.event, content)
+    await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, false)
+    const kept = this.store.messages.get(m.id)
+    if (!kept) return this.remember(m, i)
+    if (content !== 'no_key') this.received(m.id, m.from.person !== this.team.me().person && i.deliveredAt === null)
+  }
+
+  /** For as long as the plugin runs, the last ones asked for */
+  private remember(m: MessagePayload, i: HistoryItem): void {
+    this.fetched.set(m.id, this.asKept(m, i.message, i.event, i.receivedAt, i.deliveredAt))
+    let size = 0
+    for (const [id, k] of [...this.fetched].reverse()) if ((size += k.wire.payload.length) > FETCHED) this.fetched.delete(id)
+  }
+
+  // Keeping and erasing
+
+  private asKept(m: MessagePayload, wire: Signed, event: number, receivedAt: string, deliveredAt: string | null): Kept {
+    const now = this.clock.atLeast()
+    return {
+      id: m.id, event, receivedAt: now && now < receivedAt ? now : receivedAt, deliveredAt,
+      conversation: m.conversation, from: m.from.person, to: m.to, wire: { payload: wire.payload, sig: wire.sig },
+    }
+  }
+
+  private keep(m: MessagePayload, wire: Signed, event: number, receivedAt: string, deliveredAt: string | null, pinned: boolean): Promise<boolean> {
+    return this.store.messages.put(this.asKept(m, wire, event, receivedAt, deliveredAt), pinned)
+  }
+
+  private async delivered(id: string, at: string): Promise<void> {
+    const k = this.local(id)
+    if (!k || k.deliveredAt || k.from !== this.team.me().person) return
+    if (this.fetched.has(id)) this.fetched.set(id, { ...k, deliveredAt: at })
+    if (this.store.messages.get(id)) await this.store.messages.put({ ...k, deliveredAt: at }, false)
+  }
+
+  private async deleted(id: string): Promise<void> {
+    this.ids.gone[id] = this.today()
+    this.dirty.add('ids')
+    await this.erase(id)
+  }
+
+  /** What an agent could still read or answer goes first, and the message last: while something of it stays, it is tried again */
+  private async erase(id: string): Promise<void> {
+    const first = await Promise.allSettled([this.deliveries.forget(id)])
+    // After it, or a reply made meanwhile would stay
+    const drafts = this.drafts.all().filter((d) => d.inReplyTo === id).map((d) => this.drafts.discard(d.id))
+    const failed = [...first, ...(await Promise.allSettled(drafts))].find((r) => r.status === 'rejected')
+    if (failed) throw (failed as PromiseRejectedResult).reason
+    await this.store.table<string>('aside').remove(id)
+    await this.store.messages.remove(id)
+    this.fetched.delete(id)
+    this.headers.delete(id)
+    this.roomAgain()
+  }
+
+  private async unpin(id: string): Promise<void> {
+    await this.store.messages.unpin(id)
+    this.roomAgain()
+  }
+
+  private roomAgain(): void {
+    if (!this.waitsForRoom) return
+    this.waitsForRoom = false
+    // Without a connection, the next one brings them
+    void this.queue.run(() => this.sync()).catch(() => {})
+  }
+
+  private today(): number {
+    const now = this.clock.atLeast()
+    return now ? day(now) : 0
+  }
+
+  private window(): number {
+    return Math.min(this.team.state()?.retentionDays ?? YEAR, YEAR) + 2
+  }
+
+  private expired(receivedAt: string): boolean {
+    const [now, days] = [this.clock.atLeast(), this.team.state()?.retentionDays]
+    return !!now && !!days && Date.parse(now) - Date.parse(receivedAt) > days * DAY
+  }
+}
+
+function unreadable(e: unknown): Refusal {
+  return e instanceof Refused && e.reason.startsWith('unknown_') ? 'newer' : 'unreadable'
+}
+
+/** In lower case and without its marks */
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()

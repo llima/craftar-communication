@@ -12,7 +12,7 @@ import type { Recorded } from './setup'
 import type { Vault } from './vault'
 
 const TABLES = ['drafts', 'deliveries', 'outbox', 'aside', 'origins', 'returned'] as const
-const BLOBS = ['log', 'records', 'cursor', 'ids', 'acks', 'refusals', 'clock', 'pending', 'recovery', 'notices', 'cards'] as const
+const BLOBS = ['log', 'records', 'cursor', 'ids', 'refusals', 'clock', 'pending', 'recovery', 'notices', 'cards'] as const
 export type TableName = (typeof TABLES)[number]
 export type BlobName = Exclude<(typeof BLOBS)[number], 'cards'>
 
@@ -50,6 +50,7 @@ export interface MessageStore {
   put(k: Kept, pinned: boolean): Promise<boolean>
   remove(id: string): Promise<void>
   unpin(id: string): Promise<void>
+  pinned(id: string): boolean
 }
 
 export class Store {
@@ -570,6 +571,10 @@ class Messages implements MessageStore {
     return this.held.get(id)?.k ?? null
   }
 
+  pinned(id: string): boolean {
+    return this.held.get(id)?.pinned ?? false
+  }
+
   byConversation(id: string): Kept[] {
     return this.sorted().filter((k) => k.conversation === id)
   }
@@ -590,7 +595,7 @@ class Messages implements MessageStore {
       const others = this.disk.used('messages', false)
       const leaving = this.leaving(Math.min(MESSAGES, ALL - others) - size, mine.id)
       // What may not leave never takes the log's room
-      const fits = !pinned || old?.pinned || this.pinned(mine.id) + size <= ALL - others - this.disk.forLog()
+      const fits = !pinned || old?.pinned || this.pinnedSize(mine.id) + size <= ALL - others - this.disk.forLog()
       if (!leaving || !fits) {
         this.full = true
         return false
@@ -651,7 +656,7 @@ class Messages implements MessageStore {
     return used <= limit ? out : null
   }
 
-  private pinned(but: string): number {
+  private pinnedSize(but: string): number {
     let n = 0
     for (const h of this.held.values()) if (h.pinned && h.k.id !== but) n += this.disk.size(`messages/${h.at}`)
     return n
