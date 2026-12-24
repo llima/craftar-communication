@@ -1,0 +1,127 @@
+// A restore of the service, seen by the whole plugin and by its page (Spec 69 section 5.6).
+
+import assert from 'node:assert/strict'
+import { afterEach, test } from 'node:test'
+import { acme, endWorlds, enter, member, orca, quiet, sends, until, type Acme, type Orca } from '../test-support/acme-world'
+import { restore } from '../test-support/acme-restore'
+import { newMachine } from '../test-support/acme-team'
+import { nonJsonPath } from '../test-support/orca-json'
+import type { Service } from '../test-support/acme-plugin'
+import type { ChangeView, Press, View } from './view'
+
+afterEach(endWorlds)
+
+const FIVE_MINUTES = 5 * 60_000
+const asks = async <T>(w: Orca, name: string, input: unknown = {}): Promise<T> => {
+  const answer = await (w.worker.request as any)(name, input)
+  assert.equal(nonJsonPath(answer), null, name)
+  return answer as T
+}
+const view = (w: Orca) => asks<View>(w, 'cc.view')
+const notices = async (w: Orca) => (await view(w)).notices.map((n) => n.kind)
+
+/** The service goes back to that record, and every connection is cut */
+async function back(a: Acme, seq: number) {
+  const r = await restore(a.g.service() as Service, seq)
+  a.s.incarnation = r.incarnation
+  a.s.drop()
+  return { ...r, open: async (n = 0) => { await r.confirm(n); a.s.drop() }, r }
+}
+const ready = (w: Orca) => until(() => w.plugin.connection.line().state === 'ready')
+
+test('while the team is restored: what is here can be read, the operator\u2019s line is an owner\u2019s, and it goes on after', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const m = await sends(a, w, { title: 'before' })
+  await until(() => w.plugin.mail.item(m.id))
+  const at = a.t.state
+  const r = await back(a, at.seq)
+  await until(async () => (await notices(w)).includes('restoring'))
+  const v = await view(w)
+  assert.deepEqual([v.screen, v.online, v.notices.map((n) => [n.kind, n.more])], ['team', false, [['restoring', null]]])
+  assert.equal((await asks<{ items: unknown[] }>(w, 'cc.history', { words: 'before', before: null })).items.length, 1)
+  await w.pass(60_000)
+  assert.deepEqual(await notices(w), ['restoring'], 'and not that it is offline')
+  await r.open()
+  await until(async () => (await view(w)).online)
+  assert.deepEqual(await notices(w), [])
+  const later = await sends(a, w, { title: 'after' })
+  await until(() => w.plugin.mail.item(later.id))
+})
+
+test('an offer that stopped is said, with the record that is here', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const seq = a.t.state.seq
+  await a.t.join(a.ana, 'Dan', await newMachine())
+  await w.plugin.mail.check()
+  const { hash } = a.t.state
+  const r = await back(a, seq)
+  r.r.refuse = () => 'limit_reached'
+  a.s.drop()
+  await until(async () => (await notices(w)).includes('offer_stopped'))
+  const [n, ...more] = (await view(w)).notices
+  assert.deepEqual([n.more, more], [`For the operator: this computer has record ${seq + 2}, ${hash}`, []])
+})
+
+test('left out: the page says what the team lacks, the history opens, and the copy goes by a press', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await member(a)
+  const m = await sends(a, w, { title: 'kept' })
+  const seq = a.t.state.seq
+  await a.t.remove(a.ana, { persons: [a.others[0].person] })
+  await a.t.add('settings', a.ana, { retentionDays: 40 })
+  await w.plugin.mail.check()
+  const r = await back(a, seq)
+  await r.open()
+  await until(async () => (await view(w)).screen === 'gone')
+  const { gone, inbox, team } = await view(w)
+  assert.deepEqual([gone!.how, gone!.copy, gone!.owner, inbox, team], ['left_out', 'here', null, null, null])
+  assert.deepEqual(gone!.lost!.map((c: ChangeView) => [c.type, c.text, c.by]), [['remove', 'Cora was removed', 'by Ana'], ['settings', null, null]])
+  const asked = a.s.count('history')
+  assert.equal((await asks<{ items: unknown[] }>(w, 'cc.history', { words: 'kept', before: null })).items.length, 1)
+  assert.deepEqual((await asks<any>(w, 'cc.conversation', { id: m.conversation, count: 50, older: 1 })).say, null)
+  assert.equal(a.s.count('history'), asked)
+  // And after a restart, before the service says anything
+  a.s.says = 'restoring'
+  const again = await w.again()
+  await until(async () => (await view(again)).screen === 'gone')
+  const { gone: its } = await view(again)
+  assert.equal(its!.how, 'left_out')
+  a.s.says = null
+  assert.deepEqual(await asks(again, 'cc.erase', { press: its!.press }), { ok: true })
+  await until(async () => (await view(again)).screen === 'enter')
+  await enter(a, again, 'Ben')
+  assert.equal((await view(again)).screen, 'team')
+})
+
+test('a computer that the restored service does not know keeps trying, and its copy goes only by a press', async () => {
+  const a = await acme()
+  const seq = a.t.state.seq
+  const w = await member(a)
+  const state = w.plugin.team.state()
+  const r = await back(a, seq)
+  await until(async () => (await notices(w)).includes('not_known'))
+  const n = a.s.logins
+  await w.pass(FIVE_MINUTES)
+  await until(() => a.s.logins > n)
+  await quiet()
+  const v = await view(w)
+  assert.deepEqual([v.screen, v.online, v.notices.length, w.plugin.team.state()], ['team', false, 1, state])
+  await r.open()
+  assert.deepEqual(await asks(w, 'cc.erase', { press: 'x' as Press }), { ok: false, say: 'This changed while you were looking. Read it again.', marked: null })
+  assert.deepEqual(await asks(w, 'cc.erase', { press: v.notices[0].press }), { ok: true })
+  assert.equal((await view(w)).screen, 'enter')
+  await enter(a, w, 'Ben')
+})
+
+test('a service that says twice that it is restoring, before anything is asked', async () => {
+  const a = await acme()
+  const w = await member(a)
+  a.s.says = 'restoring'
+  a.s.drop()
+  await until(async () => (await notices(w)).includes('restoring'))
+  a.s.says = null
+  await ready(w)
+  await until(async () => (await notices(w)).length === 0)
+})

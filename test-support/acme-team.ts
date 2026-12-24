@@ -52,6 +52,14 @@ export class AcmeTeam {
     return r
   }
 
+  /** As it was after that record */
+  async back(seq: number): Promise<void> {
+    const records = this.records.slice(0, seq)
+    ;[this.records, this.state] = [[], null as never]
+    for (const r of records) await this.keep(r)
+    this.keys = this.keys.slice(0, this.state.epochs.length)
+  }
+
   payload(type: string, by: string, more: object): object {
     return { v: 1, type, team: this.state.team, seq: this.state.seq + 1, prev: this.state.hash, at: AT, by, ...more }
   }

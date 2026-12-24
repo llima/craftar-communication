@@ -8,7 +8,7 @@ import type { Delivery } from './deliveries'
 import type { Draft } from './drafts'
 import type { Item } from './mail'
 import type { Plugin } from './plugin'
-import { NOTICE, SAY, cameBack, notDone, notRead, refusedMessage, why, whyStopped } from './sentences'
+import { NOTICE, SAY, cameBack, changeWords, notDone, notRead, refusedMessage, why, whyStopped } from './sentences'
 import { ServiceError } from './connection'
 import type { Change } from './team'
 import { service } from './service'
@@ -23,9 +23,9 @@ export type Counts = { lines: number; characters: number; bytes: number }
 export type Screen = 'loading' | 'no_store' | 'locked' | 'closed' | 'enter' | 'gone' | 'team'
 export type NoticeKind =
   | 'restoring' | 'update' | 'two_logs' | 'hidden_change' | 'bad_key' | 'offline' | 'full' | 'other_orca' | 'channel_failed' | 'lost_page'
-  | 'recovery_code' | 'invites_cancelled' | 'pending' | 'stopped' | 'refused'
+  | 'recovery_code' | 'invites_cancelled' | 'pending' | 'stopped' | 'refused' | 'offer_stopped' | 'not_known'
 export type Notice = {
-  id: string; kind: NoticeKind; title: string | null; text: string; more: string | null; act: 'dismiss' | 'check' | 'repair' | 'saved' | 'invite' | null; press: Press | null; code: string | null
+  id: string; kind: NoticeKind; title: string | null; text: string; more: string | null; act: 'dismiss' | 'check' | 'repair' | 'saved' | 'invite' | 'erase' | null; press: Press | null; code: string | null
 }
 export type SentState = 'sent' | 'delivered' | 'answered' | 'answer delivered' | 'received'
 export type Sent = { conversation: string; person: Who; title: string | null; state: SentState; at: string }
@@ -59,7 +59,10 @@ export type TeamView = {
   invites: { id: string; kind: 'member' | 'machine'; person: Who | null; until: string; code: string | null; press: Press }[]
   press: { invite: Press; addComputer: Press; recovery: Press; retention: Press; deleteTeam: Press }
 }
-export type GoneView = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null; /** What was here: still, being erased (or it was not), or no more */ copy: 'here' | 'going' | 'gone'; press: Press }
+/** `lost`: what the team's log lacks, and `owner` what an owner does about it */
+export type GoneView = { lost?: ChangeView[]; owner?: string | null; how: 'removed' | 'deleted' | 'unknown' | 'left_out' | 'not_known'; by: string | null; at: string | null; /** What was here: still, being erased (or it was not), or no more */ copy: 'here' | 'going' | 'gone'; press: Press }
+/** `text`: `null` when its words are not approved yet */
+export type ChangeView = { seq: number; at: string; type: string; text: string | null; by: string | null }
 export type SetupView = {
   state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string; folder: boolean }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null; press: Press
 }
@@ -84,6 +87,7 @@ export function gonePress(p: Plugin): Press | null {
   const last = p.farewell()
   if (last) return screenOf(p) === 'gone' ? pressOf('farewell', last.how, last.team, last.by?.name ?? null, last.at) : null
   const [g, s] = [p.team.gone(), p.team.state()]
+  if (screenOf(p) === 'team' && p.stranger()) return pressOf('erase', s?.team ?? null, s?.hash ?? null, 'not_known')
   return screenOf(p) === 'gone' && g ? pressOf('erase', s?.team ?? null, s?.hash ?? null, g.how, g.by, g.at) : null
 }
 export const shownOr = (s: string | null): string | null => (s === null ? null : shown(s))
@@ -137,7 +141,7 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   const notices = screen === 'team' ? noticesOf(p) : gone?.how === 'unknown' ? code() : []
   const enter = screen === 'enter' ? enterView(p) : null
   const team = screen === 'team' && state ? teamView(p, state, who) : null
-  const online = p.connection.line().state === 'ready'
+  const online = p.online()
   const erase = gonePress(p)
   const inbox = screen === 'team' ? await inboxView(p, state, who) : null
   return {
@@ -150,10 +154,22 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
     enter,
     inbox,
     team,
-    gone: gone && erase !== null ? { ...gone, press: erase } : null,
+    gone: gone && erase !== null ? { ...gone, press: erase, ...(gone.how === 'left_out' && gone.copy === 'here' && leftOut(p, state, who)) } : null,
     setup,
   }
 }
+
+/** Which records the team's log lacks, and what an owner does first */
+function leftOut(p: Plugin, state: LogState | null, who: ReturnType<typeof names>): Pick<GoneView, 'lost' | 'owner'> {
+  const all = p.team.changes().filter((c) => c.seq > (p.team.out() ?? 0))
+  const me = p.team.me().person
+  const back = all.filter((c) => c.type === 'remove' && c.machine === null).map((c) => called(who(c.person)))
+  return { lost: all.filter((c) => TOLD.includes(c.type)).map((c) => changeView(c, who)), owner: state?.persons.some((x) => x.id === me && x.role === 'owner') ? NOTICE.left_out_owner(back) : null }
+}
+
+export const TOLD: readonly string[] = ['join', 'role', 'remove', 'rekey', 'settings', 'recover', 'team-deleted']
+export const changeView = (c: Change, who: ReturnType<typeof names>): ChangeView =>
+  ({ seq: c.seq, at: c.at, type: c.type, ...(changeWords(c, called(who(c.person)), called(who(c.by))) ?? { text: null, by: null }) })
 
 function enterView(p: Plugin): EnterView {
   const waiting = p.entering.waiting()
@@ -173,13 +189,16 @@ export function noticesOf(p: Plugin): Notice[] {
   const w = (kind: string) => warned.find((x) => x.kind === kind)
 
   const restoring = w('restoring')
-  if (restoring) add('restoring', NOTICE.restoring, { more: owner && restoring.seq && restoring.hash ? NOTICE.operator(restoring.seq, restoring.hash) : null })
+  const own = state ? NOTICE.operator_stopped(state.seq, state.hash) : null
+  if (w('not_known')) add('not_known', NOTICE.not_known, { act: 'erase', press: gonePress(p) })
+  else if (p.restorer.stopped()) add('offer_stopped', NOTICE.offer_stopped, { more: own })
+  else if (restoring) add('restoring', NOTICE.restoring, { more: owner && restoring.seq && restoring.hash ? NOTICE.operator(restoring.seq, restoring.hash) : null })
   if (w('update')) add('update', NOTICE.update)
   for (const x of warned.filter((y) => y.kind === 'two_logs')) add('two_logs', NOTICE.two_logs(called(who(x.person))), { id: `two_logs ${x.seq} ${x.hash}` })
   if (w('hidden_change')) add('hidden_change', NOTICE.hidden_change, { act: 'check' })
   const bad = warned.find((x) => x.kind === 'bad_key' && !x.repaired)
   if (bad) add('bad_key', NOTICE.bad_key(called(who(bad.person))), owner ? { act: 'repair', press: actPress(p.changes, 'repair', null), more: NOTICE.bad_key_owner } : {})
-  if (p.offline() && !restoring && !w('update')) add('offline', NOTICE.offline)
+  if (p.offline() && !restoring && !w('not_known') && !w('update')) add('offline', NOTICE.offline)
   if (p.store.size().full) add('full', NOTICE.full)
   const channel = p.channel()?.state
   if (channel === 'other') add('other_orca', NOTICE.other_orca)

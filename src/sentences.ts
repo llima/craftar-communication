@@ -40,12 +40,21 @@ export const SAY = {
   other: 'Another Orca on this computer already serves your agents.',
 } as const
 
+const both = (all: string[]): string => (all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`)
 const KEEPS = ' Craftar Communication keeps trying.'
 
 export const NOTICE = {
   closed: 'The service is not open yet. Update Craftar Communication when it is.',
   restoring: 'The service is restoring your team. You can read what is here. Messages you send leave when it is ready.',
   operator: (seq: number, hash: string) => `For the operator, if asked: this computer has record ${seq}, ${hash}`,
+  operator_stopped: (seq: number, hash: string) => `For the operator: this computer has record ${seq}, ${hash}`,
+  not_known: 'The service went back to an earlier moment and does not know this computer yet. It keeps what it has and keeps trying. If your team goes on without it, ask an owner for a new code.',
+  offer_stopped: 'This computer knows changes of the team that the service lost, and could not hand them over. Tell whoever runs the service, before they open the team again.',
+  /** `back`: whom this computer knows to be removed, and the team has again */
+  left_out_owner: (back: string[]) => {
+    const [first, then] = back.length === 0 ? ['', ''] : [`${both(back)} ${back.length === 1 ? 'is' : 'are'} in the team again. `, `, and remove ${both(back)} first`]
+    return `${first}From a computer that still follows the team, make these changes again${then}. If no owner has one, ask the operator for a code, and use it with your recovery code from before.`
+  },
   update: "Your team uses something this version does not know. Update Craftar Communication in Orca\u2019s plugins to connect again. Nothing is lost.",
   hidden_change: 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.',
   two_logs: (who: string) =>

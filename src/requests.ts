@@ -9,10 +9,10 @@ import { WhichOwner } from './entering'
 import { handOver } from './hand-over'
 import type { Item } from './mail'
 import type { Plugin } from './plugin'
-import { NOTICE, SAY, changeWords, why, type During } from './sentences'
+import { NOTICE, SAY, why, type During } from './sentences'
 import { markCharacters, shown } from './shown-text'
 import {
-  LIST, called, countsOf, gonePress, limitOf, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type Counts, type Press, type FoundView, type SentState, type View, type Who,
+  LIST, TOLD, called, changeView, countsOf, gonePress, limitOf, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type ChangeView, type Counts, type Press, type FoundView, type SentState, type View, type Who,
 } from './view'
 
 /** `say`: `null` when its sentence is not approved yet. `marked`: the field's text with its hidden characters as codes. */
@@ -26,9 +26,7 @@ export type Talk = {
   title: string | null; person: Who | null; state: SentState; more: boolean; say: string | null
   items: { id: string; mine: boolean; from: Who; at: string; counts: Counts | null; closed: string | null; read: string | null; canHand: boolean; press: Press | null }[]
 }
-/** `text`: `null` when its words are not approved yet */
-export type ChangeView = { seq: number; at: string; type: string; text: string | null; by: string | null }
-const TOLD: readonly string[] = ['join', 'role', 'remove', 'rekey', 'settings', 'recover', 'team-deleted']
+export type { ChangeView } from './view'
 
 const DONE: Did = { ok: true }
 const no = (say: string | null, marked: string | null = null): Did => ({ ok: false, say, marked })
@@ -346,9 +344,7 @@ export class Requests {
     const who = names(this.p.team.state())
     const all = this.p.team.changes().filter((c) => TOLD.includes(c.type)).reverse()
     const from = before ?? 0
-    const items = all.slice(from, from + LIST).map((c) => ({
-      seq: c.seq, at: c.at, type: c.type, ...(changeWords(c, called(who(c.person)), called(who(c.by))) ?? { text: null, by: null }),
-    }))
+    const items = all.slice(from, from + LIST).map((c) => changeView(c, who))
     return { items, before: from + LIST < all.length ? from + LIST : null }
   }
 

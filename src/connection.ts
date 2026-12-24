@@ -260,7 +260,7 @@ class Socket {
       try {
         return await this.once(frame, answer)
       } catch (e) {
-        if (!READS.includes(frame.type) || !(e instanceof ServiceError) || e.code !== 'rate_limited') throw e
+        if (!(READS.includes(frame.type) || (frame.type === 'append' && frame.lost)) || !(e instanceof ServiceError) || e.code !== 'rate_limited') throw e
         const ms = Math.max(e.retryAfter ?? 1, 1) * 1_000
         // Its volume is counted by the minute: one that never gives way holds the press, and what waits behind it
         waited += ms

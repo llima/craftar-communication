@@ -12,11 +12,13 @@ import type { Blob, Store } from './store'
 import type { Vault } from './vault'
 
 /** `bad_log`: what the service shows is shorter than what is held here, or another history, or holds a record nobody may make.
- * `unproved`: it says that this computer, or the team, is out, and shows no signed record of it. */
-export type Warning = 'hidden_change' | 'two_logs' | 'bad_key' | 'bad_log' | 'unproved' | 'update' | 'restoring'
+ * `unproved`: it says that this computer, or the team, is out, and shows no signed record of it. `not_known`: it was restored to a moment before this
+ * computer came. */
+export type Warning = 'hidden_change' | 'two_logs' | 'bad_key' | 'bad_log' | 'unproved' | 'update' | 'restoring' | 'not_known'
 /** `repaired`: a later epoch opens here */
 export type Warned = { kind: Warning; person?: string; seq?: number; hash?: string; repaired?: true }
-export type Gone = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null }
+/** `unknown`: the service does not know the team. `left_out`: after a restore, the team's log is not the one that is here. */
+export type Gone = { how: 'removed' | 'deleted' | 'unknown' | 'left_out'; by: string | null; at: string | null }
 /** One for each person or computer that a record touched */
 export type Change = { seq: number; at: string; type: LogRecord['type']; by: string | null; person: string | null; machine: string | null; is: Is }
 /** A `join` of a new `person`; the role given; the days of `settings`; `recovery`: it brought another recovery code */
@@ -30,8 +32,9 @@ export class NotSent extends ServiceError {}
 
 /** What a message proved, by the computer that signed it */
 type Said = { kind: 'two_logs' | 'hidden_change'; machine: string; seq: number; hash: string }
-/** `bad`: by `seq`, the epochs whose key did not open here. `read`: those of them that the person dismissed. */
-type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[]; bad: number[]; read: number[] }
+/** `bad`: by `seq`, the epochs whose key did not open here. `read`: those of them that the person dismissed. `out`: the last record that the
+ * team's log and this one share, once a restored team was opened with another log. */
+type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[]; bad: number[]; read: number[]; out?: number }
 /** A retention that a longer one replaced at that time */
 export type Period = { days: number; to: string }
 /** `at`: when it came, by the service's time */
@@ -57,6 +60,10 @@ export class Team {
   private incarnation: string | null = null
   private stop: Stop | null = null
   private unknown = false
+  /** The restored service does not know this computer */
+  private stranger = false
+  /** How many times in a row the service was closed before anything was asked */
+  private closed = 0
   private unproved = false
   /** The log was read to its head since the last `hello` */
   private whole = false
@@ -88,7 +95,8 @@ export class Team {
     // They go with their log: alone they may be of any team
     this.records = this.held ? (this.recordsBlob.get() ?? []) : []
     this.stop = null
-    this.unknown = this.unproved = this.whole = false
+    this.unknown = this.stranger = this.unproved = this.whole = false
+    this.closed = 0
     this.own = this.vault.state() === 'ready' ? this.vault.secret().machine.id : null
     // A disk that takes nothing now is asked again with the next reading
     return this.keys.add([]).catch(() => {})
@@ -105,6 +113,12 @@ export class Team {
     this.whole = false
     this.hellos++
     this.head = null
+  }
+
+  /** The service let this computer in */
+  served(): void {
+    this.unknown = this.stranger = false
+    this.closed = 0
   }
 
   state(): LogState | null {
@@ -137,7 +151,9 @@ export class Team {
 
   /** A connection's error with no question of ours: a hint to read, never a fact */
   async refused(code: ErrorCode): Promise<void> {
+    this.closed = code === 'restoring' ? this.closed + 1 : 0
     if (code === 'not_found') this.unknown = true
+    if (code === 'unauthenticated') this.stranger = this.restoring()
     if (code !== 'removed' && code !== 'team_deleted') return
     try {
       await this.catchUp()
@@ -156,6 +172,69 @@ export class Team {
       const seq = await readRecord(r).then((x) => x.record.seq, () => 0)
       if (seq > this.seq() + 1) return this.read(seq)
       this.stop = await this.take([r], from as string) ?? this.stop
+    })
+  }
+
+  // After a restore
+
+  /** The database behind the service was replaced: until it is confirmed nothing it shows is kept (Spec 68 section 8.4) */
+  restoring(): boolean {
+    return this.held !== null && this.incarnation !== null && this.held.incarnation !== this.incarnation
+  }
+
+  /** The service whose log this is */
+  known(): string | null {
+    return this.held?.incarnation ?? null
+  }
+
+  out(): number | null {
+    return this.held?.out ?? null
+  }
+
+  /** How far the service's log and this one are the same. `whole`: that one has all that is here. `differs`: it goes on another
+   * way. `head`: where the service said that it ends. Nothing of it is kept. */
+  async compare(head: number): Promise<{ common: number; whole: boolean; differs: boolean }> {
+    const own = this.seq()
+    // The last record that both may have: each names the one before it
+    const at = Math.min(own, head)
+    const same = async (r: SignedRecord | undefined, seq: number) => {
+      if (!r) return false
+      const { record, hash } = await readRecord(r)
+      return record.seq === seq && hash === this.hashAt(seq)
+    }
+    if (await same((await this.ask({ type: 'log', after: at - 1 }, 'records')).records[0], at)) return { common: at, whole: at === own, differs: false }
+    for (let common = 0; ; ) {
+      const { records, more } = await this.ask({ type: 'log', after: common }, 'records')
+      for (const r of records) {
+        if (!(await same(r, common + 1))) return { common, whole: false, differs: true }
+        if (++common === own) return { common, whole: true, differs: false }
+      }
+      if (!more || records.length === 0) return { common, whole: false, differs: false }
+    }
+  }
+
+  /** The records after that one, as they came. `null`: they are not all here any more. */
+  after(seq: number): SignedRecord[] | null {
+    const all = this.records.filter((r) => r.seq > seq)
+    return all.length === this.seq() - seq ? all.map((r) => r.record) : null
+  }
+
+  /** The team is open again, with a log that begins with this one */
+  adopt(): Promise<void> {
+    const from = this.incarnation
+    return this.queue.run(async () => {
+      this.same(from)
+      const { out: _, ...held } = this.held as Held
+      await this.keep({ ...held, incarnation: from as string })
+    })
+  }
+
+  /** It is open again without what is here: nothing leaves and nothing is read any more */
+  leaveOut(common: number): Promise<void> {
+    const from = this.incarnation
+    return this.queue.run(async () => {
+      this.same(from)
+      if (this.held && this.held.out !== common) await this.keep({ ...this.held, out: common })
     })
   }
 
@@ -198,13 +277,14 @@ export class Team {
 
   /** Whether the log was read to its head, and goes on: not while it is restored, nor after a record that this version or its rules do not accept */
   following(): boolean {
-    return this.held !== null && this.whole && !this.stop && !this.restoring()
+    return this.held !== null && this.whole && !this.stop && !this.restoring() && this.out() === null
   }
 
   warnings(): Warned[] {
     const held = this.held
     const out: Warned[] = []
-    if (held && this.restoring()) out.push({ kind: 'restoring', seq: held.state.seq, hash: held.state.hash })
+    if (held && this.stranger && !this.gone()) out.push({ kind: 'not_known' })
+    else if (held && !this.gone() && (this.restoring() || this.isClosed())) out.push({ kind: 'restoring', seq: held.state.seq, hash: held.state.hash })
     if (this.stop) out.push({ kind: this.stop })
     if (this.unproved && !this.gone()) out.push({ kind: 'unproved' })
     if (!held) return out
@@ -241,7 +321,8 @@ export class Team {
       const c = held.changes.find((x) => x.seq === at)
       return { how: held.state.deleted ? 'deleted' : 'removed', by: c?.by ?? null, at: c?.at ?? null }
     }
-    return this.unknown ? { how: 'unknown', by: null, at: null } : null
+    const how = this.out() !== null ? 'left_out' : this.unknown ? 'unknown' : null
+    return how && { how, by: null, at: null }
   }
 
   /** The `seq` of the record that removed it */
@@ -282,9 +363,9 @@ export class Team {
     return this.held?.state.seq ?? 0
   }
 
-  /** The database behind the service was replaced: until it is confirmed nothing it shows is kept (Spec 68 section 8.4) */
-  private restoring(): boolean {
-    return this.held !== null && this.incarnation !== null && this.held.incarnation !== this.incarnation
+  /** A service that is starting says so too, once */
+  private isClosed(): boolean {
+    return this.closed > 1
   }
 
   /** The `seq` of the last epoch when its key does not open here. A computer that joined later waits for its invitation's keys. */
@@ -297,6 +378,7 @@ export class Team {
   }
 
   private async writable(): Promise<LogState> {
+    if (this.isClosed() || this.out() !== null) throw new NotSent('restoring')
     if (!this.connected()) throw new NotSent('lost')
     // A reading that failed is tried again: the connection may be a good one
     if (this.held && this.head !== null && !this.whole && !this.stop && !this.restoring()) await this.read(this.head).catch(() => {})

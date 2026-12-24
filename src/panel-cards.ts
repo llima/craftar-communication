@@ -39,7 +39,22 @@ const PLAIN: readonly Notice['kind'][] = ['other_orca', 'invites_cancelled']
 const OF_CHANGES: readonly Notice['kind'][] = ['recovery_code', 'invites_cancelled', 'pending', 'stopped']
 export const changesOnly = (of: Notice[]): Notice[] => of.filter((n) => OF_CHANGES.includes(n.kind))
 
+/** Whether the copy of a team that the service does not know is to be deleted */
+let asking = false
+
+export const erase = (ui: Ui, at: string, words: string, press: string, then?: (did: Did) => void): Node_ =>
+  asks(ui, words, { at, name: 'cc.erase', input: { press }, target: press, kind: 'b go', then })
+
+export function eraseCard(ui: Ui, at: string, press: string, keep: () => void): Node_ {
+  const team = ui.view.teamName
+  return h('div', { class: 'card', key: 'erase' },
+    h('b', {}, 'Delete the copy on this computer?'),
+    quiet(`The messages and keys${team === null ? '' : ` of ${team}`} are deleted from here. This cannot be undone. The other people keep theirs.`),
+    ui.said(at), line(erase(ui, at, 'Delete this copy', press), turn('Keep it', keep)))
+}
+
 export function notices(ui: Ui, of: Notice[]): Kid[] {
+  if (!of.some((n) => n.act === 'erase')) asking = false
   return of.map((n) => h('div', { class: 'n', key: 'notice ' + n.id }, ...one(ui, n)))
 }
 
@@ -54,8 +69,10 @@ function one(ui: Ui, n: Notice): Kid[] {
       n.more !== null && quiet(n.more),
     ]
   }
+  if (n.act === 'erase' && asking) return [eraseCard(ui, at, n.press ?? '', () => { asking = false; ui.say(at, null) })]
   return [
     n.text !== '' && note(n.text, !PLAIN.includes(n.kind)),
+    n.act === 'erase' && turn('Delete this copy', () => { asking = true; ui.say(at, null) }),
     n.act === 'check' && press('Check again', 'cc.check', {}, 'b go'),
     n.act === 'repair' && press('Repair the team key', 'cc.act', { act: 'repair', target: null, press: n.press ?? '', typed: null, days: null }, 'b go'),
     n.act === 'dismiss' && press('Dismiss', 'cc.dismiss', { id: n.id }),

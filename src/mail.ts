@@ -153,6 +153,8 @@ export class Mail {
 
   event(e: TeamEvent): Promise<void> {
     return this.queue.run(async () => {
+      // Not of the log that is here
+      if (this.team.restoring() || this.team.out() !== null) return
       if (this.live) await this.take([e], e.event)
       // The cursor stays before the one that has no room
       else if (this.waitsForRoom) await this.only([e])
@@ -229,7 +231,7 @@ export class Mail {
         const { lowest, more } = await this.page(null, before)
         from = more ? lowest : null
       } catch (e) {
-        if (!(e instanceof ServiceError) || e.code !== 'lost') throw e
+        if (!(e instanceof ServiceError) || !['lost', 'restoring'].includes(e.code)) throw e
         const rest = earlier()
         from = rest.length > PAGE ? rest[PAGE - 1].event : null
       }
@@ -656,6 +658,9 @@ export class Mail {
 
   /** Judged by what its records say only, never announced */
   private async page(conversation: string | null, before: number | null): Promise<{ lowest: number | null; more: boolean }> {
+    // Another log's: nothing is asked, and what is here is all there is
+    if (this.team.out() !== null) return { lowest: null, more: false }
+    if (this.team.restoring()) throw new ServiceError('restoring')
     const a = await this.ask({ type: 'history', limit: PAGE, ...(conversation && { conversation }), ...(before && { before }) }, 'messages')
     let lowest: number | null = null
     try {

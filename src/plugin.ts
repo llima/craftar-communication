@@ -23,6 +23,7 @@ import { candidates, passes, still, systemGroups } from './node-finder'
 import { findOrcaCli, NO_ANSWER, runOrca, type OpenForm, type Ran, type SendForm } from './orca-cli'
 import { Outbox } from './outbox'
 import { Recovery } from './recovery'
+import { Restorer } from './restore'
 import { Setup, type Parts as SetupParts } from './setup'
 import { item, Notices } from './status'
 import { addresses } from './shown-text'
@@ -49,16 +50,16 @@ const HOUR = 60 * MINUTE
 const REDIAL = 5 * MINUTE
 /** Between two looks at the terminals that have a message nobody read */
 const SWEEP = 30_000
-/** The service's word that this computer is out. The log is read, and only what it says is believed. */
-const OUT: readonly Line['why'][] = ['removed', 'team_deleted', 'not_found']
+/** The service's word that this computer is out, or that a restore is on its way. The log is read, and only what it says is believed. */
+const HINTS: readonly Line['why'][] = ['removed', 'team_deleted', 'not_found', 'unauthenticated', 'restoring']
 
 /** What belongs to one team. All of it is made again when the storage is opened again: nothing of an earlier team stays in memory. */
 type Its = {
   team: Team; drafts: Drafts; deliveries: Deliveries; mail: Mail; outbox: Outbox; recovery: Recovery; changes: Changes; entering: Entering
-  notices: Notices; ending: Ending
+  restorer: Restorer; notices: Notices; ending: Ending
 }
 
-type Farewell = { how: Gone['how']; team: string; by: { name: string; short: string | null } | null; at: string | null }
+type Farewell = { how: Gone['how'] | 'not_known'; team: string; by: { name: string; short: string | null } | null; at: string | null }
 
 export class Plugin {
   readonly vault: Vault
@@ -131,6 +132,7 @@ export class Plugin {
   get changes(): Changes { return this.its.changes }
   get recovery(): Recovery { return this.its.recovery }
   get entering(): Entering { return this.its.entering }
+  get restorer(): Restorer { return this.its.restorer }
 
   // Beginning and ending
 
@@ -292,8 +294,9 @@ export class Plugin {
     const recovery = new Recovery({ team, store })
     const changes = new Changes({ team, mail, vault, store, recovery, ask, clock, connected, random: randomBytes, after })
     const entering = new Entering({ vault, store, team, recovery, clock, connection, post: (path, body) => ending.race(() => post(path, body)), random: randomBytes, after })
+    const restorer = new Restorer({ team, ask })
     const notices = new Notices((n) => void this.quietly(() => this.orca.host.call('notifications.show', n)), after)
-    return { team, drafts, deliveries, mail, outbox, recovery, changes, entering, notices, ending }
+    return { team, drafts, deliveries, mail, outbox, recovery, changes, entering, restorer, notices, ending }
   }
 
   // The connection
@@ -301,6 +304,9 @@ export class Plugin {
   /** The log to its head, then what was missed, then what was pressed and waits */
   private async ready(r: Ready): Promise<void> {
     const its = this.its
+    its.team.served()
+    // Until the team is open again, with the log that is here, nothing else is asked
+    if (!(await its.restorer.ready(r))) return
     if (!(await its.entering.ready(r)) || this.settle()) return
     await its.mail.resume(r)
     if (this.settle()) return
@@ -330,7 +336,10 @@ export class Plugin {
     const told = its.entering.line(l)
     void this.quietly(async () => {
       await told
-      if (l.state === 'offline' && !enters && OUT.includes(l.why)) await its.team.refused(l.why as 'removed').catch(() => {})
+      if (l.state === 'offline' && !enters && HINTS.includes(l.why)) {
+        const out = l.why === 'removed' || l.why === 'team_deleted'
+        await (out ? its.restorer.refused() : Promise.resolve()).then(() => its.team.refused(l.why as 'removed')).catch(() => {})
+      }
       if (its === this.its && !this.settle() && l.state === 'offline') this.once('redial', REDIAL, () => this.redial())
     })
     this.watch()
@@ -356,7 +365,8 @@ export class Plugin {
   }
 
   private part(): void {
-    const [state, gone] = [this.team.state(), this.team.gone()]
+    const state = this.team.state()
+    const gone = this.team.gone() ?? (this.stranger() ? { how: 'not_known' as const, by: null, at: null } : null)
     if (!state || !gone) return
     const a = addresses(state.persons).get(gone.by ?? '')
     this.last = { how: gone.how, team: state.teamName, by: a ? { name: a.name, short: a.short } : null, at: gone.at }
@@ -389,9 +399,19 @@ export class Plugin {
     return this.down
   }
 
+  /** The restored service does not know this computer, which may delete its copy */
+  stranger(): boolean {
+    return this.team.warnings().some((w) => w.kind === 'not_known')
+  }
+
+  /** Whether what is sent leaves, and what is sent here comes */
+  online(): boolean {
+    return this.connection.line().state === 'ready' && !this.team.warnings().some((w) => w.kind === 'restoring') && this.team.gone()?.how !== 'left_out'
+  }
+
   private lacks(): boolean {
     const wanted = !this.out() && (this.entering.inTeam() || this.failed || this.vault.state() === 'locked')
-    return this.connection.line().state !== 'ready' && wanted
+    return !this.online() && wanted
   }
 
   private watch(): void {

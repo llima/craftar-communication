@@ -31,6 +31,8 @@ export function mailService(team: AcmeTeam, page = 50) {
     ...service(team, page), events: [] as Event[], acks: [] as string[], delivered: new Map<string, string>(), more: 0,
     /** Before each question; it may throw */
     before: async (_: Ask): Promise<void> => {},
+    /** Answers in place of it, when it gives something */
+    closed: null as ((_: Ask) => Promise<object | null>) | null,
   }
   const next = () => w.events.length + w.more + 1
   const add = <E extends Event>(e: Omit<E, 'event'>, event = next()): E => {
@@ -42,6 +44,8 @@ export function mailService(team: AcmeTeam, page = 50) {
   const log = w.ask
   const ask = async (f: Ask): Promise<any> => {
     await w.before(f)
+    const other = await w.closed?.(f)
+    if (other) return other
     if (f.type === 'log' || f.type === 'append') return log(f, 'ok')
     w.asked.push(f)
     if (f.type === 'sync') {

@@ -2,7 +2,7 @@
 
 import { h, type Kid, type Node_ } from './dom'
 import type { Did } from './requests'
-import type { SentState, View, Who } from './view'
+import type { ChangeView, SentState, View, Who } from './view'
 
 export type Tab = 'Inbox' | 'History' | 'Team'
 export type Input = Record<string, string | number | null>
@@ -45,6 +45,12 @@ export const hour = (at: string): string => { const d = new Date(at); return `${
 export const time = (at: string): string => (isToday(new Date(at)) ? hour(at) : `${day(at)}, ${hour(at)}`)
 /** The same inside a sentence: "today, 08:10" */
 export const when = (at: string): string => `${isToday(new Date(at)) ? 'today' : day(at)}, ${hour(at)}`
+
+/** Of the team's log. One whose words are not approved yet is not shown. */
+export function changeRows(key: string, all: ChangeView[]): Node_ | null {
+  const known = all.filter((c) => c.text !== null)
+  return known.length === 0 ? null : h('div', { class: 'card rows', key }, ...known.map((c, n) => row(`${c.seq} ${n}`, c.text, `${c.by} \u00b7 ${time(c.at)}`)))
+}
 
 /** One at a time: one that is asked for meanwhile runs once more after it */
 export function oneAtATime(work: (ui: Ui) => Promise<void>): (ui: Ui) => Promise<void> {

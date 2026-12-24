@@ -5,7 +5,7 @@ import { h, placeIn, type Kid, type Node_ } from './dom'
 import { WINDOWS, asks, changesOnly, copy, notices, repairCard, setupAct, toCopy, type Ask } from './panel-cards'
 import { kept } from './panel-history'
 import type { ChangeView } from './requests'
-import { line, note, oneAtATime, quiet, row, sec, time, turn, when, who, type Ui } from './ui'
+import { changeRows, line, note, oneAtATime, quiet, row, sec, turn, when, who, type Ui } from './ui'
 import type { TeamView } from './view'
 
 /** As `RETENTION_MIN` and `RETENTION_MAX` of the protocol, which a page does not load */
@@ -200,9 +200,8 @@ function invitation(ui: Ui, t: TeamView, i: TeamView['invites'][number]): Node_ 
 }
 
 function listed(): Kid[] {
-  const all = changes.items.filter((c) => c.text !== null)
-  return all.length === 0 ? [] : [sec('Changes'), h('div', { class: 'card rows', key: 'changes' },
-    ...all.map((c, n) => row(`${c.seq} ${n}`, c.text, `${c.by} \u00b7 ${time(c.at)}`)))]
+  const rows = changeRows('changes', changes.items)
+  return rows === null ? [] : [sec('Changes'), rows]
 }
 
 function yourAgents(ui: Ui): Kid[] {

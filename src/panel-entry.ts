@@ -2,10 +2,9 @@
 // team that this computer is no longer in. No code typed here is kept once it is in a team, or out of the page.
 
 import { h, type Kid, type Node_ } from './dom'
-import { asks, notices } from './panel-cards'
+import { asks, erase, eraseCard, notices } from './panel-cards'
 import { book, historyPlace } from './panel-history'
-import type { Did } from './requests'
-import { day, hour, line, note, quiet, sec, turn, type Ui } from './ui'
+import { changeRows, day, hour, line, note, quiet, sec, turn, type Ui } from './ui'
 import type { GoneView, View } from './view'
 
 type Kind = 'team' | 'owner' | 'invite' | 'machine'
@@ -114,35 +113,40 @@ export function entry(ui: Ui): Kid[] {
 
 // A team that is gone
 
-const ends: Record<GoneView['how'], (team: string) => string> = {
+const ends: Record<Exclude<GoneView['how'], 'not_known'>, (team: string) => string> = {
+  left_out: (team) => `This computer is out of step with ${team}`,
   removed: (team) => `This computer left ${team}`, unknown: (team) => `${team} no longer exists on the server`, deleted: (team) => `${team} was deleted`,
 }
-const erase = (ui: Ui, words: string, g: GoneView, then?: (did: Did) => void): Node_ =>
-  asks(ui, words, { at: 'erase', name: 'cc.erase', input: { press: g.press }, target: g.press, kind: 'b go', then })
 
 export function gone(ui: Ui, g: GoneView): Kid[] {
   const team = ui.view.teamName
   const at = g.at === null ? '' : ` on ${day(g.at)}, ${hour(g.at)}`
-  const title = team !== null && sec(ends[g.how](team))
+  const title = team !== null && g.how !== 'not_known' && sec(ends[g.how](team))
   if (g.how === 'deleted') return [
     title,
     quiet(g.by !== null && `${g.by}, an owner, deleted the team${at}.`, g.copy === 'gone' && `${g.by === null ? '' : ' '}Its messages and keys were deleted from this computer.`),
-    ui.said('erase'), erase(ui, 'Paste a code', g),
+    ui.said('erase'), erase(ui, 'erase', 'Paste a code', g.press),
   ]
   const turnTo = (d: boolean) => () => { deleting = d; ui.say('erase', null) }
   const code = notices(ui, ui.view.notices)
   const left = g.how === 'removed'
-  const why = left ? g.by !== null && `${g.by} removed it${at}.` : 'The server says it does not know this team. It may have been deleted.'
+  const out = g.how === 'left_out'
+  const why = left ? g.by !== null && `${g.by} removed it${at}.` : g.how === 'unknown' && 'The server says it does not know this team. It may have been deleted.'
   // The person asked for that already, and nothing of it is here to be read
   if (g.copy !== 'here') {
     [reading, deleting] = [false, false]
-    return [title, quiet(why), ...code, ui.said('erase'), erase(ui, 'Delete this copy', g)]
+    return [title, quiet(why), ...code, ui.said('erase'), erase(ui, 'erase', 'Delete this copy', g.press)]
   }
-  if (deleting) return [...code, h('div', { class: 'card', key: 'erase' },
-    h('b', {}, 'Delete the copy on this computer?'),
-    quiet(`The messages and keys${team === null ? '' : ` of ${team}`} are deleted from here. This cannot be undone. The other people keep theirs.`),
-    ui.said('erase'), line(erase(ui, 'Delete this copy', g), turn('Keep it', turnTo(false))))]
+  if (deleting) return [...code, eraseCard(ui, 'erase', g.press, turnTo(false))]
   const read = (words: string, kind?: string) => !reading && turn(words, () => { reading = true; ui.go('History') }, kind)
+  if (out) return [
+    title,
+    quiet('The team went on without these changes, which this computer has. It no longer sends or receives. What it had stays here.'),
+    changeRows('lost', g.lost ?? []),
+    g.owner ? note(g.owner, true, 'owner') : quiet('Show this list to an owner. To come back, delete this copy and ask for a new code.'),
+    line(read('Read the history', 'b go'), turn('Delete this copy', turnTo(true))),
+    ...(reading ? book(ui) : []),
+  ]
   return [
     title,
     quiet(why, why && ' ', left ? 'What it had received stays here.' : 'Your copy is still on this computer.', left && g.by !== null && ` To come back, ask ${g.by} for a code.`),

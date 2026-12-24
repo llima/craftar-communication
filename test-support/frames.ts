@@ -89,6 +89,8 @@ const team = (t: Partial<TeamView> = {}, press: string[] = [], o: Partial<Frame>
 const out = (screen: View['screen'], o: Partial<View> = {}): Partial<View> => ({ screen, teamName: null, online: false, inbox: null, team: null, ...o })
 const enter = (o: Partial<NonNullable<View['enter']>> = {}) => out('enter', { enter: { waiting: null, text: null, stopped: null, ...o } })
 const gone = (o: Partial<GoneView> = {}) => out('gone', { teamName: 'acme', gone: { how: 'removed', by: 'Ana', at: day(12, 24, 14), copy: 'here', press: 'g', ...o } })
+const LEFT_OUT: Partial<GoneView> = { how: 'left_out', by: null, at: null, owner: null, lost: [
+  { seq: 13, at: at(14, 10), type: 'x', text: 'Cora was removed', by: 'by Ana' }, { seq: 14, at: at(14, 22), type: 'x', text: 'Dan joined', by: 'invited by Ana' }] }
 const CODE_FIRST = notice('recovery_code', 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })
 const CODE_LEFT = { ...CODE_FIRST, title: null }
 const JOINING = { waiting: 'join' as const, text: 'You are not in the team yet. You do not need to paste the code again.' + KEEPS }
@@ -186,6 +188,13 @@ export const FRAMES: Record<string, Frame> = {
   'two logs': told(notice('two_logs', 'Ben\u2019s computer and yours have two different histories of who belongs to the team. That message was refused. Compare with Ben, outside this app, before you send something private.')),
   'bad key': told(notice('bad_key', 'The new team key that Ben made does not open here. You cannot read or send until an owner repairs it. Some messages written meanwhile may stay closed.', { act: 'repair', press: 'p', more: 'Only owners see this button.' })),
   'restoring': told(notice('restoring', 'The service is restoring your team. You can read what is here. Messages you send leave when it is ready.', { more: 'For the operator, if asked: this computer has record 12, EXAMPLE-HASH' }), { online: false }),
+
+  'restoring, not handed over': told(notice('offer_stopped', 'This computer knows changes of the team that the service lost, and could not hand them over. Tell whoever runs the service, before they open the team again.', { more: 'For the operator: this computer has record 14, EXAMPLE-HASH' }), { online: false }),
+  'restored, not known': told(notice('not_known', 'The service went back to an earlier moment and does not know this computer yet. It keeps what it has and keeps trying. If your team goes on without it, ask an owner for a new code.', { act: 'erase', press: 'p' }), { online: false }),
+  'restored, not known, ask': shows({ ...told(notice('not_known', 'The service went back to an earlier moment and does not know this computer yet.', { act: 'erase', press: 'p' }), { online: false }), press: ['Delete this copy'] }, 'Delete the copy on this computer?'),
+  'left out': { view: gone(LEFT_OUT) },
+  'left out, an owner': { view: gone({ ...LEFT_OUT, owner: 'Cora is in the team again. From a computer that still follows the team, make these changes again, and remove Cora first. If no owner has one, ask the operator for a code, and use it with your recovery code from before.' }) },
+  'left out, its history': shows({ view: gone(LEFT_OUT), press: ['Read the history'], history: FOUND }, 'Search'),
 
   'markup inbox': inbox({
     drafts: [draft({ to: bad, title: BAD, by: BAD, why: BAD })], leaving: [{ id: 'l', to: bad, title: BAD, pressedAt: at(10, 42), canCancel: true }], toHand: [hand({ from: bad, title: BAD, alike: BAD, orphan: BAD, failed: BAD })],

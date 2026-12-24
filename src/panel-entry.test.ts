@@ -39,6 +39,49 @@ beforeEach(async () => {
   await enter()
   w.asked = []
 })
+test('left out after a restore: what the team lacks, what to do, and what is here can still be read', async () => {
+  const lost = [
+    { seq: 13, at: '2020-12-24T14:10:00', type: 'remove', text: 'Cora was removed', by: 'by Ana' },
+    { seq: 14, at: '2020-12-24T14:12:00', type: 'rekey', text: null, by: null },
+    { seq: 15, at: '2020-12-24T14:22:00', type: 'join', text: 'Dan joined', by: 'invited by Ana' },
+  ]
+  await gone({ how: 'left_out', by: null, at: null, lost, owner: null })
+  const first = 'This computer is out of step with acmeThe team went on without these changes, which this computer has. It no longer sends or receives. What it had stays here.Cora was removedby Ana \u00b7 24 Dec, 14:10Dan joinedinvited by Ana \u00b7 24 Dec, 14:22'
+  assert.equal(w.words(), `${first}Show this list to an owner. To come back, delete this copy and ask for a new code.Read the historyDelete this copy`)
+  assert.ok(!tabs())
+  await w.click('Read the history')
+  assert.equal(w.of('cc.history').length, 1)
+  w.says('one', first)
+  await w.click('Delete this copy')
+  w.says('Delete the copy on this computer?')
+  await w.click('Delete this copy')
+  assert.deepEqual(w.of('cc.erase'), [{ press: 'gone' }])
+  await out({ screen: 'closed', say: NOTICE.closed })
+  const owner = NOTICE.left_out_owner(['Cora'])
+  assert.equal(owner, 'Cora is in the team again. From a computer that still follows the team, make these changes again, and remove Cora first. If no owner has one, ask the operator for a code, and use it with your recovery code from before.')
+  await gone({ how: 'left_out', by: null, at: null, lost, owner })
+  assert.equal(w.words(), `${first}${owner}Read the historyDelete this copy`)
+})
+
+test('a computer that the restored service does not know: its copy is deleted by a press and a second one', async () => {
+  const of = (press: string) => w.show({}, { online: false, notices: [notice({ kind: 'not_known', text: NOTICE.not_known, act: 'erase', press })] })
+  await of('p1')
+  w.says('The service went back to an earlier moment and does not know this computer yet. It keeps what it has and keeps trying. If your team goes on without it, ask an owner for a new code.')
+  await w.click('Delete this copy')
+  assert.deepEqual(w.of('cc.erase'), [])
+  w.says('Delete the copy on this computer?', 'The messages and keys of acme are deleted from here.')
+  w.not('The service went back')
+  await w.click('Keep it')
+  w.says('The service went back')
+  await w.click('Delete this copy')
+  await w.click('Delete this copy')
+  assert.deepEqual(w.of('cc.erase'), [{ press: 'p1' }])
+  // It is known again: the question is over
+  await w.show()
+  await of('p2')
+  w.says('The service went back')
+})
+
 after(() => out({ screen: 'closed', say: NOTICE.closed }))
 
 test('no team: one field for every code, and where one comes from', async () => {
