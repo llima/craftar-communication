@@ -172,12 +172,12 @@ test('that reading obeys the deletions alone: nothing is told, kept or acknowled
   s.before = async (f) => { if (f.type === 'history') throw new ServiceError('lost') }
   await p.connect(r.incarnation)
   await soon(20)
-  // It came by none of its events: it is this computer\u2019s past
+  // The history tells of it, and that one was not read yet
   assert.deepEqual([p.news, s.acks, p.mail.item(old.id)], [[], [], null])
   s.before = async () => {}
   await p.connect(r.incarnation)
   await over(p)
-  assert.deepEqual([p.news.length, p.mail.item(old.id)?.id], [0, old.id])
+  assert.deepEqual([p.news.map((i) => i.id), p.mail.item(old.id)?.id], [[old.id], old.id])
 })
 
 test('the deletions that the person pressed are made again, as fast as the service lets them', async () => {
@@ -848,4 +848,80 @@ test('what follows a restore goes on when its timer comes while an event is take
   await taken
   await over(p)
   assert.deepEqual(back(p).map(([x]) => x), [id])
+})
+
+test('what came for this person while the computer was off is told and handed over, though the restore had it already', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  await p.connect()
+  const [m, seen, own] = [await write(t, ben, ana.person), await write(t, ben, ana.person), await write(t, ana, ben.person)]
+  s.message(m)
+  // Another computer of this person has it
+  s.message(seen)
+  s.delivered.set(seen.id, '2026-01-01T00:00:00.000Z')
+  s.message(own)
+  const r = await restored(a, s.next() - 1)
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual([p.news.map((i) => i.id), p.mail.toHand().map((i) => i.id)], [[m.id], [m.id]])
+  assert.ok(s.acks.includes(m.id) && !s.acks.includes(own.id))
+  assert.ok(p.mail.item(seen.id) && p.mail.item(own.id))
+  // Told once, whatever is restored next
+  const again = await restored(a, s.next() - 1)
+  await p.connect(again.incarnation)
+  await over(p)
+  assert.equal(p.news.length, 1)
+})
+
+test('what was handed over, set aside or deleted here does not come back with a restore', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  await p.connect()
+  const [aside, gone] = [await write(t, ben, ana.person), await write(t, ben, ana.person)]
+  for (const m of [aside, gone]) await p.mail.event(s.message(m) as never)
+  await p.mail.aside(aside.id)
+  const event = s.next() - 1
+  await p.mail.event(s.event({ kind: 'deleted', id: gone.id }) as never)
+  const r = await restored(a, event)
+  // The service forgot who has them
+  s.delivered.clear()
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual([p.news.length, p.mail.toHand(), p.mail.item(gone.id)], [2, [], null])
+  // Nor when it left the disk to make room
+  await p.store.messages.remove(aside.id)
+  const next = await restored(a, event)
+  await p.connect(next.incarnation)
+  await over(p)
+  assert.deepEqual([p.news.length, p.mail.toHand(), p.mail.item(aside.id)?.id], [2, [], aside.id])
+})
+
+test('one that has no room is not told as delivered, and comes once there is', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  await p.connect()
+  const m = await write(t, ben, ana.person)
+  s.message(m)
+  const r = await restored(a, s.next() - 1)
+  const put = p.store.messages.put.bind(p.store.messages)
+  p.store.messages.put = async (k, pinned) => (pinned ? false : put(k, pinned))
+  await p.connect(r.incarnation)
+  await soon(20)
+  assert.deepEqual([p.news.length, s.acks.includes(m.id), redo(p) !== null], [0, false, true])
+  p.store.messages.put = put
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual([p.news.map((i) => i.id), s.acks.includes(m.id)], [[m.id], true])
+})
+
+test('the history that is read with no restore tells nobody of what is in it', async () => {
+  const a = await acme()
+  const { s, t, ana, ben } = a
+  const old = await write(t, ben, ana.person)
+  s.message(old)
+  // A computer that joins after it
+  const q = await second(a)
+  await q.connect()
+  await q.mail.older(null)
+  assert.deepEqual([q.mail.item(old.id)?.id, q.news, q.mail.toHand()], [old.id, [], []])
 })

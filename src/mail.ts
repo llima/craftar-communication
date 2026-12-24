@@ -33,7 +33,7 @@ export type Item = {
   aside: boolean
 }
 
-/** `start`: where it began: what came before is this computer's past, and never news. `passed`: the computers whose removal's event came, by its number. `acks`: those not answered yet. `of`: the service that it is of. */
+/** `start`: where it began: what came before has no event for this computer, and is news only when a restore reads the history again. `passed`: the computers whose removal's event came, by its number. `acks`: those not answered yet. `of`: the service that it is of. */
 type Cursor = { at: number; start: number; passed: Record<string, number>; acks: string[]; of?: string; redo?: Redo | null }
 /** What is still to be done once a restored team is open again, in this order. `repeat`: the deletions that the person pressed. `from`: how far
  * the ones that this computer missed were read, up to `to`. `lost`: the person's messages that nobody was known to have, and that
@@ -242,6 +242,8 @@ export class Mail {
       return done({ ...redo, from: a.upTo >= redo.to ? null : a.upTo })
     }
     const { lowest, more } = await this.page(null, reading.before)
+    // What has no room is read again once there is: as with an event, no timer asks for it
+    if (this.waitsForRoom) throw new ServiceError('lost')
     if (more) {
       reading.before = lowest
       return
@@ -592,6 +594,11 @@ export class Mail {
     return this.isGone(id) || this.ids.seen[id] !== undefined
   }
 
+  /** Not so old that whether it came before is no longer known */
+  private isRecent(m: MessagePayload): boolean {
+    return day(m.at) > Math.max(this.ids.floor, this.today() - this.window())
+  }
+
   private isAside(id: string): boolean {
     return this.store.table<string>('aside').get(id) !== null
   }
@@ -696,7 +703,7 @@ export class Mail {
     const content = await this.open(m)
     if (typeof content === 'string' && content !== 'no_key') return this.refuse(event, content, wire)
     if (!this.expired(receivedAt)) {
-      const news = !mine && day(m.at) > Math.max(this.ids.floor, this.today() - this.window())
+      const news = !mine && this.isRecent(m)
       if (!(await this.keep(m, wire, event, receivedAt, null, news))) return !(this.waitsForRoom = true)
     }
     // The writer is not told that one arrived which is not here
@@ -857,7 +864,7 @@ export class Mail {
 
   // History
 
-  /** Judged by what its records say only, never announced */
+  /** Judged by what its records say only, and announced only after a restore */
   private async page(conversation: string | null, before: number | null): Promise<{ lowest: number | null; more: boolean }> {
     // Another log's: nothing is asked, and what is here is all there is
     if (this.team.out() !== null) return { lowest: null, more: false }
@@ -890,10 +897,13 @@ export class Mail {
     if (why) return void refuse(why)
     const content = await this.open(m)
     if (typeof content === 'string' && content !== 'no_key') return void refuse(content)
-    await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, false)
+    // After a restore, what came while this computer was off has no event for it. Nobody had it, so it is told here.
+    const mine = m.from.person === this.team.me().person
+    const news = !!this.cursor?.redo && !mine && i.deliveredAt === null && !this.isKnown(m.id) && this.isRecent(m)
+    if (!(await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, news)) && news) return void (this.waitsForRoom = true)
     const kept = this.store.messages.get(m.id)
     if (!kept) return this.remember(m, i)
-    if (content !== 'no_key') this.received(m.id, m.from.person !== this.team.me().person && i.deliveredAt === null)
+    if (content !== 'no_key') this.received(m.id, !mine && i.deliveredAt === null)
   }
 
   /** For as long as the plugin runs, the last ones asked for */
