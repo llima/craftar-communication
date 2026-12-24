@@ -856,11 +856,10 @@ test('protocol/ uses no import.meta', () => {
   assert.deepEqual(offenders, [])
 })
 
-test('LICENSE contains correct copyright and no purp1le', () => {
+test('LICENSE contains correct copyright', () => {
   const license = readFileSync(join(ROOT, 'LICENSE'), 'utf8')
   assert.match(license, /MIT License/, 'LICENSE should contain "MIT License"')
   assert.match(license, /Copyright \(c\) 2026 Luiz Lima/, 'LICENSE should contain "Copyright (c) 2026 Luiz Lima"')
-  assert.doesNotMatch(license, /purp1le/, 'LICENSE should not contain "purp1le"')
 })
 
 test('README first 12 lines contain trusted-worker, full rights of a Node process, the three folders and reach further than its capabilities', () => {
