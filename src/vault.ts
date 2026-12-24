@@ -95,7 +95,8 @@ export class Vault {
     })
   }
 
-  /** Only when the person erases this copy, or the team's log says it was deleted, and after the storage. Also what does not open. */
+  /** Only when the person erases this copy, or the team's log says it was deleted, and after the storage. Also what does not open.
+   * It stays `locked` until `open` looks again: a team made while something of the storage stays would go with it. */
   erase(): Promise<void> {
     return this.queue.run(async () => {
       this.held = null
@@ -103,13 +104,12 @@ export class Vault {
       this.now = 'locked'
       await this.host.write(() => this.secrets.delete(NAME))
       if ((await this.host.read(() => this.secrets.get(NAME))) !== null) throw new StoreFailed()
-      this.now = (await this.host.read(this.protection)) === 'os-keyring' ? 'none' : 'missing'
     })
   }
 
-  /** Nothing can be written before a restart of Orca */
+  /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca */
   stuck(): boolean {
-    return this.host.stuck()
+    return !this.host.settled()
   }
 
   secret(): Secret {
@@ -147,7 +147,9 @@ export class Vault {
     const text = await this.host.read(() => this.secrets.get(NAME)).catch(() => undefined)
     if (text === undefined) return false
     const there = readSecret(text)
-    if (there?.storage === held.storage) this.held = there
+    // Nobody of this run wrote another one's
+    if (there && there.storage !== held.storage) return false
+    if (there) this.held = there
     else if (!(await this.write(JSON.stringify(held)).catch(() => false))) return false
     this.unsaved = false
     return true

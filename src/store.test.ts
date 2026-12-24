@@ -700,10 +700,75 @@ test('the room that is used stays under what Orca takes, with a margin', async (
   assert.ok(s.disk.most() <= TOTAL_BYTES - 60_000, String(s.disk.most()))
 })
 
-test('that Orca gave up can be told', async () => {
+test('that Orca does not answer can be told', async () => {
   const s = await setup()
   assert.equal(s.store.stuck(), false)
   s.disk.instead = () => new HostSays('timeout')
   await assert.rejects(s.store.table('drafts').put('a', 1))
   assert.equal(s.store.stuck(), true)
+})
+
+/** Messages that may not leave, until no more are taken */
+async function fill(s: Awaited<ReturnType<typeof setup>>) {
+  let n = 0
+  for (const size of [75_000, 5_000]) while (await s.store.messages.put(message(++n, size), true)) assert.ok(n < 200)
+}
+
+test('with the room full of messages the person still writes, and what moves to another page is only marked', async () => {
+  const s = await setup()
+  await s.store.blob('log').put('l'.repeat(300_000))
+  const outbox = s.store.table<{ state: string; text: string }>('outbox')
+  for (let i = 0; i < 4; i++) await outbox.put('o' + i, { state: 'sending', text: 'o'.repeat(44_900) })
+  await fill(s)
+  for (let i = 0; i < 4; i++) await s.store.table('drafts').put('d' + i, 'd'.repeat(33_000))
+  // Its page has no room for one letter more
+  for (let i = 0; i < 4; i++) await outbox.put('o' + i, { state: 'sent and stored', text: 'o'.repeat(44_900) })
+  assert.deepEqual((await s.again()).store.table<{ state: string }>('outbox').all().map((x) => x.state), Array(4).fill('sent and stored'))
+})
+
+test('many small items, or a blob that grows by what others send, leave the log its room', async () => {
+  for (const how of ['items', 'ids'] as const) {
+    const s = await setup()
+    await s.store.blob('log').put('l'.repeat(300_000))
+    await fill(s)
+    await assert.rejects(async () => {
+      for (let i = 1; i < 400; i++) await (how === 'ids' ? s.store.blob('ids').put('i'.repeat(i * 20_000)) : s.store.table('drafts').put('d' + i, 'd'.repeat(2_900)))
+    }, StoreFailed)
+    await s.store.blob('log').put('m'.repeat(390_000))
+  }
+})
+
+test('a team made after an erase that did not end is not erased by the next start', async () => {
+  const s = await setup()
+  await s.store.table('drafts').put('a', 1)
+  s.disk.instead = (method, key) => (method === 'delete' && key === 'erasing' ? new HostSays('action_failed') : null)
+  await assert.rejects(s.store.erase(() => s.vault.erase()), StoreFailed)
+  await assert.rejects(s.vault.create({ v: 1, team: 't2', machine: { id: 'm1', sign: seed(), box: seed() }, keys: [], storage: seed() }), StoreFailed)
+})
+
+test('a change made while the store opens again is newer than what it reads', async () => {
+  const s = await setup()
+  const t = s.store.table<string>('drafts')
+  for (const x of ['a', 'b', 'c']) await t.put('x', x)
+  await t.put('y', 'other')
+  const opening = s.store.open()
+  const first = t.put('x', 'd').catch(() => {})
+  await opening
+  await first
+  s.disk.instead = (method) => (method === 'set' ? new HostSays('action_failed') : null)
+  await assert.rejects(t.put('x', 'e'))
+  s.disk.instead = () => null
+  assert.equal(t.get('x'), (await s.again()).store.table('drafts').get('x'))
+})
+
+test('a head that failed and is still there holds back every other write', async () => {
+  const s = await setup()
+  s.disk.although = (method, key) => (method === 'set' && key === 'notices/0' ? new HostSays('action_failed') : null)
+  s.disk.instead = (method, key) => (method === 'delete' && key === 'notices/0' ? new HostSays('action_failed') : null)
+  await assert.rejects(s.store.blob('notices').put('new'))
+  assert.ok(s.data.has('notices/0'))
+  await assert.rejects(s.store.table('drafts').put('a', 1), StoreFailed)
+  s.disk.instead = () => null
+  await s.store.table('drafts').put('a', 1)
+  assert.deepEqual([s.store.blob('notices').get(), (await s.again()).store.blob('notices').get()], [null, null])
 })

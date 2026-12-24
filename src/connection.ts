@@ -81,7 +81,7 @@ export class Connection {
   private now: Line = { state: 'off', why: null }
   private failures = 0
   /** The time to let pass after a failure, whoever dials next */
-  private wait: { cancel(): void; dial: boolean } | null = null
+  private wait: { dial: boolean } | null = null
   /** The handlers, one at a time and in order, those of an earlier socket first */
   private readonly told = new Queue()
   private readonly closing = new Set<Socket>()
@@ -99,12 +99,15 @@ export class Connection {
     else this.dial()
   }
 
-  /** Ends once no handler is at work, so that what they write can be erased */
-  stop(): Promise<void> {
-    this.wait?.cancel()
-    this.wait = null
+  /** Also from inside a handler. A wait still holds for whoever starts it again. */
+  stop(): void {
+    if (this.wait) this.wait.dial = false
     this.leave()
     this.say('off', null)
+  }
+
+  /** Ends once no handler is at work, so that what they write can be erased. Never waited for inside one: it would wait for itself. */
+  idle(): Promise<void> {
     return this.told.run(async () => {})
   }
 
@@ -116,7 +119,8 @@ export class Connection {
   as(who: Login | null): void {
     this.leave()
     this.who = who
-    this.start()
+    if (who) this.start()
+    else this.stop()
   }
 
   /** One frame and its answer. The parts of a longer one are asked for by the caller. */
@@ -177,14 +181,11 @@ export class Connection {
     // The first one is any part of a second, so that a whole team does not come back at once
     const ms = this.failures === 0 ? bound * timers.random() : bound * (0.5 + timers.random() / 2)
     this.failures++
-    const wait = {
-      dial,
-      cancel: timers.after(Math.min(Math.max(ms, (retryAfter ?? 0) * 1_000), LONGEST), () => {
-        this.wait = null
-        if (wait.dial) this.dial()
-      }),
-    }
-    this.wait = wait
+    const wait = (this.wait = { dial })
+    timers.after(Math.min(Math.max(ms, (retryAfter ?? 0) * 1_000), LONGEST), () => {
+      this.wait = null
+      if (wait.dial) this.dial()
+    })
   }
 }
 
@@ -297,6 +298,8 @@ class Socket {
     this.after(PING, () => {
       if (this.missed === 2) return this.finish('lost')
       this.missed++
+      // What was counted is kept while the plugin runs, whoever looks at it
+      this.clock.atLeast()
       try {
         this.ws?.send('ping')
       } catch {

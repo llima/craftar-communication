@@ -23,8 +23,10 @@ const ALL = 5 * 1024 * 1024 - 64 * 1024
 const MESSAGES = 4 * 1024 * 1024
 /** What the team's log may still grow by when everything else has filled the room: about a thousand changes */
 const GROWS = 128 * 1024
-/** What marks an item adds less, and is never refused for the log's sake */
+/** A mark on an item adds less: it may take half of that, so that a full computer can still hand over, set aside and send */
 const SMALL = 4_096
+/** What the messages that may not leave let the person write: a few long drafts, or many short ones */
+const DRAFTS = 256 * 1024
 const ERASING = 'erasing'
 
 export type Blob<T> = { get(): T | null; put(value: T | null): Promise<void> }
@@ -93,9 +95,9 @@ export class Store {
     })
   }
 
-  /** Nothing can be written before a restart of Orca */
+  /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca */
   stuck(): boolean {
-    return this.disk.host.stuck()
+    return !this.disk.host.settled()
   }
 
   /** Reads every entry once, after the vault is ready. When Orca refuses a read nothing is open, and it may be called again. */
@@ -278,10 +280,9 @@ class Disk {
     return [...this.sizes.keys()].filter((e) => e.startsWith(name + '/'))
   }
 
-  /** For the team's log to be written again beside its earlier copy: no other entry takes it */
-  forLog(): number {
-    // Once in the earlier copy, once in the new one
-    return this.used('log', true) + 2 * GROWS
+  /** For the team's log to be written again beside its earlier copy, once in each: no other entry takes it */
+  forLog(small = false): number {
+    return this.used('log', true) + (small ? GROWS : 2 * GROWS)
   }
 
   used(name: string, its: boolean): number {
@@ -339,7 +340,8 @@ class Pages implements Table<unknown> {
       this.seen.delete(id)
       this.seen.set(id, { ...cell, value: JSON.parse(cell.text) })
     }
-    this.stamp = all.at(-1)?.[1].stamp ?? 0
+    // Never back: a change on its way has its number already
+    this.stamp = Math.max(this.stamp, all.at(-1)?.[1].stamp ?? 0)
   }
 
   get(id: string): unknown {
@@ -359,6 +361,10 @@ class Pages implements Table<unknown> {
     return this.job(id, async () => {
       const olds = this.having(id)
       const at = this.pageFor(id, cell, olds)
+      const had = olds.length ? (this.pages.get(olds.at(-1) as number)?.get(id) as Cell).text : ''
+      // Of the item, not of its page: one that moves takes no more room in the end
+      const grows = Math.ceil(((utf8(text).length - utf8(had).length) * 4) / 3)
+      if (grows > 0) await this.disk.room(grows + this.disk.forLog(grows <= SMALL))
       await this.write(at, new Map(this.pages.get(at)).set(id, cell))
       // It is kept from here on: an older one that stays loses to it, and goes with the next change
       for (const old of olds) if (old !== at) await this.without(old, id).catch(() => {})
@@ -416,8 +422,6 @@ class Pages implements Table<unknown> {
 
   private async write(at: number, page: Map<string, Cell>): Promise<void> {
     const entry = `${this.name}/${at}`
-    const grows = page.size > 0 ? sealed(entry, utf8(pageText(page)).length) - this.disk.size(entry) : 0
-    if (grows > SMALL) await this.disk.room(grows + this.disk.forLog())
     if (page.size > 0) await this.disk.set(entry, pageText(page))
     else await this.disk.delete(entry)
     if (page.size > 0) this.pages.set(at, page)
@@ -489,7 +493,7 @@ class Whole implements Blob<unknown> {
           const parts = cut(text)
           const next = { text, generation: ++this.generation, parts: parts.length }
           const entry = (i: number) => `${this.name}/${next.generation}/${i + 1}`
-          await this.disk.room(parts.reduce((n, part, i) => n + sealed(entry(i), utf8(part).length), sealed(head, 40)) + (this.name === 'records' ? this.disk.forLog() : 0))
+          await this.disk.room(parts.reduce((n, part, i) => n + sealed(entry(i), utf8(part).length), sealed(head, 40)) + (this.name === 'log' ? 0 : this.disk.forLog(this.name !== 'records')))
           try {
             for (const [i, part] of parts.entries()) await this.disk.set(entry(i), part)
             await this.disk.set(head, headText(next))
@@ -595,7 +599,7 @@ class Messages implements MessageStore {
       const others = this.disk.used('messages', false)
       const leaving = this.leaving(Math.min(MESSAGES, ALL - others) - size, mine.id)
       // What may not leave never takes the log's room
-      const fits = !pinned || old?.pinned || this.pinnedSize(mine.id) + size <= ALL - others - this.disk.forLog()
+      const fits = !pinned || old?.pinned || this.pinnedSize(mine.id) + size <= ALL - others - this.disk.forLog() - DRAFTS
       if (!leaving || !fits) {
         this.full = true
         return false

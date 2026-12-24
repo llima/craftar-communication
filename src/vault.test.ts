@@ -151,8 +151,11 @@ test('there is none after it was erased', async () => {
   await vault.open(false)
   await vault.create(secret())
   await vault.erase()
-  assert.equal(vault.state(), 'none')
+  // None is made before somebody looked at the storage too
+  assert.equal(vault.state(), 'locked')
+  await assert.rejects(vault.create(secret()), FAILED)
   assert.equal(f.w.data.size, 0)
+  assert.equal(await vault.open(false), 'none')
   assert.throws(() => vault.secret(), FAILED)
 })
 
@@ -276,7 +279,7 @@ test('the person can erase what does not open, and then enter a team', async () 
   f.w.data.set('machine', 'half of it')
   assert.equal(await vault.open(true), 'locked')
   await vault.erase()
-  assert.deepEqual([vault.state(), f.w.data.size], ['none', 0])
+  assert.deepEqual([await vault.open(false), f.w.data.size], ['none', 0])
   await vault.create(secret('t2'))
   // Also when the store kept a new key wrong before
   f.w.keeps = (v) => v.slice(0, 50)
@@ -287,7 +290,7 @@ test('the person can erase what does not open, and then enter a team', async () 
   await vault.create(secret('t2'))
   f.w.protection = 'unavailable'
   await vault.erase()
-  assert.equal(vault.state(), 'missing')
+  assert.equal(await vault.open(false), 'missing')
 })
 
 test('Orca that gave up, or a late write that ends so: nothing is written again, and that can be told', async () => {
@@ -314,4 +317,28 @@ test('Orca has 30 seconds to answer', async (t) => {
   assert.equal(await now(), 'waiting')
   t.mock.timers.tick(1)
   assert.equal(await end, 'failed')
+})
+
+test('a secret of another one, found where a key could not be written, is not written over', async () => {
+  const { f, vault } = make()
+  await vault.open(false)
+  await vault.create(secret())
+  f.w.fails = true
+  await assert.rejects(vault.keep((s) => ({ ...s, keys: [null] })), FAILED)
+  f.w.fails = false
+  const other = JSON.stringify(secret('t2'))
+  f.w.data.set('machine', other)
+  assert.equal(await vault.open(true), 'locked')
+  assert.equal(f.w.data.get('machine'), other)
+})
+
+test('a write that Orca does not answer can be told, until it is', async () => {
+  const { f, vault } = make()
+  await vault.open(false)
+  const { landing, land } = lateWrite()
+  f.w.late = landing
+  await assert.rejects(vault.create(secret()), FAILED)
+  assert.equal(vault.stuck(), true)
+  await land()
+  assert.equal(vault.stuck(), false)
 })

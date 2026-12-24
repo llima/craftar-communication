@@ -320,7 +320,8 @@ test('which errors are tried again, and which wait for the owner', async () => {
       assert.equal(s.c.line().state, 'connecting', 'the owner may try again')
     }
     s.c.stop()
-    assert.equal(time.w.set.length, 0)
+    time.pass(24 * 60 * MINUTE)
+    assert.deepEqual([s.c.line().state, time.w.set.length], ['off', 0])
   }
 })
 
@@ -495,7 +496,7 @@ test('a handler of the earlier connection ends before the next one is dialled, a
     await until(() => order.length === 1)
     let stopped = false
     if (how === 'as') s.c.as({ ...LOGIN })
-    if (how === 'stop') void s.c.stop().then(() => (stopped = true))
+    if (how === 'stop') { s.c.stop(); void s.c.idle().then(() => (stopped = true)) }
     if (how === 'cut') { peer.drop(); await s.state('offline'); time.pass(1_000) }
     await pause()
     assert.deepEqual([order, stopped], [['start 1'], false], how)
@@ -505,7 +506,7 @@ test('a handler of the earlier connection ends before the next one is dialled, a
     await pause()
     assert.deepEqual([asked, got], [[['lost', null, false]], []])
     assert.deepEqual(order, how === 'stop' ? ['start 1', 'end 1'] : ['start 1', 'end 1', 'dialled'])
-    await s.c.stop()
+    s.c.stop()
   }
 })
 
@@ -610,7 +611,8 @@ test('a close with 1000 is expected only once the join was taken', async () => {
     else await s.c.ask({ type: 'log', after: 0 }, 'records').catch(() => {})
     await s.state('offline')
     assert.deepEqual([s.c.line().why, time.w.set.length], [why, why ? 1 : 0], String(script))
-    await s.c.stop()
+    s.c.stop()
+    time.pass(MINUTE)
   }
 })
 
@@ -668,7 +670,7 @@ test('stopped while it signs: the signature does not leave', async () => {
   let got: unknown = null
   const s = await setup([async (p) => { p.deaf(); p.send(hello()); got = await p.next() }], { who: { ...LOGIN, key: { pub: SIGN.pub, sign: async (d) => { await slow; return SIGN.sign(d) } } } })
   await until(() => s.clock.now() !== null)
-  void s.c.stop()
+  s.c.stop()
   go()
   await pause()
   assert.equal(got, null)
@@ -678,8 +680,74 @@ test('stopped while it signs: the signature does not leave', async () => {
   const t = await setup([async (p) => { p.deaf(); peer = p }], { hello: (h) => told.push(h) })
   await until(() => peer)
   await pause()
-  void t.c.stop()
+  t.c.stop()
   peer.send(hello())
   await pause()
   assert.deepEqual([told, t.clock.now()], [[], null])
+})
+
+test('stopped inside a handler, it can be started again', async () => {
+  handTimers()
+  let once = true
+  const s = await setup([async (p) => { await welcome(p); p.send(deleted(1)) }], { event: async (_, c) => { if (once) { once = false; c.stop() } } })
+  await until(() => !once)
+  await s.c.idle()
+  assert.equal(s.c.line().state, 'off')
+  s.c.start()
+  await until(() => s.events.length === 2)
+  assert.equal(s.c.line().state, 'ready')
+})
+
+test('a stop gets around no wait, and nobody to connect as is said at once', async () => {
+  const time = handTimers()
+  const s = await setup([async (p) => { p.send(hello()); p.send({ type: 'error', code: 'rate_limited', retryAfter: 90 }) }])
+  await s.state('offline', 'rate_limited')
+  s.c.as(null)
+  assert.deepEqual(s.c.line(), { state: 'off', why: null })
+  s.c.stop()
+  s.c.as(LOGIN)
+  time.pass(89_000)
+  await pause()
+  assert.equal(s.server.w.connections, 1)
+  time.pass(1_000)
+  await until(() => s.server.w.connections === 2)
+})
+
+test('an error about one frame hides nothing: not while the log is read, nor that this computer is out, and before ready it is an end', async () => {
+  handTimers()
+  let go = () => {}
+  const read = new Promise<void>((r) => (go = r))
+  const s = await setup([async (p) => { await welcome(p); p.send({ type: 'error', code: 'invalid' }) }], { ready: () => read })
+  await until(() => s.c.line().why === 'invalid')
+  assert.equal(s.c.line().state, 'reading')
+  go()
+  const t = await setup([async (p) => { await welcome(p); p.send({ type: 'error', code: 'removed' }); p.send({ type: 'error', code: 'invalid' }); p.send({ type: 'records', n: (await p.next()).n, records: [], more: false }) }])
+  await t.state('offline', 'removed')
+  await t.c.ask({ type: 'log', after: 0 }, 'records')
+  assert.deepEqual(t.c.line(), { state: 'offline', why: 'removed' })
+  const u = await setup([async (p) => { p.send(hello()); await p.next(); p.send({ type: 'error', code: 'invalid' }) }])
+  await u.state('offline', 'invalid')
+})
+
+test('the time counted is kept while it is connected, with nobody looking', async () => {
+  const time = handTimers()
+  const s = await setup([welcome])
+  await s.state('ready')
+  let looked = 0
+  const real = s.clock.atLeast.bind(s.clock)
+  s.clock.atLeast = () => (looked++, real())
+  time.pass(30_000)
+  assert.ok(looked > 0)
+})
+
+test('an answer past its size is left there, not read to its end', async () => {
+  let closed = false
+  const server = await fakeServer([], (_req, _body, res) => {
+    res.on('close', () => (closed = true))
+    res.write('x'.repeat(FRAME_BYTES + 10))
+  })
+  cleanups.push(server.stop)
+  setServiceForTests(server.url)
+  assert.deepEqual(await lostOnes(post('/v1/teams', {})), ['lost', null, false])
+  await until(() => closed)
 })

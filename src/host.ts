@@ -19,14 +19,9 @@ const PAUSES = 5
 export class HostStore {
   private pending: Promise<void> | 'for ever' | null = null
 
-  /** Whether every write so far took effect or never will */
+  /** Whether every write so far took effect or never will. Until then nothing is written, and when Orca itself gave up, not before a restart. */
   settled(): boolean {
     return this.pending === null
-  }
-
-  /** Orca gave up on a write, and will not say how it ended: nothing is written again before a restart */
-  stuck(): boolean {
-    return this.pending === 'for ever'
   }
 
   read<T>(call: () => Promise<T>): Promise<T> {
