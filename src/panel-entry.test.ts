@@ -352,8 +352,12 @@ test('a recovery code that was not saved is over the copy that goes, and over it
   const show = () => out({ screen: 'gone', teamName: 'acme', notices: [code], gone: { how: 'unknown', by: null, at: null, copy: 'here', press: 'gone' } })
   await show()
   w.says('acme no longer exists on the server', NOTICE.created, 'R-1', 'I saved it')
+  // Until it was saved, nothing else stands out
+  const strong = () => w.place().all.filter((e) => e.className === 'b go').map((e) => e.textContent)
+  assert.deepEqual(strong(), ['Copy code'])
   await w.click('Delete this copy')
   w.says('Delete the copy on this computer?', 'R-1')
+  assert.deepEqual(strong(), ['Copy code'])
   await w.click('Copy code')
   assert.equal(w.copied.at(-1), 'R-1')
   // Also over the history, once, with a conversation open or not

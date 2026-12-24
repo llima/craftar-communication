@@ -42,15 +42,15 @@ export const changesOnly = (of: Notice[]): Notice[] => of.filter((n) => OF_CHANG
 /** Whether the copy of a team that the service does not know is to be deleted */
 let asking = false
 
-export const erase = (ui: Ui, at: string, words: string, press: string, then?: (did: Did) => void): Node_ =>
-  asks(ui, words, { at, name: 'cc.erase', input: { press }, target: press, kind: 'b go', then })
+export const erase = (ui: Ui, at: string, words: string, press: string, then?: (did: Did) => void, kind = 'b go'): Node_ =>
+  asks(ui, words, { at, name: 'cc.erase', input: { press }, target: press, kind, then })
 
-export function eraseCard(ui: Ui, at: string, press: string, keep: () => void): Node_ {
+export function eraseCard(ui: Ui, at: string, press: string, keep: () => void, kind?: string): Node_ {
   const team = ui.view.teamName
   return h('div', { class: 'card', key: 'erase' },
     h('b', {}, 'Delete the copy on this computer?'),
     quiet(`The messages and keys${team === null ? '' : ` of ${team}`} are deleted from here. This cannot be undone. The other people keep theirs.`),
-    ui.said(at), line(erase(ui, at, 'Delete this copy', press), turn('Keep it', keep)))
+    ui.said(at), line(erase(ui, at, 'Delete this copy', press, undefined, kind), turn('Keep it', keep)))
 }
 
 export function notices(ui: Ui, of: Notice[]): Kid[] {

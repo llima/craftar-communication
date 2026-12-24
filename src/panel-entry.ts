@@ -129,15 +129,17 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
   ]
   const turnTo = (d: boolean) => () => { deleting = d; ui.say('erase', null) }
   const code = notices(ui, ui.view.notices)
+  // Nothing stands out beside a recovery code that was not saved
+  const go = code.length > 0 ? 'b' : 'b go'
   const left = g.how === 'removed'
   const out = g.how === 'left_out'
   const why = left ? g.by !== null && `${g.by} removed it${at}.` : g.how === 'unknown' && 'The server says it does not know this team. It may have been deleted.'
   // The person asked for that already, and nothing of it is here to be read
   if (g.copy !== 'here') {
     [reading, deleting] = [false, false]
-    return [title, quiet(why), ...code, ui.said('erase'), erase(ui, 'erase', 'Delete this copy', g.press)]
+    return [title, quiet(why), ...code, ui.said('erase'), erase(ui, 'erase', 'Delete this copy', g.press, undefined, go)]
   }
-  if (deleting) return [...code, eraseCard(ui, 'erase', g.press, turnTo(false))]
+  if (deleting) return [...code, eraseCard(ui, 'erase', g.press, turnTo(false), go)]
   const read = (words: string, kind?: string) => !reading && turn(words, () => { reading = true; ui.go('History') }, kind)
   if (out) return [
     title,
@@ -151,7 +153,7 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
     title,
     quiet(why, why && ' ', left ? 'What it had received stays here.' : 'Your copy is still on this computer.', left && g.by !== null && ` To come back, ask ${g.by} for a code.`),
     ...code,
-    line(left && read('Read the history', 'b go'), turn('Delete this copy', turnTo(true), left ? 'b' : 'b go'), !left && read('Keep it')),
+    line(left && read('Read the history', 'b go'), turn('Delete this copy', turnTo(true), left ? 'b' : go), !left && read('Keep it')),
     ...(reading ? book(ui) : []),
   ]
 }
