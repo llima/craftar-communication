@@ -3,8 +3,9 @@
 import { Refused } from './refused'
 import { checkVersion } from './text'
 import { fromB64 } from './bytes'
-import { signPayload, readPayload, type Signed } from './signed'
+import { signPayload, verifyPayload, readPayload, type Signed } from './signed'
 import { type SignKey } from './crypto'
+import { openInvites, isCurrent, type LogState } from './log'
 
 export type Auth = {
   v: number
@@ -108,4 +109,22 @@ export function hostOf(url: string): string {
 
   // parsed.host is lower case, keeps brackets for IPv6, and excludes the default port
   return parsed.host
+}
+
+// Whose key a connection brings, by the log. `current` is false for a machine that was removed, which may still read the
+// log. The nonce, the host, the clock and the operator's code are the server's to check.
+export async function checkAuth(state: LogState, s: unknown): Promise<{ auth: Auth; current: boolean }> {
+  const auth = readAuth(s)
+  if (auth.team !== state.team) throw new Refused('unauthenticated', 'team')
+  const machine = auth.role === 'machine' ? state.machines.find(m => m.id === auth.id) : undefined
+  const invite = auth.role === 'invite' ? state.invites.find(i => i.id === auth.id) : undefined
+  const key = auth.role === 'recovery' ? state.recoveryKeys.sign : machine?.sign ?? invite?.key
+  if (key === undefined) throw new Refused('unauthenticated', 'id')
+
+  // Nothing is said of an invitation, or of the team's end, to whoever does not hold the key
+  await verifyPayload('auth', key, s as Signed)
+  if (machine) return { auth, current: isCurrent(machine, state.seq) }
+  if (state.deleted) throw new Refused('team_deleted', 'state')
+  if (invite && !openInvites(state).some(i => i.id === invite.id)) throw new Refused('invite_closed', 'id')
+  return { auth, current: true }
 }

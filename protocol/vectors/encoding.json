@@ -216,6 +216,14 @@
       }
     },
     {
+      "name": "title empty invalid",
+      "op": "title",
+      "in": {
+        "value": ""
+      },
+      "refuse": "invalid"
+    },
+    {
       "name": "title 201 letters invalid",
       "op": "title",
       "in": {

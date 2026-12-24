@@ -259,9 +259,8 @@ export async function openMessage(m: MessagePayload, key: Bytes | null): Promise
 
     return result
   } catch (e) {
-    if (e instanceof Refused && (e.reason === 'unknown_field' || e.reason === 'too_large')) {
-      throw new Refused('invalid', e.where)
-    }
+    // Past its size a text is only malformed here; an unknown field keeps its name, which asks for an update
+    if (e instanceof Refused && e.reason === 'too_large') throw new Refused('invalid', e.where)
     throw e
   }
 }

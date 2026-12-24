@@ -37,7 +37,7 @@ import {
 } from '../epoch'
 import { writeContent, sealMessage, readMessage, checkSent, checkReceived, openMessage, type Content, type MessagePayload } from '../message'
 import { readClientFrame, readServerFrame, writeFrame, type ClientFrame } from '../frames'
-import { signAuth, readAuth, hostOf, type Auth } from '../auth'
+import { signAuth, readAuth, checkAuth, hostOf, type Auth } from '../auth'
 import { FRAME_BYTES } from '../limits'
 
 export type Case = { file: string; name: string; run(): Promise<void> }
@@ -445,6 +445,8 @@ async function runOp(op: string, input: Record<string, unknown>): Promise<unknow
       return { signed: await signAuth(input['auth'] as Auth, await signKey(fromB64(input['seed'], 32))) }
     case 'readAuth':
       return { auth: readAuth(input['signed']) }
+    case 'checkAuth':
+      return checkAuth(deepFreeze(input['state'] as LogState), input['signed'])
     case 'hostOf':
       return { host: hostOf(input['url'] as string) }
     default:

@@ -16,6 +16,9 @@ export type MakeEpochParams = {
   random: (n: number) => Bytes
 }
 
+// The first epoch is always the genesis one, whose hash is the team's id: its wraps name the word in the id's place
+const placeOf = (team: string, number: number) => number === 1 ? 'genesis' : team
+
 export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
   // Validate before drawing random
   if (!isWhole(p.number, 1)) {
@@ -34,17 +37,18 @@ export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
   }
 
   const check = await keyCheck(p.key, p.number)
+  const place = placeOf(p.team, p.number)
 
   const wraps: ({ machine: string } & BoxWrap)[] = []
   for (const m of p.machines) {
-    const machineAad = aad.machine(p.team, p.number, m.id)
+    const machineAad = aad.machine(place, p.number, m.id)
     const eph = p.random(32)
     const nonce = p.random(12)
     const wrap = await wrapForBox(m.box, p.key, machineAad, eph, nonce)
     wraps.push({ machine: m.id, ...wrap })
   }
 
-  const recoveryAad = aad.recovery(p.team, p.number)
+  const recoveryAad = aad.recovery(place, p.number)
   const allKeys = [...p.keys, p.key]
   const keyList = packKeys(allKeys)
   const recoveryEph = p.random(32)
@@ -63,7 +67,7 @@ export async function openEpoch(
   const wrap = e.wraps.find(w => w.machine === machine)
   if (!wrap) return null
 
-  const machineAad = aad.machine(team, e.number, machine)
+  const machineAad = aad.machine(placeOf(team, e.number), e.number, machine)
   try {
     const key = await openBox(own, wrap, machineAad)
     if (key.length !== 32) return null
@@ -76,6 +80,7 @@ export async function openEpoch(
   }
 }
 
+// Every key up to that epoch, null where it was not held. `checks` may be the whole log's
 export async function openRecovery(
   first20: Uint8Array,
   team: string | 'genesis',
@@ -83,12 +88,13 @@ export async function openRecovery(
   checks: string[]
 ): Promise<(Bytes | null)[]> {
   const rk = await recoveryKeys(first20)
-  const recoveryAad = aad.recovery(team, e.number)
+  const upTo = checks.slice(0, e.number)
+  const recoveryAad = aad.recovery(placeOf(team, e.number), e.number)
   try {
     const keyList = await openBox(rk.box, e.recoveryWrap, recoveryAad)
-    return await unpackKeys(keyList, checks)
+    return await unpackKeys(keyList, upTo)
   } catch (err) {
-    if (err instanceof Refused) return checks.map(() => null)
+    if (err instanceof Refused) return upTo.map(() => null)
     throw err
   }
 }

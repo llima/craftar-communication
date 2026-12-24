@@ -3018,7 +3018,7 @@
         },
         "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4"
       },
-      "refuse": "invalid"
+      "refuse": "unknown_field"
     },
     {
       "name": "openMessage: a carriage return",

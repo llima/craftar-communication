@@ -1230,6 +1230,7 @@ function generateLogJson() {
     (p, d) => { p.machine.sign = machine('carol1').sign; d.machineSeed = actors.carol1.sign })
   refuse('a machine with the key of its invitation', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), (p, d) => { p.machine.sign = inviteOf('bob').key; d.machineSeed = inviteOf('bob').seed })
   refuse('an invitation with a machine\'s key', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.key = machine('bob1').sign })
+  refuse('a recovery box used before, beside a new sign key', 'invalid@key', two, rekey(two, 'alice1', recovery2), p => { p.recoveryKeys.box = recovery1.pub.box })
   refuse('recovery keys used before', 'invalid', two, rekey(two, 'alice1', recovery2), p => { p.recoveryKeys = recovery1.pub })
   // a key that is a valid Ed25519 point and also stands as an X25519 one: any 32 bytes do for the second
   for (const [name, t, d] of [
@@ -1401,6 +1402,8 @@ function generateLogJson() {
     d.payload.epoch.number = number
     addCase({ name: `readRecord of an epoch whose number is ${name}`, op: 'readRecord', in: { record: signed(d) }, refuse: 'invalid', where: 'epoch.number' })
   }
+  addCase({ name: 'readRecord of a large invite of a later version', op: 'readRecord', refuse: 'unknown_version', where: 'v',
+    in: { record: { payload: { $b64: { $concat: ['{"v":2,"type":"invite","x":"', { $repeat: ['a', 4096] }, '"}'] } }, sig: toB64(Buffer.alloc(64)) } } })
   for (const type of ['invite', 'invite-revoked', 'join', 'team-deleted']) {
     const payload = { $b64: { $concat: [`{"v":1,"type":"${type}","x":"`, { $repeat: ['a', 4096] }, '"}'] } }
     addCase({ name: `readRecord of a large ${type}`, op: 'readRecord', in: { record: { payload, sig: toB64(Buffer.alloc(64)) } }, refuse: 'too_large', where: 'payload' })
@@ -1445,6 +1448,7 @@ function generateLogJson() {
   opens('openEpoch, the first machine', 'alice1', epoch3, teamKey(3))
   opens('openEpoch, the second machine', 'bob1', epoch3, teamKey(3))
   opens('openEpoch of a genesis', 'alice1', first, teamKey(1), 'genesis')
+  opens('openEpoch of the first epoch, by the team id', 'alice1', first, teamKey(1))
   opens('openEpoch with no wrap for it', 'carol1', epoch3, null)
   opens('openEpoch in another team', 'alice1', epoch3, null, zero32)
   const other = randomFrom('another key')
@@ -1459,6 +1463,7 @@ function generateLogJson() {
   const opensAll = (name, first20, epoch, keys, sums = checks) =>
     addCase({ name, op: 'openRecovery', in: { first20: toB64(first20), team, epoch, checks: sums }, out: { keys: keys.map(k => k && toB64(k)) } })
   opensAll('openRecovery gives every key held', recovery1.first20, epoch3, held)
+  addCase({ name: 'openRecovery of the first epoch, by the team id and with every check of the log', op: 'openRecovery', in: { first20: toB64(recovery1.first20), team, epoch: first, checks }, out: { keys: [toB64(teamKey(1))] } })
   opensAll('openRecovery by another code', recovery2.first20, epoch3, [null, null, null])
   opensAll('openRecovery where one key does not match its check', recovery1.first20, epoch3, [null, null, teamKey(3)], [checks[1], checks[1], checks[2]])
   const short = randomFrom('short list')
@@ -1473,10 +1478,13 @@ function generateLogJson() {
   t = add(t, invite(t, 'alice1', 'carol'))
   addCase({ name: 'openInvites gives only the open ones of this epoch', op: 'openInvites', in: { state: t.st }, out: { invites: [t.st.invites.at(-1)] } })
 
+  addCase({ name: 'openInvites of a deleted team', op: 'openInvites', in: { state: add(t, end(t, 'alice1')).st }, out: { invites: [] } })
+
   // the runner builds the state: every place taken, and a long history of epochs
   addCase({ name: 'a rekey for 500 machines after 10000 epochs', op: 'largeEpoch', in: { persons: 100, machines: 500, epochs: 10000 }, out: { accepted: true, fits: true } })
 
-  const world = { actors, machine, person, teamKey, four, three, gone: carolGone, later, deleted }
+  const world = { actors, machine, person, teamKey, four, three, gone: carolGone, later, deleted,
+    logs: { two, invited, revoked, stale: staleInvite, both: bothInvited, back: cameBack, lost: lostSecond, rekeyed: rekeyedNew, deleted, open: add(carolInvited, end(carolInvited, 'alice1')) } }
   return { world, file: { actors, records: pool, cases } }
 }
 
@@ -1658,12 +1666,13 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   }
   opens('a ct of 15 bytes', { ...good, ct: toB64(Buffer.alloc(15)) }, { refuse: 'invalid' })
   const bad = {
-    'an unknown field': [h1, '{"title":"a","text":"b","x":1}'], 'a carriage return': [h1, '{"title":"a","text":"b\\r\\n"}'],
+    'a carriage return': [h1, '{"title":"a","text":"b\\r\\n"}'],
     'a first message with no title': [h1, answer], 'a reply with a title': [h2, first], 'an empty text': [h1, '{"title":"a","text":""}'],
     'no text': [h1, '{"title":"a"}'], 'a title with a newline': [h1, '{"title":"a\\nb","text":"b"}'], 'a space between tokens': [h1, '{"title":"a", "text":"b"}'],
     'a name twice': [h1, '{"title":"a","text":"b","text":"c"}'], 'text that is not JSON': [h1, 'hello'], 'a list': [h1, '[]'],
     'a text of 32769 bytes': [h1, JSON.stringify({ title: 'a', text: 'a'.repeat(32769) })]
   }
+  opens('an unknown field', sealed(h1, '{"title":"a","text":"b","x":1}'), { refuse: 'unknown_field' })
   for (const [name, [h, text]] of Object.entries(bad)) opens(name, sealed(h, text), { refuse: 'invalid' })
 
   // deeply nested text field in a message: 5000 levels fits in CT_BYTES
@@ -1678,7 +1687,7 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
 }
 
 // Frames, the signed connection and the host
-function generateFramesJson({ actors, machine, four }) {
+function generateFramesJson({ actors, machine, four, logs }) {
   const cases = []
   const digest = label => sha256(Buffer.from('acme ' + label))
   const id = label => toB64(digest(label).slice(0, 16))
@@ -1829,6 +1838,35 @@ function generateFramesJson({ actors, machine, four }) {
     change(auth)
     cases.push({ name: `readAuth: ${name}`, op: 'readAuth', in: { signed: signAuth(auth, auths[role][1]) }, refuse: reason, ...(where ? { where } : {}) })
   }
+  // who may open a connection, by the log: the signature is judged before anything is said of the invitation or the team
+  const states = {}
+  for (const [name, t] of Object.entries(logs)) states[name] = t.st
+  function connects(name, state, role, who, verdict, o = {}) {
+    const auth = { ...base, team: o.team ?? logs[state].st.team, role, ...(role === 'recovery' ? { code: 'ccm1-owner.acme' } : { id: o.id ?? actors[who].id }) }
+    const message = signAuth(auth, actors[o.signer ?? who].sign)
+    cases.push({ name: `checkAuth: ${name}`, op: 'checkAuth', in: { state, signed: message }, ...(typeof verdict === 'string' ? { refuse: verdict } : { out: { auth, current: verdict } }) })
+  }
+  connects('a machine', 'two', 'machine', 'bob1', true)
+  connects('a removed machine', 'lost', 'machine', 'bob2', false)
+  connects('a removed machine with another key', 'lost', 'machine', 'bob2', 'unauthenticated', { signer: 'bob1' })
+  connects('a machine never seen', 'two', 'machine', 'mallory1', 'unauthenticated')
+  connects('a machine with another key', 'two', 'machine', 'alice1', 'unauthenticated', { signer: 'bob1' })
+  connects('a machine of a deleted team', 'deleted', 'machine', 'bob1', true)
+  connects('a machine, for another team', 'two', 'machine', 'bob1', 'unauthenticated', { team: toB64(Buffer.alloc(32)) })
+  connects('an open invitation', 'invited', 'invite', 'invite bob', true)
+  connects('an invitation with another key', 'invited', 'invite', 'invite bob', 'unauthenticated', { signer: 'invite carol' })
+  connects('an unknown invitation', 'two', 'invite', 'invite carol', 'unauthenticated')
+  connects('a used invitation', 'two', 'invite', 'invite bob', 'invite_closed')
+  connects('a revoked invitation', 'revoked', 'invite', 'invite carol', 'invite_closed')
+  connects('a revoked invitation with another key', 'revoked', 'invite', 'invite carol', 'unauthenticated', { signer: 'invite bob' })
+  connects('an invitation of an older epoch', 'stale', 'invite', 'invite carol', 'invite_closed')
+  connects('the second invitation of a person with no machine', 'both', 'invite', 'invite bob4', true)
+  connects('the second invitation, once the person has a machine', 'back', 'invite', 'invite bob4', 'invite_closed')
+  connects('an invitation of a deleted team', 'open', 'invite', 'invite carol', 'team_deleted')
+  connects('the recovery key', 'two', 'recovery', 'recovery 1', true)
+  connects('the recovery key that was replaced', 'rekeyed', 'recovery', 'recovery 1', 'unauthenticated')
+  connects('the recovery key now in force', 'rekeyed', 'recovery', 'recovery 2', true)
+  connects('the recovery key of a deleted team', 'deleted', 'recovery', 'recovery 1', 'team_deleted')
   badAuth('an invite with no id', 'invite', a => { delete a.id })
   badAuth('a machine with no id', 'machine', a => { delete a.id })
   badAuth('a machine with a code', 'machine', a => { a.code = 'ccm1-owner.acme' })
@@ -1859,7 +1897,7 @@ function generateFramesJson({ actors, machine, four }) {
     cases.push({ name: `hostOf: ${url}`, op: 'hostOf', in: { url }, out: { host } })
   }
   for (const url of ['acme', '', 'file:///tmp/acme', 'acme.example:443']) cases.push({ name: `hostOf: "${url}"`, op: 'hostOf', in: { url }, refuse: 'invalid' })
-  return { actors, cases }
+  return { actors, states, cases }
 }
 
 // Write a file, checking in --check mode
@@ -1934,6 +1972,7 @@ function generateEncodingJson() {
   // --- title ---
   // 200 emoji accepted
   cases.push({ name: 'title 200 emoji accepted', op: 'title', in: { value: { $repeat: ['\ud83d\ude00', 200] } }, out: { value: { $repeat: ['\ud83d\ude00', 200] } } })
+  cases.push({ name: 'title empty invalid', op: 'title', in: { value: '' }, refuse: 'invalid' })
   // 201 letters invalid
   cases.push({ name: 'title 201 letters invalid', op: 'title', in: { value: { $repeat: ['a', 201] } }, refuse: 'invalid' })
 

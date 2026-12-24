@@ -193,6 +193,7 @@ export async function readRecord(r: unknown): Promise<{ record: LogRecord; hash:
   if (bytes.length > SMALL_RECORD_BYTES) {
     const parsed = parseJson(fromUtf8(bytes))
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Refused('invalid', 'payload')
+    checkVersion((parsed as Record<string, unknown>)['v'])   // the limit is this version's: a later one says so first
     const type = (parsed as Record<string, unknown>)['type']
     if (typeof type === 'string' && TYPES_WITHOUT_EPOCH.has(type)) throw new Refused('too_large', 'payload')
   }
@@ -639,9 +640,9 @@ async function applyTeamDeleted(state: LogState, record: TeamDeletedRecord, hash
   return { state: newState, record, hash }
 }
 
-// Not used, not revoked, of the current epoch; and one made for another person only while they have no machine
+// In a team that goes on: not used, not revoked, of the current epoch; and one made for another person only while they have no machine
 function isOpen(s: LogState, i: LogState['invites'][0]): boolean {
-  if (i.state !== 'open' || i.epoch !== s.epochs[s.epochs.length - 1].number) return false
+  if (s.deleted || i.state !== 'open' || i.epoch !== s.epochs[s.epochs.length - 1].number) return false
   if (i.kind === 'member' || i.by === i.person) return true
   return !s.machines.some(m => m.person === i.person && isCurrent(m, s.seq))
 }
