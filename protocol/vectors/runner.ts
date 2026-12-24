@@ -1,7 +1,7 @@
 // Vector test runner
 
 import { Refused, type Reason } from '../refused'
-import { toB64, fromB64 } from '../bytes'
+import { toB64, fromB64, fromUtf8, readJson } from '../bytes'
 import { checkName, checkTitle, checkText, checkTime, checkFields } from '../text'
 
 export type Case = { file: string; name: string; run(): Promise<void> }
@@ -75,6 +75,17 @@ function runOp(op: string, input: Record<string, unknown>): unknown {
       const required = input['required'] as string[]
       const optional = input['optional'] as string[]
       checkFields(value, required, optional)
+      return {}
+    }
+    case 'utf8': {
+      const bytes = fromB64(input['bytes'])
+      const text = fromUtf8(bytes)
+      return { text }
+    }
+    case 'json': {
+      const text = input['text'] as string
+      const bytes = new TextEncoder().encode(text)
+      readJson(bytes)
       return {}
     }
     default:

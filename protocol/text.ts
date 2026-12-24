@@ -123,13 +123,14 @@ export function checkFields(
   const allowed = new Set([...required, ...optional])
 
   // Check for unknown fields first (spec says unknown_field for extra fields)
+  // Use Object.hasOwn and never put the unknown key in where (it is hostile input)
   for (const key of Object.keys(obj)) {
-    if (!allowed.has(key)) throw new Refused('unknown_field', key)
+    if (!allowed.has(key)) throw new Refused('unknown_field', 'field')
   }
 
   // Check for missing required fields
   for (const key of required) {
-    if (!(key in obj)) throw new Refused('invalid', key)
+    if (!Object.hasOwn(obj, key)) throw new Refused('invalid', key)
   }
 
   return obj

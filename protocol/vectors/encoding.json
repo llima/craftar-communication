@@ -38,6 +38,29 @@
     { "name": "fields missing required invalid", "op": "fields", "in": { "value": { "b": 2 }, "required": ["a"], "optional": ["b"] }, "refuse": "invalid" },
     { "name": "fields extra field unknown_field", "op": "fields", "in": { "value": { "a": 1, "c": 3 }, "required": ["a"], "optional": ["b"] }, "refuse": "unknown_field" },
     { "name": "fields array invalid", "op": "fields", "in": { "value": [1, 2], "required": ["a"], "optional": [] }, "refuse": "invalid" },
-    { "name": "fields null invalid", "op": "fields", "in": { "value": null, "required": ["a"], "optional": [] }, "refuse": "invalid" }
+    { "name": "fields null invalid", "op": "fields", "in": { "value": null, "required": ["a"], "optional": [] }, "refuse": "invalid" },
+
+    { "name": "utf8 BOM then a accepted (two characters)", "op": "utf8", "in": { "bytes": "77u_YQ" }, "out": { "text": "\ufeffa" } },
+    { "name": "utf8 ff invalid", "op": "utf8", "in": { "bytes": "_w" }, "refuse": "invalid" },
+    { "name": "utf8 c0 80 (overlong NUL) invalid", "op": "utf8", "in": { "bytes": "wIA" }, "refuse": "invalid" },
+    { "name": "utf8 ed a0 80 (unpaired surrogate) invalid", "op": "utf8", "in": { "bytes": "7aCA" }, "refuse": "invalid" },
+
+    { "name": "json object accepted", "op": "json", "in": { "text": "{\"b\":1,\"a\":2}" }, "out": {} },
+    { "name": "json escaped newline accepted", "op": "json", "in": { "text": "{\"a\":\"\\n\"}" }, "out": {} },
+    { "name": "json duplicate key at top level invalid", "op": "json", "in": { "text": "{\"a\":1,\"a\":2}" }, "refuse": "invalid" },
+    { "name": "json duplicate key inside object invalid", "op": "json", "in": { "text": "{\"x\":{\"a\":1,\"a\":2}}" }, "refuse": "invalid" },
+    { "name": "json space after colon invalid", "op": "json", "in": { "text": "{\"a\": 1}" }, "refuse": "invalid" },
+    { "name": "json 1.0 invalid", "op": "json", "in": { "text": "{\"a\":1.0}" }, "refuse": "invalid" },
+    { "name": "json 1e2 invalid", "op": "json", "in": { "text": "{\"a\":1e2}" }, "refuse": "invalid" },
+    { "name": "json -0 invalid", "op": "json", "in": { "text": "{\"a\":-0}" }, "refuse": "invalid" },
+    { "name": "json unicode escape invalid", "op": "json", "in": { "text": "{\"a\":\"\\u0041\"}" }, "refuse": "invalid" },
+    { "name": "json escaped slash invalid", "op": "json", "in": { "text": "{\"a\":\"\\/\"}" }, "refuse": "invalid" },
+    { "name": "json BOM first invalid", "op": "json", "in": { "text": { "$concat": ["\ufeff", "{\"a\":1}"] } }, "refuse": "invalid" },
+    { "name": "json not valid JSON invalid", "op": "json", "in": { "text": "not json" }, "refuse": "invalid" },
+
+    { "name": "time leap year 2028-02-29 valid", "op": "time", "in": { "value": "2028-02-29T10:00:00Z" }, "out": { "value": "2028-02-29T10:00:00Z" } },
+    { "name": "time non-leap year 2026-02-29 invalid", "op": "time", "in": { "value": "2026-02-29T10:00:00Z" }, "refuse": "invalid" },
+    { "name": "time leap second 23:59:60 invalid", "op": "time", "in": { "value": "2026-12-24T23:59:60Z" }, "refuse": "invalid" },
+    { "name": "time hour 24 invalid", "op": "time", "in": { "value": "2026-12-24T24:00:00Z" }, "refuse": "invalid" }
   ]
 }

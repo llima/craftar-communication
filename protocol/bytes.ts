@@ -97,7 +97,7 @@ export function fromB64(s: unknown, length?: number): Bytes {
 }
 
 const encoder = new TextEncoder()
-const decoder = new TextDecoder('utf-8', { fatal: true })
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 export function utf8(s: string): Bytes {
   return encoder.encode(s) as Bytes
@@ -130,4 +130,19 @@ export function same(a: Uint8Array, b: Uint8Array): boolean {
     diff |= a[i] ^ b[i]
   }
   return diff === 0
+}
+
+export function readJson(b: Uint8Array): unknown {
+  const text = fromUtf8(b)
+  // A BOM at the start is not allowed
+  if (text.charCodeAt(0) === 0xfeff) throw new Refused('invalid', 'json')
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    throw new Refused('invalid', 'json')
+  }
+  // A40: "one written form" - parsing and writing again must give the same text
+  if (JSON.stringify(value) !== text) throw new Refused('invalid', 'json')
+  return value
 }
