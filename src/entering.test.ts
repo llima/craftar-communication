@@ -721,3 +721,29 @@ test('nothing leaves, and no wrap is given up, before the keys were read back fr
     isIn(x, g.team())
   }
 })
+
+test('the keys from before this computer came, once its disk lost them, come back with a new invitation', async () => {
+  const { t, ana, ben, g } = await acme()
+  await t.rekey(ana)
+  const c = await computer(g)
+  const joined = c.entering.join({ code: (await invitation(g, ana)).code, name: 'Cat', label: 'Computer 1' })
+  await c.run()
+  assert.equal(await joined, 'in')
+  await t.rekey(ana)
+  for (const k of [...c.data.keys()]) if (k.startsWith('keys/')) c.data.delete(k)
+  const d = await c.again()
+  await d.entering.resume()
+  await d.run()
+  // Those since it came are in the log, and no other way brings the first two
+  assert.deepEqual([1, 2, 3].map((n) => d.team.key(n)), [null, null, t.keys[2]])
+  assert.equal(d.team.state()?.hash, t.state.hash)
+  const { person } = d.team.me()
+  await t.remove(ana, { machines: [(d.vault.secret().machine).id] })
+  // The copy is erased, and the same person enters once more
+  const e = await computer(g)
+  const again = e.entering.join({ code: (await invitation(g, ana, person!)).code, name: null, label: 'Computer 1' })
+  await e.run()
+  assert.equal(await again, 'in')
+  isIn(e, t)
+  assert.deepEqual([e.team.me().person, t.keys.length, ben.person === person], [person, 4, false])
+})
