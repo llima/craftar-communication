@@ -456,6 +456,40 @@
       "n": 7
     },
     {
+      "name": "readClientFrame: no type, and an n that is text",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":\"seven\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: no type, and an n of 0",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: an unknown field of a record stays, for its own reader",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"append\",\"n\":1,\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"extra\":1}}"
+      },
+      "out": {
+        "frame": {
+          "type": "append",
+          "n": 1,
+          "record": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "extra": 1
+          }
+        }
+      }
+    },
+    {
       "name": "readClientFrame: text that is not JSON",
       "op": "readClientFrame",
       "in": {
@@ -1560,6 +1594,234 @@
       "n": 2
     },
     {
+      "name": "readServerFrame: an unknown field of a record stays, for its own reader",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"records\",\"n\":1,\"records\":[{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"extra\":1}],\"more\":false}"
+      },
+      "out": {
+        "frame": {
+          "type": "records",
+          "n": 1,
+          "records": [
+            {
+              "payload": "e30",
+              "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "extra": 1
+            }
+          ],
+          "more": false
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: an unknown field of a message stays, for its own reader",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"event\",\"event\":2,\"kind\":\"message\",\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"extra\":1},\"receivedAt\":\"2026-01-05T10:00:00Z\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "event",
+          "event": 2,
+          "kind": "message",
+          "message": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "extra": 1
+          },
+          "receivedAt": "2026-01-05T10:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: an error with n",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":7,\"code\":\"invalid\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 7,
+          "code": "invalid"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: an error whose n is text",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":\"seven\",\"code\":\"invalid\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: an error whose n is 0",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":0,\"code\":\"invalid\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: an error whose versions are text",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"code\":\"unsupported_version\",\"versions\":[\"1\"]}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: hello whose versions are text",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"hello\",\"nonce\":\"6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM\",\"time\":\"2026-01-05T10:00:00Z\",\"versions\":[\"1\"],\"incarnation\":\"dnUuEnmMbCL5RGjE4D1KnQ\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: ready with seq 0",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ready\",\"seq\":0,\"event\":30,\"wrap\":null}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: ready with event -1",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ready\",\"seq\":7,\"event\":-1,\"wrap\":null}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: an event with a bad time",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"event\",\"event\":3,\"kind\":\"delivered\",\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\",\"at\":\"now\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: records whose more is text",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"records\",\"records\":[],\"more\":\"no\"}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: events whose more is 0",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"events\",\"events\":[],\"upTo\":1,\"more\":0}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: messages whose more is null",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"messages\",\"messages\":[],\"more\":null}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: events with upTo -1",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"events\",\"events\":[],\"upTo\":-1,\"more\":false}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: events with one of a bad time",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"events\",\"events\":[{\"event\":3,\"kind\":\"delivered\",\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\",\"at\":\"now\"}],\"upTo\":9,\"more\":false}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: messages with a bad receivedAt",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"messages\",\"messages\":[{\"event\":1,\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"receivedAt\":\"now\",\"deliveredAt\":null}],\"more\":false}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: messages with a bad deliveredAt",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"messages\",\"messages\":[{\"event\":1,\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"receivedAt\":\"2026-01-05T10:00:00Z\",\"deliveredAt\":\"now\"}],\"more\":false}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: machines with a label of two lines",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"machines\",\"machines\":[{\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\",\"label\":\"a\\nb\",\"lastSeen\":null}]}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: machines with a bad lastSeen",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"machines\",\"machines\":[{\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\",\"label\":\"Computer 1\",\"lastSeen\":\"now\"}]}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: ok whose seq is text",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"ok\",\"seq\":\"8\"}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: ok with seq 0",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"ok\",\"seq\":0}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: ok with event 0",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"ok\",\"event\":0}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: ok with a bad receivedAt",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"ok\",\"receivedAt\":\"now\"}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
       "name": "writeFrame",
       "op": "writeFrame",
       "in": {
@@ -1782,7 +2044,8 @@
           "sig": "NmuZe3Dj5IJFVfDaMZSggNavbYjoBG-4n2qeefvADQgz8819YC0g6tt5cHNTVHWyP4BvXNpapwyeNxzo3hzUDA"
         }
       },
-      "refuse": "unknown_field"
+      "refuse": "unknown_field",
+      "where": "field"
     },
     {
       "name": "readAuth: v 2",
@@ -1794,6 +2057,39 @@
         }
       },
       "refuse": "unknown_version"
+    },
+    {
+      "name": "readAuth: a v that is text",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoiMSIsIm5vbmNlIjoiNmU3YUR3WldtUkN2amliSDgwR3RhV1lNQXNGem91NTJMUWp1TWlIaElWTSIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwiaG9zdCI6ImNoYXQuYWNtZS5leGFtcGxlIiwicm9sZSI6Im1hY2hpbmUiLCJpZCI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifQ",
+          "sig": "g22WyDeI3qJQooTM4unov_ys9kYzwQfzxavfjGM77JeqLoIJpoVwSicwq8gCkBBzboOUG_GcgHA2if3QRrAOAA"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: no v",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIn0",
+          "sig": "MmjmeVEjmucnfIjdmsspu31R2-P00BJBfhFqcwc3A5ih5orEw-U6pTmfoIxXYDknk3pWZsW4ZNlQX2OxsqtbCg"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: an empty code",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJyZWNvdmVyeSIsImNvZGUiOiIifQ",
+          "sig": "fjSDkT5mUZ7ljlG7RPbVuiMl29jPO88_ESt9nHcfSkcBI_gLlbNizMhi6k7JxPdwxkGd3XHDbBPKoYvFv8PDBQ"
+        }
+      },
+      "refuse": "invalid"
     },
     {
       "name": "readAuth: a nonce of 31 bytes",
@@ -1838,7 +2134,8 @@
           "extra": 1
         }
       },
-      "refuse": "unknown_field"
+      "refuse": "unknown_field",
+      "where": "field"
     },
     {
       "name": "hostOf: wss://Chat.Acme.Example:443/v1",

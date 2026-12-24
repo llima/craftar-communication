@@ -1583,6 +1583,9 @@ function generateFramesJson({ actors, machine, four }) {
   refuse(C, 'an unknown type', { type: 'archive', n: 7 }, 7)
   refuse(C, 'a type that is a name of the language', { type: 'constructor', n: 7 }, 7)
   refuse(C, 'no type', { n: 7 }, 7)
+  refuse(C, 'no type, and an n that is text', { n: 'seven' })
+  refuse(C, 'no type, and an n of 0', { n: 0 })
+  frame(C, 'an unknown field of a record stays, for its own reader', { type: 'append', n: 1, record: { ...signedText, extra: 1 } })
   refuse(C, 'text that is not JSON', '{"type"')
   for (const [name, text] of [['a list', '[]'], ['null', 'null'], ['a number', '7'], ['the empty text', '']]) refuse(C, name, text)
   const wrong = {
@@ -1649,6 +1652,28 @@ function generateFramesJson({ actors, machine, four }) {
   refuse(V, 'messages with no deliveredAt', { type: 'messages', n: 2, messages: [{ event: 1, message: signedText, receivedAt: time }], more: false }, 2)
   refuse(V, 'count of 1.5', { type: 'count', n: 2, count: 1.5 }, 2)
   refuse(V, 'machines with no lastSeen', { type: 'machines', n: 2, machines: [{ id: id('a'), label: 'Computer 1' }] }, 2)
+  frame(V, 'an unknown field of a record stays, for its own reader', { type: 'records', n: 1, records: [{ ...signedText, extra: 1 }], more: false })
+  frame(V, 'an unknown field of a message stays, for its own reader', { type: 'event', event: 2, kind: 'message', message: { ...signedText, extra: 1 }, receivedAt: time })
+  frame(V, 'an error with n', { type: 'error', n: 7, code: 'invalid' })
+  const loose = {
+    'an error whose n is text': { type: 'error', n: 'seven', code: 'invalid' }, 'an error whose n is 0': { type: 'error', n: 0, code: 'invalid' },
+    'an error whose versions are text': { type: 'error', code: 'unsupported_version', versions: ['1'] }, 'hello whose versions are text': { ...hello, versions: ['1'] },
+    'ready with seq 0': { type: 'ready', seq: 0, event: 30, wrap: null }, 'ready with event -1': { type: 'ready', seq: 7, event: -1, wrap: null },
+    'an event with a bad time': { type: 'event', ...events.delivered, at: 'now' }
+  }
+  for (const [name, value] of Object.entries(loose)) refuse(V, name, value)
+  const item = { event: 1, message: signedText, receivedAt: time, deliveredAt: null }
+  const row = { id: id('a'), label: 'Computer 1', lastSeen: null }
+  const looseWithN = {
+    'records whose more is text': { type: 'records', records: [], more: 'no' }, 'events whose more is 0': { type: 'events', events: [], upTo: 1, more: 0 },
+    'messages whose more is null': { type: 'messages', messages: [], more: null }, 'events with upTo -1': { type: 'events', events: [], upTo: -1, more: false },
+    'events with one of a bad time': { type: 'events', events: [{ ...events.delivered, at: 'now' }], upTo: 9, more: false },
+    'messages with a bad receivedAt': { type: 'messages', messages: [{ ...item, receivedAt: 'now' }], more: false },
+    'messages with a bad deliveredAt': { type: 'messages', messages: [{ ...item, deliveredAt: 'now' }], more: false },
+    'machines with a label of two lines': { type: 'machines', machines: [{ ...row, label: 'a\nb' }] }, 'machines with a bad lastSeen': { type: 'machines', machines: [{ ...row, lastSeen: 'now' }] },
+    'ok whose seq is text': { type: 'ok', seq: '8' }, 'ok with seq 0': { type: 'ok', seq: 0 }, 'ok with event 0': { type: 'ok', event: 0 }, 'ok with a bad receivedAt': { type: 'ok', receivedAt: 'now' }
+  }
+  for (const [name, value] of Object.entries(looseWithN)) refuse(V, name, { n: 7, ...value }, 7)
   cases.push({ name: 'writeFrame', op: 'writeFrame', in: { frame: { type: 'log', n: 1, after: 0 } }, out: { text: '{"type":"log","n":1,"after":0}' } })
 
   // ---- auth
@@ -1663,10 +1688,10 @@ function generateFramesJson({ actors, machine, four }) {
     cases.push({ name: `signAuth: ${role}`, op: 'signAuth', in: { auth, seed }, out: { signed: signAuth(auth, seed) } })
     cases.push({ name: `readAuth: ${role}`, op: 'readAuth', in: { signed: signAuth(auth, seed) }, out: { auth } })
   }
-  const badAuth = (name, role, change, reason = 'invalid') => {
+  const badAuth = (name, role, change, reason = 'invalid', where) => {
     const auth = { ...auths[role][0] }
     change(auth)
-    cases.push({ name: `readAuth: ${name}`, op: 'readAuth', in: { signed: signAuth(auth, auths[role][1]) }, refuse: reason })
+    cases.push({ name: `readAuth: ${name}`, op: 'readAuth', in: { signed: signAuth(auth, auths[role][1]) }, refuse: reason, ...(where ? { where } : {}) })
   }
   badAuth('an invite with no id', 'invite', a => { delete a.id })
   badAuth('a machine with no id', 'machine', a => { delete a.id })
@@ -1675,12 +1700,15 @@ function generateFramesJson({ actors, machine, four }) {
   badAuth('a recovery with an id', 'recovery', a => { a.id = id('a') })
   badAuth('a recovery with no code', 'recovery', a => { delete a.code })
   badAuth('an unknown role', 'machine', a => { a.role = 'operator' })
-  badAuth('an unknown field', 'machine', a => { a.extra = 1 }, 'unknown_field')
+  badAuth('an unknown field', 'machine', a => { a.extra = 1 }, 'unknown_field', 'field')
   badAuth('v 2', 'machine', a => { a.v = 2; a.extra = 1 }, 'unknown_version')
+  badAuth('a v that is text', 'machine', a => { a.v = '1' })
+  badAuth('no v', 'machine', a => { delete a.v })
+  badAuth('an empty code', 'recovery', a => { a.code = '' })
   badAuth('a nonce of 31 bytes', 'machine', a => { a.nonce = toB64(Buffer.alloc(31)) })
   badAuth('no host', 'machine', a => { delete a.host })
   badAuth('an empty host', 'machine', a => { a.host = '' })
-  cases.push({ name: 'readAuth: an extra field beside payload and sig', op: 'readAuth', in: { signed: { ...signAuth(...auths.machine), extra: 1 } }, refuse: 'unknown_field' })
+  cases.push({ name: 'readAuth: an extra field beside payload and sig', op: 'readAuth', in: { signed: { ...signAuth(...auths.machine), extra: 1 } }, refuse: 'unknown_field', where: 'field' })
 
   for (const [url, host] of [['wss://Chat.Acme.Example:443/v1', 'chat.acme.example'], ['ws://127.0.0.1:8787/', '127.0.0.1:8787'], ['wss://[::1]:8787/', '[::1]:8787'],
     ['ws://acme.example:443/', 'acme.example:443'], ['https://acme.example/v1/teams/x', 'acme.example'], ['http://acme.example:80', 'acme.example']]) {
