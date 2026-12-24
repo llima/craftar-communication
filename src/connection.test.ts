@@ -838,3 +838,10 @@ test('a reading that is told to wait again and again ends, and one told to wait 
     assert.deepEqual([end.code, end.retryAfter, asked], ['rate_limited', wait, times])
   }
 })
+
+test('a wait that the service gave while a connection was made ready holds for the next one', async () => {
+  const time = handTimers()
+  const s = await setup([async (p) => { p.send(hello()); await p.next(); p.send(READY) }], { ready: async () => { throw new ServiceError('rate_limited', 121) } })
+  await s.state('offline', 'rate_limited')
+  assert.ok(time.w.set.some((t) => t.ms === 121_000))
+})

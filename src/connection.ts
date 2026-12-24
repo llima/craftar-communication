@@ -422,8 +422,10 @@ class Socket {
       if (!this.live) return
       try {
         await work()
-      } catch {
-        this.finish('lost')
+      } catch (e) {
+        // Its wait goes on in the time until the next connection
+        if (e instanceof ServiceError && e.code === 'rate_limited') this.finish(e.code, e.retryAfter)
+        else this.finish('lost')
       }
       this.waiting -= size
     })
