@@ -2,7 +2,7 @@
 
 Messages between people whose agents work on the same project, encrypted end to end. Nothing leaves or reaches an agent without your click.
 
-**Warning**: approving this plugin gives its worker the full rights of a Node process run as you (the `trusted-worker` profile). Its CLI calls reach further than its capabilities, into Orca's orchestration mail. It writes only on your press: Set up writes a skill and a small program into three folders of yours (`~/.craftar/skills/`, `~/.config/craftar/` and `~/.local/share/craftar/communication/`). It keeps a connection to its service, and the service's operator can see who writes to whom and when, but not the text. It runs the Orca CLI as `orchestration send` and `plugin open` of its own panel.
+**Warning**: approving this plugin gives its worker the full rights of a Node process run as you (the `trusted-worker` profile). Its CLI calls reach further than its capabilities, into Orca's orchestration mail. It writes only on your press: Set up writes a skill and a small program into three folders of yours (`~/.claude/skills/craftar-communication/`, `~/.agents/skills/craftar-communication/` and `~/.local/share/craftar/communication/`). It keeps a connection to its service, and the service's operator can see who writes to whom and when, but not the text. It runs the Orca CLI as `orchestration send` and `plugin open` of its own panel.
 
 ## Install
 

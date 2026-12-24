@@ -483,9 +483,15 @@ test('README first 12 lines contain trusted-worker, full rights of a Node proces
   const first12 = readme.split('\n').slice(0, 12).join('\n')
   assert.match(first12, /trusted-worker/, 'first 12 lines should contain "trusted-worker"')
   assert.match(first12, /full rights of a Node process/, 'first 12 lines should contain "full rights of a Node process"')
-  // The three folders: ~/.local/share/craftar/communication/, ~/.config/craftar/, ~/.craftar/skills/ or similar
-  assert.match(first12, /\.local\/share\/craftar/, 'first 12 lines should mention ~/.local/share/craftar/')
-  assert.match(first12, /\.config\/craftar/, 'first 12 lines should mention ~/.config/craftar/')
-  assert.match(first12, /\.craftar\/skills/, 'first 12 lines should mention ~/.craftar/skills/')
+  // The three folders per spec 8.1: ~/.claude/skills/craftar-communication/, ~/.agents/skills/craftar-communication/, ~/.local/share/craftar/communication/
+  assert.match(first12, /~\/\.claude\/skills\/craftar-communication\//, 'first 12 lines should mention ~/.claude/skills/craftar-communication/')
+  assert.match(first12, /~\/\.agents\/skills\/craftar-communication\//, 'first 12 lines should mention ~/.agents/skills/craftar-communication/')
+  assert.match(first12, /~\/\.local\/share\/craftar\/communication\//, 'first 12 lines should mention ~/.local/share/craftar/communication/')
   assert.match(first12, /reach further than its capabilities/, 'first 12 lines should contain "reach further than its capabilities"')
+})
+
+test('README does not name wrong folders', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
+  assert.doesNotMatch(readme, /~\/\.craftar\/skills\//, 'README should not mention ~/.craftar/skills/')
+  assert.doesNotMatch(readme, /~\/\.config\/craftar\//, 'README should not mention ~/.config/craftar/')
 })
