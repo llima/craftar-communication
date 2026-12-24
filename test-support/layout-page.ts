@@ -1,6 +1,11 @@
 // One frame, inside the page that `layout.mjs` serves: the worker's answers, the presses that reach it, and what is measured.
 
-import { FRAMES, READY } from './frames'
+// The same moment in every picture, whatever this computer's clock says. Before the frames, which count from it.
+const Real = Date
+const [start, NOW] = [Real.now(), new Real(2026, 11, 24, 14, 0).getTime()]
+const now = () => NOW + Real.now() - start
+globalThis.Date = new Proxy(Real, { construct: (D, a: []) => (a.length === 0 ? new D(now()) : new D(...a)), get: (D, k) => (k === 'now' ? now : Reflect.get(D, k)) })
+const { ANSWER, FRAMES, READY } = await import('./frames')
 
 const q = new URLSearchParams(location.search)
 const f = FRAMES[q.get('frame') as string]
@@ -22,7 +27,7 @@ if (view.screen === 'team' && view.team === null) view.team = FRAMES.team.view.t
 const kind = (code: string) => (/CREATE/.test(code) ? 'team' : /MACHINE/.test(code) ? 'machine' : /RECOVER/.test(code) ? 'owner' : /INVITE/.test(code) ? 'invite' : null)
 const answers: Record<string, (i: any) => unknown> = {
   'cc.view': () => view,
-  'cc.text': () => { const body = f.text ?? 'Hi Ben, which status does the API return for an unpaid invoice older than 30 days?'; return { body, edit: body, counts: { lines: 1, characters: 9, bytes: 9 }, runs: 0, press: 'h' } },
+  'cc.text': (i) => { const body = f.text ?? (i.id === 'm2' ? ANSWER : undefined) ?? 'Hi Ben, which status does the API return for an unpaid invoice older than 30 days?'; return { body, edit: body, counts: { lines: 1, characters: 9, bytes: 9 }, runs: 0, press: 'h' } },
   'cc.rows': () => f.rows ?? { rows: [], chosen: null, gone: null, cut: false },
   'cc.history': () => f.history ?? { items: [], before: null, say: null },
   'cc.conversation': () => f.talk,
@@ -31,7 +36,8 @@ const answers: Record<string, (i: any) => unknown> = {
   'cc.preview': () => ({ count: 41, say: null }),
   'cc.gone': () => ({ ids: [] }),
   'cc.code': (i) => ({ kind: kind(i.code), label: 'Computer 1' }),
-  'cc.setup': () => ({ did: { ok: true }, ruleToDelete: READY.rule, kept: [READY.folders[0] + '/SKILL.md'] }),
+  // As the plugin: what is there has changed by the time that it answers
+  'cc.setup': () => (view = { ...view, ...f.then } as typeof view, { did: { ok: true }, ruleToDelete: READY.rule, kept: [] }),
 }
 let changed = () => {}
 Object.assign(window, { orca: { plugin: { on: (_: string, run: () => void) => { changed = run }, request: async (n: string, i: unknown) => structuredClone(answers[n]?.(i) ?? { ok: true }) } } })

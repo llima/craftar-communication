@@ -63,7 +63,7 @@ const CHANGES = [['Cora joined', 'invited by Ana'], ['Ben has a new computer', '
 const FOUND: NonNullable<Frame['history']> = {
   items: [
     found('c1', { state: 'answered', at: day(12, 24) }), found('c2', { title: 'Colours of the new shop', person: P('Cora'), at: day(12, 20) }),
-    found('c3', { title: 'Invoices with no status, and what the reminder should say', person: P('Ben', '7kq2'), state: 'received', at: day(11, 8) }), found('c4', { title: null, state: 'sent', at: day(11, 2) }),
+    found('c3', { title: 'Invoices with no status, and what the reminder should say', state: 'received', at: day(11, 8) }),
   ],
   before: null, say: null,
 }
@@ -79,6 +79,9 @@ const out = (screen: View['screen'], o: Partial<View> = {}): Partial<View> => ({
 const enter = (o: Partial<NonNullable<View['enter']>> = {}) => out('enter', { enter: { waiting: null, text: null, stopped: null, ...o } })
 const gone = (o: Partial<GoneView> = {}) => out('gone', { teamName: 'acme', gone: { how: 'removed', by: 'Ana', at: day(12, 24, 14), erased: false, press: 'g', ...o } })
 const JOINING = { waiting: 'join' as const, text: 'You are not in the team yet. You do not need to paste the code again.' + KEEPS }
+
+/** What Ben answered in `TALK` */
+export const ANSWER = A
 
 /** In every place where a person, or another computer, chooses the words */
 const BAD = '<img src=x onerror=alert(1)><b>x</b>'
@@ -108,6 +111,7 @@ export const FRAMES: Record<string, Frame> = {
   'two Orcas': told(notice('other_orca', 'Another Orca on this computer already serves your agents. Hand messages over from there.')),
 
   'history': past(),
+  'history no title, names alike': past([], { history: { ...FOUND, items: [...FOUND.items, found('c4', { person: P('Ben', '7kq2'), title: null, state: 'sent', at: day(11, 2) })] } }),
   'history empty': past([], { history: { items: [], before: null, say: null } }),
   'history too many requests': past([], { history: { items: [], before: null, say: 'Too many requests. Try again at 11:20.' } }),
   'conversation': past([T]),
