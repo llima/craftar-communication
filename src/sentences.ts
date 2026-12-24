@@ -11,12 +11,12 @@ import type { Refusal } from './mail'
 import type { Back } from './outbox'
 import type { Change } from './team'
 
-/** Waiting for the user: the frames of the pages additions-5, additions-6 and additions-7 */
+/** Waiting for the user: the frames of the pages additions-5 on */
 export const OPEN = [
   'bad_log', 'unproved', 'bad_key_repaired', 'two_logs_dismiss', 'orca_stopped_saving', 'erase_not_done', 'which_owner', 'no_keys', 'epochs_limit',
   'stop_trying', 'recipient_left', 'other_limit', 'no_key', 'computer_codes_limit', 'deleted_after_restore', 'bad_name', 'already_entering', 'setup_failed', 'change_must_wait',
   'no_agent_open', 'long_to_hand', 'hidden_runs', 'empty_history', 'nothing_found', 'offline_search', 'no_room',
-  'changes_words', 'no_limit', 'turn_off_one', 'received', 'invitation_left', 'cancelled_dismiss',
+  'changes_words', 'no_limit', 'turn_off_one', 'received', 'invitation_left', 'cancelled_dismiss', 'long_to_delete', 'code_for_another',
 ] as const
 
 export const SAY = {

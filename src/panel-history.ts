@@ -2,9 +2,9 @@
 
 import { above, h, placeIn, type Kid, type Node_ } from './dom'
 import { asks, changesOnly, notices } from './panel-cards'
-import { agents, forget, hold, texts, textOf } from './panel-hand'
+import { agents, forget, hold, textOf } from './panel-hand'
 import type { Did, Talk } from './requests'
-import { KINDS, day, hour, line, note, oneAtATime, quiet, row, sec, state, turn, who, type Ui } from './ui'
+import { KINDS, day, hour, line, note, quiet, row, sec, state, turn, who, type Ui } from './ui'
 import type { Sent } from './view'
 
 /** After the last key */
@@ -15,87 +15,105 @@ const PAGE = 50
 /** Nearer than this to where more comes in, it is asked for */
 const NEAR = 200
 
-type Found = { items: Sent[]; before: number | null; say: string | null }
-const nothing = (): Found => ({ items: [], before: null, say: null })
-let words = ''
-let list = nothing()
-let readAt = -Infinity
-/** Another search, or another tab: what comes back for the one before is dropped */
-let turnOf = 0
-let asking = false
-let typed: ReturnType<typeof setTimeout> | undefined
-let later: ReturnType<typeof setTimeout> | undefined
+/** So many pages come by themselves. Each one after them waits, unless the person scrolls. */
+const PAGES = 5
+const PAUSE = 1_000
 
-/** `ended`: the service has no older message of it */
-type Open = { id: string; count: number; ended: boolean; talk: Talk | null; say: string | null }
+type Found = { items: Sent[]; before: number | null; say: string | null }
+/** What was found for `words`. Other words are another list, and an answer to the one before finds it gone. */
+type List = Found & { words: string; pages: number; readAt: number; asking: boolean }
+const listOf = (words: string): List => ({ words, items: [], before: null, say: null, pages: 0, readAt: -Infinity, asking: false })
+let list = listOf('')
+/** `ended`: the service has no older message of it. `again`: it changed while it was read. */
+type Open = { id: string; pages: number; ended: boolean; talk: Talk | null; say: string | null; asking: boolean; again: boolean; deleting: string | null; handing: string | null }
 let open: Open | null = null
-let deleting: string | null = null
-let handing: string | null = null
+const timers: Partial<Record<'typed' | 'later' | 'older', ReturnType<typeof setTimeout>>> = {}
+function later(name: keyof typeof timers, ms: number, work: () => void): void {
+  clearTimeout(timers[name])
+  timers[name] = setTimeout(() => {
+    delete timers[name]
+    if (document.visibilityState === 'visible') work()
+  }, ms)
+}
 
 /** What is on the page: another one starts at its top */
-export const historyPlace = (): string => (open === null ? 'list' : `${open.id} ${deleting ?? ''}`)
+export const historyPlace = (): string => (open === null ? 'list' : `${open.id} ${open.deleting ?? ''}`)
 
-/** Out of the team, or of the tab for good */
+/** Out of the team */
 export function historyLeft(): void {
-  stopSearch()
-  ;[words, list, open, deleting, handing] = ['', nothing(), null, null, null]
+  historyHidden()
+  ;[list, open] = [listOf(''), null]
 }
-/** What comes next reads the first page again */
-export function stopSearch(): void {
-  clearTimeout(typed)
-  clearTimeout(later)
-  readAt = -Infinity
-  turnOf++
-  asking = false
+/** Another tab, or a conversation: what comes next reads the first page again */
+export function historyHidden(): void {
+  for (const t of Object.values(timers)) clearTimeout(t)
+  for (const name of Object.keys(timers)) delete timers[name as keyof typeof timers]
+  list.readAt = -Infinity
 }
 
-export const historyRead = oneAtATime(async (ui: Ui): Promise<void> => {
+export async function historyRead(ui: Ui): Promise<void> {
   if (open !== null) return readTalk(ui, 0)
   await hold(ui, 'history')
-  clearTimeout(later)
-  const wait = readAt + AGAIN - Date.now()
-  if (wait <= 0) await find(ui, null)
+  if (timers.typed !== undefined) return
+  const wait = list.readAt + AGAIN - Date.now()
+  if (wait <= 0 && !list.asking) await find(ui, true)
   // What changed meanwhile is not lost
-  else later = setTimeout(() => { if (document.visibilityState === 'visible') void historyRead(ui) }, wait)
-})
+  else later('later', Math.max(wait, PAUSE), () => void historyRead(ui))
+}
 
 // The list
 
-/** `before`: the page before that event, or the first one */
-async function find(ui: Ui, before: number | null): Promise<void> {
-  const mine = ++turnOf
-  asking = true
-  const found = await ui.ask<Found>('cc.history', { words, before }).catch(() => null)
-  if (mine !== turnOf) return
-  asking = false
-  if (found === null) return
-  if (before === null) readAt = Date.now()
-  // The newest message of a conversation speaks for it, whichever page it came in
-  const all = new Map(list.items.map((s) => [s.conversation, s]))
-  for (const s of found.items) if ((all.get(s.conversation)?.at ?? '') <= s.at) all.set(s.conversation, s)
-  // The first page, read again, says nothing of those that came after it
-  const deeper = before === null && list.items.length > 0 && found.say === null
-  list = { items: [...all.values()].sort((a, b) => (a.at < b.at ? 1 : -1)), before: deeper ? list.before : found.before, say: found.say }
+/** `first`: from the newest one on, as many pages as are here. What they no longer hold is gone. */
+async function find(ui: Ui, first: boolean): Promise<void> {
+  const l = list
+  l.asking = true
+  const all = new Map(first ? [] : l.items.map((s) => [s.conversation, s]))
+  let [before, pages] = first ? [null, 0] : [l.before, l.pages]
+  const last = first ? Math.min(Math.max(l.pages, 1), PAGES) : pages + 1
+  let failed: Found | null | undefined
+  do {
+    const found: Found | null = await ui.ask<Found>('cc.history', { words: l.words, before }).catch(() => null)
+    if (list !== l) return
+    if (found === null || found.say !== null) {
+      failed = found
+      break
+    }
+    // The newest message of a conversation speaks for it, whichever page it came in
+    for (const s of found.items) if ((all.get(s.conversation)?.at ?? '') <= s.at) all.set(s.conversation, s)
+    ;[before, pages] = [found.before, pages + 1]
+  } while (pages < last && before !== null)
+  l.asking = false
+  if (first) l.readAt = Date.now()
+  // What was here stays, and is asked for again
+  if (failed !== undefined) l.say = failed?.say ?? null
+  else Object.assign(l, { items: [...all.values()].sort((a, b) => (a.at < b.at ? 1 : -1)), before, pages, say: null })
+  if (open !== null || ui.tab !== 'History') return
   ui.redraw()
-  historyScroll(ui)
+  if (failed === undefined) historyScroll(ui)
+  else later('later', AGAIN, () => void historyRead(ui))
 }
 
 function search(ui: Ui, value: string): void {
-  stopSearch()
-  words = value
-  typed = setTimeout(() => {
-    list = nothing()
-    void find(ui, null)
-  }, TYPED)
+  historyHidden()
+  list = listOf(value)
+  ui.redraw()
+  later('typed', TYPED, () => void historyRead(ui))
 }
 
 /** Older ones come while the end of the list, or the start of a conversation, is near */
-export function historyScroll(ui: Ui): void {
-  const at = placeIn('page')
-  if (at === null || asking) return
-  if (open === null) {
-    if (at.end < NEAR && list.before !== null && list.say === null) void find(ui, list.before)
-  } else if (deleting === null && at.top < NEAR && !open.ended && open.say === null && open.talk) void readTalk(ui, 1)
+export function historyScroll(ui: Ui, byHand = false): void {
+  if (ui.tab !== 'History') return
+  const [at, o, l] = [placeIn('page'), open, list]
+  if (at === null) return
+  const near = o === null ? at.end < NEAR && l.before !== null && l.say === null && !l.asking
+    : at.top < NEAR && o.deleting === null && !o.ended && o.say === null && o.talk !== null && !o.asking
+  if (!near) return
+  const go = () => void (o === null ? find(ui, false) : readTalk(ui, 1))
+  if (byHand || (o ?? l).pages < PAGES) {
+    clearTimeout(timers.older)
+    delete timers.older
+    go()
+  } else if (timers.older === undefined) later('older', PAUSE, () => { if (open === o && list === l) historyScroll(ui, true) })
 }
 
 function drawList(ui: Ui): Kid[] {
@@ -108,7 +126,7 @@ function drawList(ui: Ui): Kid[] {
   }
   const days = ui.view.team?.retentionDays ?? null
   return [
-    h('label', { key: 'search' }, 'Search', h('input', { placeholder: 'Person, title or text', value: words, input: (v) => search(ui, v) })),
+    h('label', { key: 'search' }, 'Search', h('input', { placeholder: 'Person, title or text', value: list.words, input: (v) => search(ui, v) })),
     list.say !== null && note(list.say, true, 'say'),
     ...[...months].flatMap(([month, all]) => [sec(month), h('div', { class: 'card rows', key: 'rows ' + month }, ...all.map((s) => talkRow(ui, s)))]),
     days !== null && list.items.length > 0 && h('p', { class: 'm', key: 'kept' }, `Messages are kept for ${kept(days)}, then deleted. The owner of the team can change this.`),
@@ -124,70 +142,88 @@ const its = (s: Sent['state'], kind: 'st' | 'chip'): Kid => s !== 'received' && 
 // One conversation
 
 function enter(ui: Ui, id: string): void {
-  stopSearch()
-  ;[open, deleting, handing] = [{ id, count: PAGE, ended: false, talk: null, say: null }, null, null]
+  historyHidden()
+  open = { id, pages: 1, ended: false, talk: null, say: null, asking: false, again: false, deleting: null, handing: null }
   ui.redraw()
   void historyRead(ui)
 }
 function leave(ui: Ui): void {
-  ;[open, deleting, handing] = [null, null, null]
+  historyHidden()
+  open = null
   ui.keep((at) => !/^(delete|again) /.test(at))
   ui.redraw()
   void historyRead(ui)
 }
 
+/** `older` 1 brings one page more. One reading at a time, for each conversation. */
 async function readTalk(ui: Ui, older: 0 | 1): Promise<void> {
   const o = open as Open
-  if (older === 1) asking = true
-  const count = older === 1 ? Math.max(o.count, (o.talk?.items.length ?? 0) + PAGE) : o.count
-  const talk = await ui.ask<Talk>('cc.conversation', { id: o.id, count, older }).catch(() => null)
-  if (older === 1) asking = false
+  if (o.asking) {
+    o.again = true
+    return
+  }
+  o.asking = true
+  const had = o.talk?.items.length ?? 0
+  const pages = o.pages + older
+  let talk = await ui.ask<Talk>('cc.conversation', { id: o.id, count: pages * PAGE, older }).catch(() => null)
+  // What this computer does not hold, the service may
+  if (open === o && older === 0 && talk?.items.length === 0) talk = await ui.ask<Talk>('cc.conversation', { id: o.id, count: pages * PAGE, older: 1 }).catch(() => null)
   if (open !== o) return
-  if (talk === null) return
-  // Its last message was deleted, or its time came
-  if (talk.items.length === 0) {
+  if (talk !== null && talk.items.length === 0 && talk.say === null) {
+    // Its last message was deleted, or its time came
     list.items = list.items.filter((s) => s.conversation !== o.id)
     return leave(ui)
   }
-  const more = talk.items.length > (o.talk?.items.length ?? 0)
-  above('page', () => {
-    Object.assign(o, { talk, count, say: talk.say, ended: o.ended || (older === 1 && !talk.more) })
-    if (deleting !== null && !talk.items.some((i) => i.id === deleting)) deleting = null
-    if (handing !== null && !talk.items.some((i) => i.id === handing)) handing = null
-    ui.redraw()
-  })
-  await hold(ui, 'history', { drafts: [], messages: talk.items.filter((i) => i.closed === null).map((i) => i.id), hand: handing === null ? [] : [handing] })
-  if (older === 0 || more) historyScroll(ui)
+  if (talk !== null) {
+    const { items, say, more } = talk
+    if (!items.some((i) => i.id === o.handing)) o.handing = null
+    // The texts first: what is on the page moves once
+    await hold(ui, 'history', { drafts: [], messages: items.filter((i) => i.closed === null).map((i) => i.id), hand: o.handing === null ? [] : [o.handing] })
+    if (open !== o) return
+    above('page', () => {
+      if (items.length > 0) Object.assign(o, { talk, pages })
+      Object.assign(o, { say, ended: o.ended || (older === 1 && !more) })
+      if (!items.some((i) => i.id === o.deleting)) o.deleting = null
+      ui.redraw()
+    })
+  }
+  o.asking = false
+  if (o.again) {
+    o.again = false
+    return readTalk(ui, 0)
+  }
+  if (talk !== null && (older === 0 || talk.items.length > had)) historyScroll(ui)
 }
 
-function drawTalk(ui: Ui, { talk, say }: Open): Kid[] {
+function drawTalk(ui: Ui, o: Open): Kid[] {
+  const { talk, say } = o
   const back = turn('Back to History', () => leave(ui), 'lk')
-  if (talk === null) return [back]
-  const asked = talk.items.find((i) => i.id === deleting)
-  if (asked) return [back, confirm(ui, talk, asked)]
+  if (talk === null) return [back, say !== null && note(say, true, 'say')]
+  const asked = talk.items.find((i) => i.id === o.deleting)
+  if (asked) return [back, confirm(ui, o, talk, asked)]
   return [
     back,
     h('div', { class: 't', key: 'title' }, talk.title !== null && h('b', {}, talk.title), its(talk.state, 'chip')),
     talk.person !== null && quiet(`With ${who(talk.person)}`),
     say !== null && note(say, true, 'say'),
-    ...talk.items.map((i) => message(ui, i)),
+    ...talk.items.map((i) => message(ui, o, i)),
   ]
 }
 
-function message(ui: Ui, i: Talk['items'][number]): Node_ {
+function message(ui: Ui, o: Open, i: Talk['items'][number]): Node_ {
   const at = 'again ' + i.id
   const waits = ui.view.inbox?.toHand.some((m) => m.id === i.id)
   return h('div', { class: i.mine ? 'card me' : 'card', key: i.id },
     h('div', { class: 't' }, h('b', {}, i.mine ? 'You' : who(i.from)), h('span', { class: 'm' }, `${day(i.at)}, ${hour(i.at)}`)),
     i.closed !== null ? note(i.closed) : textOf(i.id),
     i.read !== null && quiet(`Read by ${i.read}`),
-    i.press !== null && turn('Delete for both', () => { deleting = i.id; ui.redraw() }, 'lk'),
+    i.press !== null && turn('Delete for both', () => { o.deleting = i.id; ui.redraw() }, 'lk'),
     ui.said(at),
-    ...(handing === i.id ? agents(ui, i.id, at)
-      : [i.canHand && !waits && turn('Hand over again', () => { handing = i.id; ui.redraw(); void historyRead(ui) })]))
+    ...(o.handing === i.id ? agents(ui, i.id, at, () => { o.handing = null; ui.redraw() })
+      : [i.canHand && !waits && turn('Hand over again', () => { o.handing = i.id; ui.redraw(); void historyRead(ui) })]))
 }
 
-function confirm(ui: Ui, talk: Talk, i: Talk['items'][number]): Node_ {
+function confirm(ui: Ui, o: Open, talk: Talk, i: Talk['items'][number]): Node_ {
   const at = 'delete ' + i.id
   const to = talk.person ? who(talk.person) : ''
   return h('div', { class: 'card', key: at },
@@ -196,14 +232,15 @@ function confirm(ui: Ui, talk: Talk, i: Talk['items'][number]): Node_ {
     i.closed !== null ? note(i.closed) : textOf(i.id), ui.said(at),
     line(asks(ui, 'Delete for both', {
       at, name: 'cc.delete', input: { message: i.id, press: i.press }, target: i.press ?? '', kind: 'b go',
-      // Another change is not done yet, or its text is not on the page
-      off: i.press === null || ui.view.team?.busy === true || (i.closed === null && !texts.has(i.id)),
+      seen: i.closed === null ? 'text ' + i.id : undefined,
+      // Another change is not done yet
+      off: i.press === null || ui.view.team?.busy === true,
       then: (did: Did) => {
-        if (did.ok) deleting = null
+        if (did.ok && o.deleting === i.id) o.deleting = null
         forget(ui, i.id)(did)
         ui.redraw()
       },
-    }), turn('Keep it', () => { deleting = null; ui.say(at, null) })))
+    }), turn('Keep it', () => { o.deleting = null; ui.say(at, null) })))
 }
 
 export const history = (ui: Ui): Kid[] => [...notices(ui, changesOnly(ui.view.notices)), ...(open === null ? drawList(ui) : drawTalk(ui, open))]

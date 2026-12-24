@@ -67,8 +67,15 @@ export const forget = (ui: Ui, id: string) => (did: Did): void => {
   void ui.read()
 }
 
-/** The agents that message `id` may go to. `at`: where a press says what failed. */
-export function agents(ui: Ui, id: string, at: string): Kid[] {
+/** Out of the team: nothing of it stays */
+export function handLeft(): void {
+  Object.assign(wants, { inbox: NONE, history: NONE })
+  for (const held of [texts, rows, choosing, long]) held.clear()
+  settingUp = null
+}
+
+/** The agents that message `id` may go to. `at`: where a press says what failed. `done`: it was handed over. */
+export function agents(ui: Ui, id: string, at: string, done = () => {}): Kid[] {
   const { setup, notices: said } = ui.view
   const other = said.some((n) => n.kind === 'other_orca')
   const r = rows.get(id)
@@ -84,12 +91,12 @@ export function agents(ui: Ui, id: string, at: string): Kid[] {
 
   const chosen = r.rows.find((x) => x.terminal === r.chosen)
   if (chosen && !choosing.has(id)) {
-    return [...out, hand(ui, id, chosen, at, `Hand over to ${chosen.name}`, 'b go w'),
+    return [...out, hand(ui, id, chosen, at, done, `Hand over to ${chosen.name}`, 'b go w'),
       quiet(`It asked the question, in ${chosen.where} \u00b7 `, state(...STATES[chosen.state])),
       turn('Choose another coordinator', () => { choosing.add(id); ui.redraw() }, 'lk')]
   }
   if (r.gone !== null) out.push(note(`The coordinator that asked, in ${r.gone}, is closed. Choose another one, or open a new one and it shows up here.`, true, 'gone'))
-  out.push(r.rows.length > 0 && h('div', { key: 'agents' }, ...r.rows.map((x) => agent(ui, id, x, at, off || other || windows))))
+  out.push(r.rows.length > 0 && h('div', { key: 'agents' }, ...r.rows.map((x) => agent(ui, id, x, at, done, off || other || windows))))
   out.push(r.cut && h('p', { class: 'm', key: 'cut' }, 'Some agents are not in this list.'))
   return out
 }
@@ -97,17 +104,17 @@ export function agents(ui: Ui, id: string, at: string): Kid[] {
 const STATES: Record<RowView['state'], [string, string?]> = { idle: ['idle', 'ok'], working: ['working', 'run'], waits: ['waits for you', 'attn'], none: ['no status'] }
 
 /** `known`: why each one is off was said once, above them */
-function agent(ui: Ui, id: string, r: RowView, at: string, known: boolean): Node_ {
+function agent(ui: Ui, id: string, r: RowView, at: string, done: () => void, known: boolean): Node_ {
   const more = [
     r.since !== null && `since ${time(r.since)}`,
     r.off !== null ? !known && r.off : r.state === 'working' && r.since === null && 'It reads after this turn.',
   ].filter((x) => x !== false)
   return h('div', { class: 'row', key: r.terminal },
     h('div', {}, r.name, h('small', {}, `${r.where} \u00b7 `, state(...STATES[r.state]), ...more.flatMap((x) => [h('br'), x]))),
-    hand(ui, id, r, at, 'Hand over', 'b', `Hand over to ${r.name} in ${r.where}`))
+    hand(ui, id, r, at, done, 'Hand over', 'b', `Hand over to ${r.name} in ${r.where}`))
 }
 
-const hand = (ui: Ui, id: string, r: RowView, at: string, words: string, kind: string, label?: string): Node_ =>
+const hand = (ui: Ui, id: string, r: RowView, at: string, done: () => void, words: string, kind: string, label?: string): Node_ =>
   asks(ui, words, {
-    at, name: 'cc.hand', input: { message: id, terminal: r.terminal, press: r.press }, target: r.press, kind, label, off: r.off !== null, seen: 'text ' + id, then: forget(ui, id),
+    at, name: 'cc.hand', input: { message: id, terminal: r.terminal, press: r.press }, target: r.press, kind, label, off: r.off !== null, seen: 'text ' + id, then: (did) => { if (did.ok) done(); forget(ui, id)(did) },
   })

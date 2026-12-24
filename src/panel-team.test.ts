@@ -141,7 +141,7 @@ test('a person: their role, their computers, and a code when they have none', as
   await w.click('Code for a new computer')
   assert.deepEqual(acts().at(-1), pressed('computer', 'Ben', 'code Ben'))
   await w.show({ people: none, invites: [invite({ kind: 'machine', person: person('Ben') })] })
-  w.says('EXAMPLE-0000', 'It works once, for 15 minutes.')
+  w.says('EXAMPLE-0000')
   await w.click('Back to Team')
   w.says('no computer')
 })
@@ -268,4 +268,77 @@ test('agents\u2019 files that are not there', async () => {
   w.says('Your agents cannot read messages yet.')
   await w.click('Set up')
   assert.ok(w.buttons().includes('Not now'))
+})
+
+test('a code for somebody else: when it was made, how long it works, and why it was not cancelled', async () => {
+  const people = [someone('Ana', { me: true, role: 'owner' }), someone('Ben', { computers: [] })]
+  const invites = [invite({ id: 'i7', kind: 'machine' as const, person: person('Ben'), until: hours(47.99) })]
+  await w.show({ people, invites })
+  w.says('Created today', 'Ben \u00b7 ends in 48 hours')
+  assert.deepEqual(w.of('cc.shown'), [], 'its code is on the page of Ben')
+  await w.click('Ben')
+  await settle()
+  assert.deepEqual(w.of('cc.shown'), [{ id: 'i7' }])
+  w.not('15 minutes')
+  more['cc.act'] = () => ({ ok: false, say: 'The service did not answer. Try again when you are connected.', marked: null })
+  await w.click('Cancel')
+  assert.equal(w.words().split('The service did not answer.').length, 2)
+  await w.click('Back to Team')
+  assert.equal(w.words().split('The service did not answer.').length, 2)
+})
+
+test('a shorter time that was refused is counted again, and can be pressed', async () => {
+  let n = 41
+  more['cc.preview'] = () => ({ count: n, say: null })
+  more['cc.act'] = () => ({ ok: false, say: 'Too many requests. Try again at 11:20.', marked: null })
+  await w.click('Change')
+  await w.types('60', 330)
+  await w.click('Change and delete')
+  w.says('Too many requests.')
+  n = 50
+  await settle(330)
+  assert.equal(w.of('cc.preview').length, 2)
+  w.says('This deletes 50 messages now')
+  await w.click('Change and delete')
+  assert.equal(acts().length, 1, 'another number is another press')
+  await w.click('Change and delete')
+  assert.equal(acts().length, 2)
+})
+
+test('nothing of one team shows in the next', async () => {
+  more['cc.act'] = () => ({ ok: false, say: 'Only an owner can do this now.', marked: null })
+  await w.click('Invite someone')
+  w.says('Only an owner can do this now.')
+  let late: (v: unknown) => void = () => {}
+  more['cc.changes'] = () => new Promise((r) => { late = r })
+  await w.show()
+  await w.show({}, { screen: 'enter', team: null, inbox: null })
+  const old = late
+  await w.show()
+  old({ items: [{ seq: 1, at: today(9, 0), type: 'x', text: 'Old joined', by: 'invited by Zoe' }], before: null })
+  await settle()
+  w.not('Only an owner can do this now.', 'Old joined')
+  late({ items: [], before: null })
+  await settle()
+})
+
+test('one reading at a time, and when each computer was seen once a minute', async () => {
+  let [now, most] = [0, 0]
+  more['cc.changes'] = async () => { most = Math.max(most, ++now); await settle(8); now--; return { items: [], before: null } }
+  const n = w.of('cc.seen').length
+  for (let i = 0; i < 3; i++) await w.show()
+  await settle(40)
+  assert.deepEqual([most, w.of('cc.seen').length], [1, n])
+})
+
+test('an answer to one question does not close the next', async () => {
+  let done: (v: unknown) => void = () => {}
+  more['cc.act'] = () => new Promise((r) => { done = r })
+  await w.click('Remove Ben')
+  await w.click('Remove Ben')
+  await w.click('Keep Ben')
+  await w.click('Change the recovery code')
+  done({ ok: true })
+  await settle()
+  w.says('Change the recovery code?')
 })

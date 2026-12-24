@@ -13,7 +13,6 @@ export const DAYS = [30, 36_500] as const
 const TYPED = 300
 const SEEN = 60_000
 const HOUR = 3_600_000
-const LIVES = { member: 48 * HOUR, machine: HOUR / 4 } as const
 
 type Person = TeamView['people'][number]
 type Question = { act: 'remove' | 'owner' | 'member' | 'turn-off' | 'recovery' | 'delete-team' | 'retention'; target: string | null }
@@ -29,12 +28,19 @@ let changes: { items: ChangeView[]; before: number | null } = { items: [], befor
 let removed: { rule: string | null; kept: string[] } | null = null
 let settingUp = false
 const told = new Set<string>()
+/** The invitations whose code is on the page */
+const drawn = new Set<string>()
+/** One stay in a team: an answer to the one before is dropped */
+let stay = {}
+let later: ReturnType<typeof setTimeout> | undefined
 
 export const teamPlace = (): string => `${page ?? ''} ${question ? question.act + question.target : ''}`
 
 /** Out of the team */
 export function teamLeft(): void {
   clearTimeout(counting)
+  clearTimeout(later)
+  stay = {}
   ;[page, question, field, counted, seen, seenAt, removed, settingUp] = [null, null, '', null, {}, -Infinity, null, false]
   changes = { items: [], before: null }
 }
@@ -46,6 +52,7 @@ export const teamRead = oneAtATime(async (ui: Ui): Promise<void> => {
   if (question !== null && !stands(team, question)) question = null
   if (setup.hand) settingUp = false
   if (setup.state !== 'none') removed = null
+  const mine = stay
   // As many as are on the page, and one page at least
   const had = changes.items.length
   let all = await ui.ask<typeof changes>('cc.changes', { before: null }).catch(() => null)
@@ -54,32 +61,46 @@ export const teamRead = oneAtATime(async (ui: Ui): Promise<void> => {
     if (next === null) break
     all = { items: [...all.items, ...next.items], before: next.before }
   }
+  if (stay !== mine) return
   if (all) changes = all
   ui.redraw()
   teamScroll(ui)
   if (Date.now() - seenAt >= SEEN) {
     seenAt = Date.now()
-    seen = await ui.ask<typeof seen>('cc.seen').catch(() => ({}))
+    const now = await ui.ask<typeof seen>('cc.seen').catch(() => ({}))
+    if (stay !== mine) return
+    seen = now
     ui.redraw()
   }
-  // Once it was on the screen, only this run keeps it
-  if (document.visibilityState === 'visible') for (const i of team.invites) {
-    if (i.code === null || told.has(i.id)) continue
-    told.add(i.id)
-    void ui.ask('cc.shown', { id: i.id }).catch(() => told.delete(i.id))
-  }
+  tell(ui)
+  clearTimeout(later)
+  // The time that is left of each one
+  if (team.invites.length > 0) later = setTimeout(() => { if (ui.tab === 'Team') void teamRead(ui) }, SEEN)
 })
+
+/** Once a code was on the screen, only this run keeps it */
+function tell(ui: Ui): void {
+  if (document.visibilityState !== 'visible' || ui.tab !== 'Team') return
+  for (const id of drawn) {
+    if (told.has(id)) continue
+    told.add(id)
+    void ui.ask('cc.shown', { id }).catch(() => told.delete(id))
+  }
+}
 
 export function teamScroll(ui: Ui): void {
   const at = placeIn('page')
-  const { before } = changes
-  if (at === null || at.end > 200 || before === null || page !== null || question !== null) return
-  changes.before = null
+  const list = changes
+  const { before } = list
+  if (at === null || ui.tab !== 'Team' || at.end > 200 || before === null || page !== null || question !== null) return
+  list.before = null
   void ui.ask<typeof changes>('cc.changes', { before }).then((next) => {
+    // Read whole meanwhile
+    if (changes !== list) return
     changes = { items: [...changes.items, ...next.items], before: next.before }
     ui.redraw()
     teamScroll(ui)
-  }, () => { changes.before = before })
+  }, () => { list.before = before })
 }
 
 function stands(t: TeamView, q: Question): boolean {
@@ -95,6 +116,7 @@ function put(ui: Ui, q: Question | null, value = ''): void {
 }
 
 export function team(ui: Ui, t: TeamView): Kid[] {
+  drawn.clear()
   const top = notices(ui, changesOnly(ui.view.notices))
   const person = t.people.find((x) => x.who.id === page && !x.me)
   // What it was asked about may have changed since the last reading
@@ -119,6 +141,7 @@ const invites = (t: TeamView, target: string | null) => t.invites.filter((i) => 
 
 /** The codes that were just made, each with its two buttons */
 const codes = (ui: Ui, t: TeamView, of: TeamView['invites'], cancel: string): Kid[] => of.flatMap((i) => {
+  drawn.add(i.id)
   const [at, code] = ['code ' + i.id, i.code as string]
   return [
     toCopy(at, code, 'code'), ui.said(at),
@@ -144,7 +167,7 @@ function whole(ui: Ui, t: TeamView): Kid[] {
     ...(added.length > 0 ? [sec('Add a computer'), ...codes(ui, t, added, 'Cancel'),
       h('p', { class: 'm', key: 'how added' }, 'Paste it in Craftar Communication on your other computer. It works once, for 15 minutes.')]
       : me ? [change(ui, t, 'Add a computer', 'computer', me.who.id, t.press.addComputer), saidOf(ui, 'computer', me.who.id)] : []),
-    sec('History'), rows('retention', row('keep', 'Keep messages', `${t.retentionDays === null ? 'no limit' : kept(t.retentionDays)}, for the whole team`,
+    sec('History'), rows('retention', row('keep', 'Keep messages', t.retentionDays === null ? '' : `${kept(t.retentionDays)}, for the whole team`,
       t.owner && opens(ui, t, 'Change', 'retention', null, { value: String(t.retentionDays ?? '') }))),
     sec('Your agents'), ...yourAgents(ui),
     ...listed(),
@@ -158,16 +181,18 @@ const lastSeen = (id: string): string => { const at = seen[id]; return at ? `las
 function personRow(ui: Ui, t: TeamView, x: Person): Node_ {
   const name = x.me ? `${who(x.who)} (you)` : who(x.who)
   const n = x.computers.length
-  return row(x.who.id, t.owner && !x.me ? h('button', { class: 'nm', key: 'open', click: () => { page = x.who.id; ui.redraw() } }, name) : name,
+  return row(x.who.id, t.owner && !x.me ? h('button', { class: 'nm', key: 'open', click: () => { page = x.who.id; ui.redraw(); tell(ui) } }, name) : name,
     `${x.role} \u00b7 ${x.pending ?? (n === 0 ? 'no computer' : plus(n, 'computer'))}`,
     t.owner && !x.me && opens(ui, t, 'Remove', 'remove', x.who.id, { label: `Remove ${who(x.who)}` }))
 }
 
 function invitation(ui: Ui, t: TeamView, i: TeamView['invites'][number]): Node_ {
+  // One for a computer of one's own is short (Spec 68 section 6.1)
+  const lives = i.kind === 'machine' && t.people.some((x) => x.me && x.who.id === i.person?.id) ? HOUR / 4 : 48 * HOUR
   const left = Math.max(0, Date.parse(i.until) - Date.now())
   const ends = left > HOUR ? plus(Math.round(left / HOUR), 'hour') : plus(Math.ceil(left / 60_000), 'minute')
   return h('div', { class: 'row', key: i.id },
-    h('div', {}, `Created ${when(new Date(Date.parse(i.until) - LIVES[i.kind]).toISOString())}`, h('small', {}, `${i.person ? who(i.person) + ' \u00b7 ' : ''}ends in ${ends}`),
+    h('div', {}, `Created ${when(new Date(Date.parse(i.until) - lives).toISOString())}`, h('small', {}, `${i.person ? who(i.person) + ' \u00b7 ' : ''}ends in ${ends}`),
       i.code === null && h('small', {}, 'Its code cannot be shown again. Cancel it and invite again.'), saidOf(ui, 'cancel', i.id)),
     change(ui, t, 'Cancel', 'cancel', i.id, i.press))
 }
@@ -218,7 +243,7 @@ function personPage(ui: Ui, t: TeamView, x: Person): Kid[] {
     !none && h('div', { class: 'card rows', key: 'computers' }, ...x.computers.map((c) => row(c.id, c.label, c.pending ?? lastSeen(c.id), opens(ui, t, 'Turn off', 'turn-off', c.id)))),
     none && quiet(`A code lets whoever pastes it enter as ${name}, read ${name}\u2019s conversations and write as ${name}. Send it only to ${name}. The whole team sees that you made it.`),
     ...codes(ui, t, code, 'Cancel'),
-    code.length > 0 && h('p', { class: 'm', key: 'how' }, 'It works once, for 15 minutes.'),
+    ...code.map((i) => saidOf(ui, 'cancel', i.id)),
     h('div', { class: 'fr', key: 'acts' },
       none ? x.press !== null && code.length === 0 && change(ui, t, 'Code for a new computer', 'computer', id, x.press.code, { kind: 'b go' })
         : opens(ui, t, role === 'owner' ? 'Make owner' : 'Make member', role, id),
@@ -241,10 +266,10 @@ function ask(ui: Ui, t: TeamView, q: Question): Node_ {
       h('b', {}, title), ...text.map((s) => quiet(s)),
       typed && h('label', { key: 'typed' }, `Type ${name} to confirm`, h('input', { value: field, input: (v) => { field = v; ui.redraw() } })),
       saidOf(ui, q.act, q.target),
-      line(change(ui, t, words, q.act, q.target, press, { kind: 'b go', typed, off: typed && !same(field, name), then: (did) => { if (did.ok) put(ui, null) } }),
+      line(change(ui, t, words, q.act, q.target, press, { kind: 'b go', typed, off: typed && !same(field, name), then: (did) => { if (did.ok && question === q) put(ui, null) } }),
         turn(keep, () => { put(ui, null); ui.say(`${q.act} ${q.target ?? ''}`, null) })))
 
-  if (q.act === 'retention') return retention(ui, t)
+  if (q.act === 'retention') return retention(ui, t, q)
   if (q.act === 'recovery') {
     return card('Change the recovery code?', ['The team gets a new code and a new key, and the old code stops working. Open invitations stop working too.'], 'Change it', t.press.recovery, 'Keep it')
   }
@@ -273,7 +298,7 @@ function daysOf(value: string): number | null | undefined {
   return /^[0-9]{1,5}$/.test(v) && Number(v) >= DAYS[0] && Number(v) <= DAYS[1] ? Number(v) : undefined
 }
 
-function retention(ui: Ui, t: TeamView): Node_ {
+function retention(ui: Ui, t: TeamView, q: Question): Node_ {
   const days = daysOf(field)
   const known = days === null || (counted !== null && counted.days === days && counted.count !== null)
   const n = (known && counted?.count) || 0
@@ -284,7 +309,13 @@ function retention(ui: Ui, t: TeamView): Node_ {
     counted !== null && counted.say !== null && note(counted.say, true, 'why'), saidOf(ui, 'retention'),
     line(change(ui, t, n > 0 ? 'Change and delete' : 'Change', 'retention', null, t.press.retention, {
       // How many it deletes is part of what is pressed
-      kind: 'b go', days: days ?? null, target: `${t.press.retention} ${days} ${n}`, off: days === undefined || days === t.retentionDays || !known, then: (did) => { if (did.ok) put(ui, null) },
+      kind: 'b go', days: days ?? null, target: `${t.press.retention} ${days} ${n}`, off: days === undefined || days === t.retentionDays || !known,
+      then: (did) => {
+        if (question !== q) return
+        // The worker takes each count once
+        if (did.ok) put(ui, null)
+        else count(ui, t, field)
+      },
     }), turn(t.retentionDays === null ? 'Keep it' : `Keep ${kept(t.retentionDays)}`, () => { put(ui, null); ui.say('retention ', null) })))
 }
 

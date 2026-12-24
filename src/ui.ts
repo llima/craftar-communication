@@ -8,6 +8,7 @@ export type Tab = 'Inbox' | 'History' | 'Team'
 export type Input = Record<string, string | number | null>
 export type Ui = {
   readonly view: View
+  readonly tab: Tab
   /** Asks the worker, and draws nothing */
   ask<T>(name: string, input?: Input): Promise<T>
   /** A press (`whole` gets the answer as it came): what failed is said beside `at`, and the worker is read again. `ok` is that it was taken: whether it is done, the view says. */

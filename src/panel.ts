@@ -5,8 +5,8 @@
 import { draw, h, type Kid, type Node_ } from './dom'
 import { PANEL_CSS } from './panel-styles'
 import type { Did } from './requests'
-import { measure } from './panel-hand'
-import { history, historyLeft, historyPlace, historyRead, historyScroll, stopSearch } from './panel-history'
+import { handLeft, measure } from './panel-hand'
+import { history, historyLeft, historyPlace, historyRead, historyScroll, historyHidden } from './panel-history'
 import { inbox, inboxRead } from './panel-inbox'
 import { team, teamLeft, teamPlace, teamRead, teamScroll } from './panel-team'
 import { restart } from './press'
@@ -26,6 +26,8 @@ let view: View | null = null
 let tab: Tab = 'Inbox'
 let reading = false
 let again = false
+/** Whether anything of a team may be in what the tabs hold */
+let held = false
 const says = new Map<string, string>()
 
 /** One reading at a time. A change that comes meanwhile asks for one more. */
@@ -55,14 +57,23 @@ function readTab(): Promise<void> {
   const { screen } = view as View
   if (screen !== 'team') {
     // Not for a moment without an answer of the key store
-    if (screen !== 'loading' && screen !== 'locked') { historyLeft(); teamLeft() }
+    if (held && screen !== 'loading' && screen !== 'locked') {
+      held = false
+      historyLeft()
+      teamLeft()
+      handLeft()
+      says.clear()
+      show()
+    }
     return inboxRead(ui)
   }
+  held = true
   return tab === 'Inbox' ? inboxRead(ui) : tab === 'History' ? historyRead(ui) : teamRead(ui)
 }
 
 const ui: Ui = {
   get view() { return view as View },
+  get tab() { return tab },
   ask: (name, input = {}) => orca.plugin.request(name, input) as Promise<never>,
   async act(at, name, input, whole) {
     says.delete(at)
@@ -88,7 +99,7 @@ const ui: Ui = {
   redraw: show,
   read,
   go(to) {
-    if (tab === 'History') stopSearch()
+    if (tab === 'History') historyHidden()
     tab = to
     show()
     if (view !== null) void readTab()
@@ -119,7 +130,7 @@ function paint(): void {
 
 const place = () => (tab === 'History' ? historyPlace() : tab === 'Team' ? teamPlace() : '')
 const scrolled = () => {
-  if (tab === 'History') historyScroll(ui)
+  if (tab === 'History') historyScroll(ui, true)
   else if (tab === 'Team') teamScroll(ui)
 }
 

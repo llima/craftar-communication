@@ -13,6 +13,7 @@ let talks: (i: any) => Talk
 const nothing = { items: [], before: null, say: null }
 
 after(async () => {
+  await w.show()
   await w.tab('Inbox')
   await w.show({}, { screen: 'closed', team: null, inbox: null })
 })
@@ -23,7 +24,7 @@ beforeEach(async () => {
   // Another screen in between: what the tab held is gone
   await w.show({}, { screen: 'closed', team: null, inbox: null })
   ;[list, talks] = [nothing, () => talk([item()])]
-  Object.assign(w, { asked: [], texts: { m1: 'Hi', m2: 'Fine', m3: 'Old' }, rows: {} })
+  Object.assign(w, { asked: [], texts: { m1: 'Ask', m2: 'Fine', m3: 'Old' }, rows: {} })
   w.answer = (name, i) => (name === 'cc.history' ? structuredClone(list) : name === 'cc.conversation' ? structuredClone(talks(i)) : name === 'cc.changes' ? { items: [], before: null } : { ok: true })
   await w.show()
 })
@@ -70,7 +71,7 @@ test('older ones come by themselves while the page has room, once each, and stop
   w.says('n1', 'n2', 'n3', 'Too many requests. Try again at 11:20.')
 })
 
-test('the first page read again keeps the older ones, and does not ask for them again', async () => {
+test('read again: as many pages as are here, and the older ones stay', async () => {
   w.answer = (name, i) => (name !== 'cc.history' ? { items: [], before: null }
     : i.before === null ? { items: [sent({ title: 'new' })], before: 9, say: null } : { items: [sent({ conversation: 'c2', title: 'old' })], before: null, say: null })
   await w.tab('History')
@@ -78,7 +79,7 @@ test('the first page read again keeps the older ones, and does not ask for them 
   await w.tab('Team')
   await w.tab('History')
   await settle(20)
-  assert.deepEqual(w.of('cc.history').map((i) => i.before), [null, 9, null])
+  assert.deepEqual(w.of('cc.history').map((i) => i.before), [null, 9, null, 9])
   w.says('new', 'old')
 })
 
@@ -99,7 +100,7 @@ test('one conversation: who wrote what, who read it, and handing over again', as
   talks = () => talk([item(), item({ id: 'm2', mine: false, from: person('Ben'), at: '2026-01-24T10:44:00', read: 'COORDINATOR in acme-api', canHand: true, press: null })])
   await w.tab('History')
   await w.click('one')
-  assert.equal(w.words(), 'Back to HistoryoneansweredWith BenYou24 Jan, 10:42HiDelete for bothBen24 Jan, 10:44FineRead by COORDINATOR in acme-apiHand over again')
+  assert.equal(w.words(), 'Back to HistoryoneansweredWith BenYou24 Jan, 10:42AskDelete for bothBen24 Jan, 10:44FineRead by COORDINATOR in acme-apiHand over again')
   assert.deepEqual(w.place().all.filter((e) => e.className.startsWith('card')).map((e) => e.className), ['card me', 'card'])
   w.rows.m2 = { rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
   await w.click('Hand over again')
@@ -125,7 +126,7 @@ test('Delete for both: asked with the text, off while another change waits, and 
   await w.tab('History')
   await w.click('one')
   await w.click('Delete for both')
-  w.says('Delete this message for both?', 'It disappears from your computers and from Ben\u2019s. A computer that is off deletes it when it connects again. What was already handed over to a coordinator stays in that conversation.', 'Hi')
+  w.says('Delete this message for both?', 'It disappears from your computers and from Ben\u2019s. A computer that is off deletes it when it connects again. What was already handed over to a coordinator stays in that conversation.', 'Ask')
   assert.deepEqual(w.buttons(), ['Back to History', 'Delete for both', 'Keep it'])
   await w.click('Keep it')
   assert.deepEqual(w.of('cc.delete'), [])
@@ -159,7 +160,7 @@ test('a conversation brings its older messages, and says when it could not', asy
   fail = false
   await w.show()
   await settle(20)
-  w.says('Old', 'Hi')
+  w.says('Old', 'Ask')
   const n = w.of('cc.conversation').filter((i) => i.older === 1).length
   await w.show()
   assert.equal(w.of('cc.conversation').filter((i) => i.older === 1).length, n, 'it ended')
@@ -170,8 +171,137 @@ test('nothing of a conversation stays once this computer is out of the team', as
   await w.tab('History')
   await w.click('one')
   await w.show({}, { screen: 'gone', team: null, inbox: null })
-  w.not('Hi', 'one')
+  w.not('Ask', 'one')
   list = nothing
   await w.show()
-  w.not('Hi', 'one')
+  w.not('Ask', 'one')
+})
+
+const LONG = 'a line of a long text\n'.repeat(20)
+const history = (f: (i: any) => unknown) => { w.answer = (name, i) => (name === 'cc.history' ? f(i) : name === 'cc.conversation' ? talks(i) : name === 'cc.changes' ? { items: [], before: null } : { ok: true }) }
+
+test('Delete for both waits for the end of a text that scrolls, and for the text itself', async () => {
+  list = { ...nothing, items: [sent()] }
+  w.texts = { m1: LONG }
+  await w.tab('History')
+  await w.click('one')
+  await w.click('Delete for both')
+  assert.ok(w.buttons().includes('-Delete for both'))
+  const e = w.place().all.find((x) => x.className === 'msg')!
+  e.scrollTop = 300
+  e.dispatch('scroll', true)
+  await w.click('Delete for both')
+  assert.equal(w.of('cc.delete').length, 1)
+  w.texts = {}
+  talks = () => talk([item({ id: 'm7' })])
+  await w.show()
+  await w.click('Delete for both')
+  assert.ok(w.buttons().includes('-Delete for both'), 'no text, no press')
+})
+
+test('what was found for some words never shows under others', async () => {
+  history((i) => ({ ...nothing, items: [sent({ conversation: 'c' + i.words, title: 'for ' + (i.words || 'all') })] }))
+  await w.tab('History')
+  w.says('for all')
+  await w.types('Cora')
+  w.not('for all')
+  await w.tab('Team')
+  await w.tab('History')
+  assert.equal(w.field().value, 'Cora')
+  w.says('for Cora')
+  w.not('for all')
+})
+
+test('read again: a conversation that is gone leaves, and one whose newest message was deleted says so', async () => {
+  history(() => ({ ...nothing, items: [sent({ at: '2020-12-24T10:00:00' }), sent({ conversation: 'c2', title: 'two', at: '2020-12-20T10:00:00' })] }))
+  await w.tab('History')
+  history(() => ({ ...nothing, items: [sent({ at: '2020-12-02T10:00:00', state: 'answered' })] }))
+  await w.tab('Inbox')
+  await w.tab('History')
+  w.says('2 Dec', 'answered')
+  w.not('24 Dec', 'two')
+})
+
+test('a conversation that is not held here is asked for before it is called gone', async () => {
+  list = { ...nothing, items: [sent()] }
+  talks = (i) => talk(i.older === 1 ? [item()] : [])
+  await w.tab('History')
+  await w.click('one')
+  w.says('Back to History', 'Ask')
+  // The service does not answer: it is not gone
+  talks = (i) => talk([], i.older === 1 ? { say: 'The service did not answer. Try again when you are connected.' } : {})
+  await w.show()
+  w.says('Back to History', 'The service did not answer.')
+})
+
+test('an answer about one conversation is never drawn in another', async () => {
+  list = { ...nothing, items: [sent(), sent({ conversation: 'c2', title: 'two' })] }
+  let late: (v: unknown) => void = () => {}
+  w.answer = (name, i) => (name === 'cc.history' ? list : i.id === 'c1' ? new Promise((r) => { late = r }) : name === 'cc.conversation' ? talk([item({ id: 'm2' })], { title: 'two' }) : { ok: true })
+  await w.tab('History')
+  await w.click('one')
+  await w.click('Back to History')
+  await w.click('two')
+  late(talk([item()]))
+  await settle()
+  w.says('two', 'Fine')
+  w.not('Ask')
+})
+
+test('older messages are not asked for from another tab, and what is read stays where it was', async () => {
+  list = { ...nothing, items: [sent()] }
+  let n = 0
+  talks = (i) => talk(i.older === 0 ? [item()] : Array.from({ length: ++n + 1 }, (_, k) => item({ id: 'o' + k })), { more: true })
+  await w.tab('History')
+  w.answer = (name, i) => (name === 'cc.conversation' ? (i.older === 1 ? settle(6).then(() => talks(i)) : talks(i)) : { items: [], before: null })
+  await w.click('one')
+  await w.tab('Team')
+  await settle(20)
+  const asked = w.of('cc.conversation').length
+  await settle(60)
+  assert.equal(w.of('cc.conversation').length, asked)
+
+  await w.tab('Inbox')
+  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.show()
+  talks = (i) => (i.older === 0 ? talk([item({ id: 'm1' })], { more: true }) : talk([item({ id: 'm3' }), item({ id: 'm1' })]))
+  list = { ...nothing, items: [sent()] }
+  history(() => list)
+  await w.tab('History')
+  w.answer = (name, i) => (name === 'cc.conversation' ? (i.older === 1 ? settle(8).then(() => talks(i)) : talks(i)) : { ok: true })
+  await w.click('one')
+  const c = w.place()
+  Object.defineProperty(c, 'scrollHeight', { configurable: true, get: () => (c.textContent.includes('Old') || c.querySelectorAll('p').length > 3 ? 900 : 500) })
+  c.scrollTop = 100
+  await settle(20)
+  assert.equal(c.scrollTop, 500)
+})
+
+test('a search that finds little walks the history with a pause, not all at once', async () => {
+  let n = 0
+  history(() => ({ items: [], before: 1000 - ++n, say: null }))
+  await w.tab('History')
+  await settle(100)
+  assert.ok(n >= 3 && n <= 6, String(n))
+})
+
+test('handing over again, once done, closes its list', async () => {
+  list = { ...nothing, items: [sent()] }
+  talks = () => talk([item({ id: 'm2', mine: false, canHand: true, press: null })])
+  w.rows.m2 = { rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
+  await w.tab('History')
+  await w.click('one')
+  await w.click('Hand over again')
+  await w.click('Hand over to COORDINATOR in acme-api')
+  assert.ok(w.buttons().includes('Hand over again'))
+})
+
+test('the text of a conversation is dropped with the team', async () => {
+  const { texts } = await import('./panel-hand')
+  list = { ...nothing, items: [sent()] }
+  await w.tab('History')
+  await w.click('one')
+  assert.ok(texts.has('m1'))
+  await w.show({}, { screen: 'gone', team: null, inbox: null })
+  assert.equal(texts.size, 0)
 })
