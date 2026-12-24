@@ -235,6 +235,10 @@
     {
       "payload": "eyJ2IjoxLCJ0eXBlIjoiaW52aXRlIiwidGVhbSI6InBoRkZrTG10bFM4Ni1Uei1NNVZDUzRoN0hULU9LR08tM0xUQmpwS3YyOXMiLCJzZXEiOjksInByZXYiOiJYQjVXTjFJeUlRS013Y09ualJZMWtXR3pHMDR5X0h4ajNVSUg1bDFZSmxRIiwiYXQiOiIyMDI2LTAxLTA1VDEwOjA5OjAwWiIsImJ5Ijoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImludml0ZSI6Iklad2pCc3RvdUVWOVRoMm1wbVFrbFEiLCJrZXkiOiJ2b2hybTkwU3A1YVNyUUItYkJzdVdtYjZ3QXBVVnFELWZlTXFoeEFaSHNJIiwia2luZCI6Im1lbWJlciIsImV4cGlyZXNBdCI6IjIwMjYtMDEtMDVUMTA6NTk6MDBaIn0",
       "sig": "QbR6clRnmumPsY_He0XDKZRVLm31g_n94h9LTuSdk-JKyrqF0v37p4zgp0KIbknfOhiYPpHnO-ogEv2B5IJkAA"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "FMO3ldkky2ZiBQkWylR5Q7G2Ds8Aofp-_kKIkwp7hcdA-vv7E8fKaDdPk98dYFhpvEWd15t0Q05OpRkVCqVwAg"
     }
   ],
   "cases": [
@@ -4994,6 +4998,175 @@
       },
       "refuse": "invalid",
       "at": 1
+    },
+    {
+      "name": "a box key seen before, with its top bit set",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjozLCJwcmV2IjoiRlNFQy1hbE1Bckg0SUJBZmFsTmJhcjdHdVY4Z3g5N0NHVW0xRDZJd25YMCIsImF0IjoiMjAyNi0wMS0wNVQxMDowMzowMFoiLCJieSI6IkUwbjVjTnVwajAzUDlHLTFHdGRKcmciLCJpbnZpdGUiOiJRU0dndVBzSmxnUVNIdU94Vkk2ZDlRIiwibWFjaGluZSI6eyJpZCI6IkUwbjVjTnVwajAzUDlHLTFHdGRKcmciLCJzaWduIjoiRkZVV1A0RU1GX2M5Z0VWU2tIVDNrMkRncnBEWlhCR3Q2WUh5ZFpfOFdvUSIsImJveCI6ImZDQjRRdGZ3NFFIcEhYTmVxOVFZaGhPbkdFOXY3SHMxemN3ZWgyLTluTTAiLCJsYWJlbCI6IkNvbXB1dGVyIDEifSwicGVyc29uIjp7ImlkIjoidlZfWlpyX0lReHhISGV1RkxOSXZFQSIsIm5hbWUiOiJCb2IgQWNtZSJ9fQ",
+            "sig": "q2PT5OIfsqs5ypwEgMwnALmWBUx_cTQwP_BDTUFDyLxIa5pDg3hkKwplSAn0lf6uhWwAyfgWooVPbTenT1lUAA",
+            "machineSig": "L1igyUVa24RaXoCP3txvU3CfNlWzwpF0Ien5I407mYWe3IGgNgBSFsbPbXuXZ5BVLPF1AztkErHucithSdFcAg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 3
+    },
+    {
+      "name": "a recovery box with its top bit set",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMQ0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJEWlAyMzBFVnJucFdmQjR4MXh3cG5SLUVWMGtXMG1HamloV2ZFRWl3YmRvLVhyVjFOdnE4TU5Sb3I3eVVoUmdMTXpkb0JSWk54N3hXYzdacW12UUQteUJpNWFpVDRWSzhneDJMUWUxeXRxbyJ9fSwicmVjb3ZlcnlLZXlzIjp7InNpZ24iOiIyRjYzZFV6aFdfbjI1YWVieEhhdjMwMFNJQ2FscmlhcTBiejRRNDVpcERrIiwiYm94IjoiVk8zWXBxUVNVOFBWU0w3NjRQM2pZMGRWaGI4R3h5STVUX2hoYy1HOFdaYyJ9fQ",
+            "sig": "OBowayj-_KxE6Z6mH9aZxmZTt73d_spnVApYLnzrdHvcq-MRxQPn2vI746BXXC3Ggi-J_4HiFauSH9KNMPjUDg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 4
+    },
+    {
+      "name": "a wrap whose eph has its top bit set",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMS0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+            "sig": "4MIdQ81OAxfpV_dBK2vK26gUO3LLiC1BWS5GLeFnMUe0lBkI_pMkire00Him11F0qvH76PsXrY8wjJJN9_VtDA"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 4
+    },
+    {
+      "name": "a recovery wrap whose eph has its top bit set",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMQ0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMDZBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+            "sig": "MzU8zZWDzKy-5vUOlw2_nqjYtfn8Y3wAPG3BsTx_0uyc5oOZuelBh2sxGLVy9Sq_rLD9Hx3fbP_OIo-moQZuCg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 4
+    },
+    {
+      "name": "a wrap whose eph gives an all zero secret opens for nobody, and the log takes it",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          33
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "TnSUCErJI1jFKBS69JgtBERChz4O-d2lSYr9w6JxzH0",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
     },
     {
       "name": "small order sign key in a machine",

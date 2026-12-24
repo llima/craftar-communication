@@ -464,6 +464,20 @@ function generateKeysJson() {
   cases.push({ name: 'openBox sealed under the zero secret invalid', op: 'openBox', in: { secret: actors.alice.box, aad: machineAad,
     wrap: { eph: toB64(Buffer.alloc(32)), nonce: toB64(wrapNonce), ct: toB64(seal(noSecret, wrapNonce, teamKey1, machineAad)) } }, refuse: 'invalid', where: 'box' })
 
+  // one spelling of an X25519 key: a value, its top bit counted, below p
+  const topBit = pub => { const raw = fromB64(pub); raw[31] |= 0x80; return toB64(raw) }
+  const near = first => toB64(Buffer.concat([Buffer.from([first]), Buffer.alloc(30, 0xff), Buffer.from([0x7f])]))
+  cases.push({ name: 'boxPub p less 2', op: 'boxPub', in: { pub: near(0xeb) }, out: {} })
+  for (const [name, pub] of [['a key with its top bit set', topBit(aliceBox.pub)], ['p', near(0xed)], ['p and 9', near(0xf6)], ['2^255 less 1', near(0xff)]]) {
+    cases.push({ name: `boxPub ${name} invalid`, op: 'boxPub', in: { pub }, refuse: 'invalid', where: 'box' })
+  }
+  cases.push({ name: 'wrapBox for a key with its top bit set invalid', op: 'wrapBox', in: { to: topBit(aliceBox.pub), plain: toB64(teamKey1), aad: machineAad, eph: toB64(ephSecret), nonce: toB64(wrapNonce) }, refuse: 'invalid', where: 'box' })
+  // sealed under the salt that spelling gives, so only its own check refuses it
+  const eph = topBit(machineWrap.eph)
+  const spelt = hkdf(x25519Agree(aliceBox.privateKey, machineWrap.eph), Buffer.concat([fromB64(eph), fromB64(aliceBox.pub)]), 'box-wrap')
+  cases.push({ name: 'openBox eph with its top bit set invalid', op: 'openBox', in: { secret: actors.alice.box, aad: machineAad,
+    wrap: { eph, nonce: toB64(wrapNonce), ct: toB64(seal(spelt, wrapNonce, teamKey1, machineAad)) } }, refuse: 'invalid', where: 'box' })
+
   // readPayload: not JSON
   const notJsonPayload = toB64(Buffer.from('not json'))
   cases.push({ name: 'readPayload not JSON invalid', op: 'readPayload', in: { signed: { payload: notJsonPayload, sig: signed.sig } }, refuse: 'invalid' })
@@ -1212,6 +1226,16 @@ function generateLogJson() {
   refuse('recover with one box key for the machine and the recovery', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.recoveryKeys.box = p.machine.box })
   refuse('recover with the machine\'s sign key as the recovery one', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.recoveryKeys.sign = p.machine.sign })
   refuse('genesis with one box key for the machine and the recovery', 'invalid', null, genesisDraft(), p => { p.recoveryKeys.box = p.machine.box })
+
+  // one key has one spelling, or it would enter again as a new one
+  const topBit = pub => { const raw = fromB64(pub); raw[31] |= 0x80; return toB64(raw) }
+  refuse('a box key seen before, with its top bit set', 'invalid@box', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.box = topBit(machine('alice1').box) })
+  refuse('a recovery box with its top bit set', 'invalid@box', two, rekey(two, 'alice1', recovery2), p => { p.recoveryKeys.box = topBit(p.recoveryKeys.box) })
+  refuse('a wrap whose eph has its top bit set', 'invalid@box', two, rekey(two, 'alice1'), p => { p.epoch.wraps[1].eph = topBit(p.epoch.wraps[1].eph) })
+  refuse('a recovery wrap whose eph has its top bit set', 'invalid@box', two, rekey(two, 'alice1'), p => { p.epoch.recoveryWrap.eph = topBit(p.epoch.recoveryWrap.eph) })
+  const nobody = rekey(two, 'alice1')
+  nobody.payload.epoch.wraps[1].eph = zero32
+  accept('a wrap whose eph gives an all zero secret opens for nobody, and the log takes it', add(two, nobody))
 
   // small order keys
   refuse('small order sign key in a machine', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.sign = smallOrder })

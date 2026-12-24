@@ -3,7 +3,7 @@
 import { Refused } from './refused'
 import { toB64, fromB64, fromUtf8, parseJson, readJson, isWhole, type Bytes } from './bytes'
 import { checkName, checkTime, checkFields, checkVersion } from './text'
-import { sha256, checkSignPub, checkBoxPub } from './crypto'
+import { sha256, checkSignPub, checkBoxPub, readBoxPub } from './crypto'
 import { verifyPayload, type Signed } from './signed'
 import { type BoxWrap } from './keys'
 import { RECORD_BYTES, SMALL_RECORD_BYTES, RETENTION_MIN, RETENTION_MAX } from './limits'
@@ -89,7 +89,7 @@ function checkPersonRef(p: unknown): PersonRef {
 }
 
 function checkBoxWrap(w: Record<string, unknown>): BoxWrap {
-  fromB64(w['eph'], 32)
+  readBoxPub(w['eph'])   // its spelling only: one that opens for nobody is for the machine that gets it to report
   fromB64(w['nonce'], 12)
   fromB64(w['ct'])
   return { eph: w['eph'] as string, nonce: w['nonce'] as string, ct: w['ct'] as string }

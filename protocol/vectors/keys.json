@@ -758,6 +758,78 @@
       "where": "box"
     },
     {
+      "name": "boxPub p less 2",
+      "op": "boxPub",
+      "in": {
+        "pub": "6________________________________________38"
+      },
+      "out": {}
+    },
+    {
+      "name": "boxPub a key with its top bit set invalid",
+      "op": "boxPub",
+      "in": {
+        "pub": "wK2CbnL95jhmRcY3PQ6iYIcxd-9qhBZrG87fKwzqebo"
+      },
+      "refuse": "invalid",
+      "where": "box"
+    },
+    {
+      "name": "boxPub p invalid",
+      "op": "boxPub",
+      "in": {
+        "pub": "7f_______________________________________38"
+      },
+      "refuse": "invalid",
+      "where": "box"
+    },
+    {
+      "name": "boxPub p and 9 invalid",
+      "op": "boxPub",
+      "in": {
+        "pub": "9v_______________________________________38"
+      },
+      "refuse": "invalid",
+      "where": "box"
+    },
+    {
+      "name": "boxPub 2^255 less 1 invalid",
+      "op": "boxPub",
+      "in": {
+        "pub": "_________________________________________38"
+      },
+      "refuse": "invalid",
+      "where": "box"
+    },
+    {
+      "name": "wrapBox for a key with its top bit set invalid",
+      "op": "wrapBox",
+      "in": {
+        "to": "wK2CbnL95jhmRcY3PQ6iYIcxd-9qhBZrG87fKwzqebo",
+        "plain": "BExwbsURJ31_mhrdNX-I-T5y-VkkxVrly34-zBLgys4",
+        "aad": "craftar-communication/v1/machine-wrap\nN8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI\n1\n5uIrIcxmvHsYViwMEsUmxw",
+        "eph": "ptDVJ83TGmXTGzcCEB9Z5umNCdfkhaAEP--PDy6RV4M",
+        "nonce": "rL0zm3PD0GX-d8sq"
+      },
+      "refuse": "invalid",
+      "where": "box"
+    },
+    {
+      "name": "openBox eph with its top bit set invalid",
+      "op": "openBox",
+      "in": {
+        "secret": "0cvgElfvzO5J5k-8vos28iozrGOGMZz9LMFLSZa6oFs",
+        "aad": "craftar-communication/v1/machine-wrap\nN8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI\n1\n5uIrIcxmvHsYViwMEsUmxw",
+        "wrap": {
+          "eph": "kROM2bgnG2AmgGeT7MlIKSNKNeoqH7sI4VUdR0tytOo",
+          "nonce": "rL0zm3PD0GX-d8sq",
+          "ct": "4CWVK__u2zJgfO9wKoboERlinWQ2QX_zDNfYfAZFJOWU6-bnnshcfLY6ACjMdpXV"
+        }
+      },
+      "refuse": "invalid",
+      "where": "box"
+    },
+    {
       "name": "readPayload not JSON invalid",
       "op": "readPayload",
       "in": {

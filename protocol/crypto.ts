@@ -146,6 +146,13 @@ export async function open(
   }
 }
 
+// The algorithm ignores the top bit and reduces a larger number, so only this form is taken: one key, one spelling
+export function readBoxPub(s: unknown): Bytes {
+  const raw = fromB64(s, 32)
+  if (bytesToBigInt(raw) >= P) throw new Refused('invalid', 'box')
+  return raw
+}
+
 export type SignKey = { pub: string; sign(data: Uint8Array): Promise<Bytes> }
 export type BoxKey = { pub: string; agree(pub: string): Promise<Bytes> }
 
@@ -179,9 +186,7 @@ export async function boxKey(secret: Uint8Array): Promise<BoxKey> {
   return {
     pub,
     async agree(theirPub: string): Promise<Bytes> {
-      // Read with strict base64url and length check
-      const theirPubRaw = fromB64(theirPub, 32)
-      const spki = concat(X25519_SPKI_PREFIX, theirPubRaw)
+      const spki = concat(X25519_SPKI_PREFIX, readBoxPub(theirPub))
       let theirPublicKey: NarrowKey
       try {
         theirPublicKey = await c.subtle.importKey('spki', spki, { name: 'X25519' }, false, [])
@@ -274,12 +279,12 @@ export function checkSignPub(s: unknown): string {
 const TEST_SECRET = new Uint8Array(32).fill(1)
 
 export async function checkBoxPub(s: unknown): Promise<string> {
-  const pubRaw = fromB64(s, 32)
+  const pub = toB64(readBoxPub(s))
 
   // Try to compute a shared secret with a test key
   // If the result would be all zeros, deriveBits throws
   const testKey = await boxKey(TEST_SECRET)
-  await testKey.agree(toB64(pubRaw))
+  await testKey.agree(pub)
 
-  return s as string
+  return pub
 }
