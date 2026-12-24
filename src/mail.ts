@@ -39,8 +39,8 @@ type Cursor = { at: number; start: number; passed: Record<string, number>; acks:
  * the ones that this computer missed were read, up to `to`. `lost`: the person's messages that nobody was known to have, and that
  * the history did not show yet. */
 type Redo = { repeat: string[]; from: number | null; to: number; lost: string[] }
-/** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. `own`: deleted by a
- * press here. `lost`: sent by this person, and gone from the service. */
+/** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. `own`: this person's, deleted
+ * here or on another computer of theirs. `lost`: sent by this person, and gone from the service. */
 type Ids = { seen: Record<string, number>; gone: Record<string, number>; own?: Record<string, number>; lost?: Record<string, number>; floor: number }
 /** `of`: its signature, by which it is known under another number */
 type KeptRefusal = RefusedOne & { of?: string; dismissed: boolean }
