@@ -14,6 +14,7 @@ import type { Back } from './outbox'
 export const OPEN = [
   'bad_log', 'unproved', 'bad_key_repaired', 'two_logs_dismiss', 'orca_stopped_saving', 'erase_not_done', 'which_owner', 'no_keys', 'epochs_limit',
   'stop_trying', 'recipient_left', 'other_limit', 'no_key', 'computer_codes_limit', 'deleted_after_restore', 'bad_name', 'already_entering', 'setup_failed', 'change_must_wait',
+  'no_agent_open', 'long_to_hand', 'hidden_runs', 'other_system', 'empty_history', 'nothing_found', 'offline_search', 'no_room',
 ] as const
 
 export const SAY = {
@@ -103,6 +104,7 @@ export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): 
     case 'recipient_left':
       return null
     default:
+      if (b.code === 'limit_reached') return null
       return b.code === 'rate_limited' && b.until ? `Not sent. You reached 60 messages in one hour. You can send it again at ${clock(Date.parse(b.until))}.` : b.code === 'too_large' ? SAY.long : SAY.changed
   }
 }

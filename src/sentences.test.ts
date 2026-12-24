@@ -50,6 +50,8 @@ test('a text that came back, and a message that nobody read, say why', () => {
   assert.equal(back('conversation_gone'), 'That conversation no longer exists on the server. This would start a new one.')
   assert.equal(back('refused', 'rate_limited', new Date(at(11, 20)).toISOString()), 'Not sent. You reached 60 messages in one hour. You can send it again at 11:20.')
   assert.equal(back('refused', 'too_large'), SAY.long)
+  // The service has no more room: nothing changed, and its sentence waits for the user
+  assert.equal(back('refused', 'limit_reached'), null)
   assert.equal(back('recipient_left'), null)
   assert.equal(notRead('unread', 'COORDINATOR', 'acme-shop'), 'COORDINATOR in acme-shop did not read it in 24 hours. Choose again.')
   assert.equal(notRead('changed', 'COORDINATOR', 'acme-shop'), 'COORDINATOR in acme-shop started a new conversation before it read this. Choose again.')
