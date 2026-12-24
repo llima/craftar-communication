@@ -30,12 +30,16 @@ export class Stopped extends Error {
     this.why = why
   }
 }
-export type Ended = { act: Act; target: string | null; why: 'changed' | 'owner' | ErrorCode }
+export type Ended = { act: Act; target: string | null; why: 'changed' | 'owner' | 'lost' | ErrorCode }
 
-/** `record`: `null` for a message. `owner`: only one may do it. */
-type Waiting = { act: Act; target: string | null; owner: boolean; record: SignedRecord | null; wrap: Wrap | null }
+/** `record`: `null` for a message; `place` is its own in the log. `owner`: only one may do it. `sent`: the person was told that it
+ * is not done yet. Without it a restart only looks for it: the person may have been told that it failed. */
+type Waiting = {
+  act: Act; target: string | null; owner: boolean; record: SignedRecord | null; place: { seq: number; hash: string } | null; wrap: Wrap | null; sent: boolean
+}
 type InviteCode = { invite: string; code: string; expiresAt: string; seq: number }
-type Kept = { waiting: Waiting | null; codes: InviteCode[] }
+/** `ended`: why the last one that was kept had no effect, until dismissed or the next press */
+type Kept = { waiting: Waiting | null; codes: InviteCode[]; ended: Ended | null }
 type Made = { type: string; fields: object; wrap?: Wrap; code?: Omit<InviteCode, 'seq'>; recovery?: NewRecovery }
 
 const MINUTE = 60_000
@@ -61,12 +65,15 @@ export class Changes {
   private readonly codes = new Map<string, InviteCode>()
   private busy = false
   private due = false
+  /** A timer of a change that ended does nothing */
+  private timer = 0
+  /** One that this run made or was told of */
+  private ours: string | null = null
   private failures = 0
   private retryAfter = 0
-  private ended: Ended | null = null
   private previewed: number | null = null
-  /** The record that ended and could not be taken out of the disk */
-  private over: string | null = null
+  /** What ended, and is still to be taken out of the disk. With a `why` it is told once it is. */
+  private over: { why: Ended['why'] | null } | null = null
 
   constructor(p: {
     team: Team; mail: Mail; vault: Vault; store: Store; recovery: Recovery; ask: Connection['ask']; clock: TeamClock
@@ -96,8 +103,8 @@ export class Changes {
   async press(p: Press): Promise<{ done: boolean; invite: string | null }> {
     if (this.busy || this.waiting() || this.entering.get()) throw new Stopped('busy')
     this.busy = true
-    this.ended = null
     try {
+      if (this.stopped()) await this.dismiss()
       if (p.act === 'delete-message') return { done: await this.pressDelete(p), invite: null }
       return await this.pressRecord(p)
     } finally {
@@ -112,7 +119,9 @@ export class Changes {
     if (this.busy || !w || !this.connected()) return
     this.busy = true
     try {
-      await (w.record ? this.again(w, w.record) : this.deleteAgain(w))
+      if (this.over) await this.end(w, this.over.why)
+      else if (!w.sent && this.ours !== markOf(w)) await this.unsent(w)
+      else await (w.record ? this.again(w, w.record) : this.deleteAgain(w))
     } finally {
       this.busy = false
       this.wake()
@@ -126,16 +135,17 @@ export class Changes {
 
   private held(): Waiting | null {
     const w = this.blob.get()?.waiting ?? null
-    return w && markOf(w) !== this.over ? w : null
+    if (!w || (this.over && this.over.why === null)) return null
+    // The log, or the event of the message, may say so before its answer
+    return w.place ? (this.team.hashAt(w.place.seq) === w.place.hash ? null : w) : this.mail.holds(w.target as string) ? w : null
   }
 
-  /** Why the last one that was kept ended with no effect, until dismissed or the next press */
   stopped(): Ended | null {
-    return this.ended
+    return this.blob.get()?.ended ?? null
   }
 
-  dismiss(): void {
-    this.ended = null
+  dismiss(): Promise<void> {
+    return this.change((k) => ({ ...k, ended: null }))
   }
 
   /** Once its record is in the log, while the invitation is open. After a restart only one that was never shown. */
@@ -143,7 +153,7 @@ export class Changes {
     const s = this.team.state()
     if (!s || !openInvites(s).some((i) => i.id === invite)) return null
     const c = this.codes.get(invite) ?? this.blob.get()?.codes.find((x) => x.invite === invite)
-    return c ? { code: c.code, expiresAt: c.expiresAt } : null
+    return c && c.expiresAt > (this.clock.now() ?? '') ? { code: c.code, expiresAt: c.expiresAt } : null
   }
 
   async shown(invite: string): Promise<void> {
@@ -153,15 +163,15 @@ export class Changes {
     await this.change((k) => ({ ...k, codes: k.codes.filter((x) => x.invite !== invite) }))
   }
 
-  /** Invitations that were open when a change made by this person started an epoch */
+  /** Invitations that an epoch cancelled, when this person made it or them */
   cancelled(): { kind: 'member' | 'machine'; person: string | null }[] {
     const [s, me, from] = [this.team.state(), this.team.me().person, this.notices.get() ?? 0]
     if (!s) return []
-    return s.invites.flatMap(({ state, epoch, expiresAt, kind, person }) => {
+    return s.invites.flatMap(({ state, epoch, expiresAt, kind, person, by: maker }) => {
       const next = s.epochs[epoch]
       if (state !== 'open' || !next || epoch < from) return []
       const by = this.team.changes().find((c) => c.seq === next.seq)
-      return by && by.by === me && by.at < expiresAt ? [{ kind, person }] : []
+      return by && (by.by === me || maker === me) && by.at < expiresAt ? [{ kind, person }] : []
     })
   }
 
@@ -202,12 +212,12 @@ export class Changes {
         const { type, fields, wrap = null, code, recovery } = await this.make(p, s, me)
         const record = await this.signed(type, fields, s)
         // What the rules refuse never leaves
-        await applyRecord(s, record)
+        const { hash } = await applyRecord(s, record)
         return {
           record, ...(wrap && { wrap }),
           secret: async () => {
             if (recovery) await this.recovery.keep(recovery, s.seq + 1)
-            const waiting: Waiting = { act: p.act, target: p.target, owner, record, wrap }
+            const waiting: Waiting = { act: p.act, target: p.target, owner, record, place: { seq: s.seq + 1, hash }, wrap, sent: false }
             await this.keep(waiting, code && { ...code, seq: s.seq + 1 })
             kept = waiting
             invite = code?.invite ?? null
@@ -216,28 +226,42 @@ export class Changes {
       })
     } catch (e) {
       // It may be there: only the log knows
-      if (kept && e instanceof ServiceError && !(e instanceof NotSent) && (e.code === 'lost' || e.code === 'internal')) return { done: false, invite }
-      if (kept) await this.drop()
+      if (kept && e instanceof ServiceError && !(e instanceof NotSent) && (e.code === 'lost' || e.code === 'internal')) {
+        await this.keepSent(kept)
+        return { done: false, invite }
+      }
+      if (kept) {
+        const { place } = kept as Waiting
+        // A refusal is the service's word, and the log's comes before it
+        if (e instanceof ServiceError && !(e instanceof NotSent)) await this.team.catchUp().catch(() => {})
+        await this.end(kept, null)
+        if (place && this.team.hashAt(place.seq) === place.hash) return { done: true, invite }
+      }
       throw e instanceof ServiceError && e.code === 'log_conflict' ? new Stopped('changed') : e
     }
-    await this.drop()
+    if (kept) await this.end(kept, null)
     return { done: true, invite }
   }
 
   private async pressDelete(p: Press): Promise<boolean> {
     const id = p.target as string
+    if (p.seen !== this.view(p.act, id)) throw new Stopped('changed')
     if (!this.mail.item(id)?.mine) throw new ServiceError('forbidden')
     if (!this.connected()) throw new NotSent('lost')
-    await this.keep({ act: p.act, target: id, owner: false, record: null, wrap: null })
+    const w: Waiting = { act: p.act, target: id, owner: false, record: null, place: null, wrap: null, sent: false }
+    await this.keep(w)
     try {
       await this.mail.remove(id)
     } catch (e) {
       // What the disk refuses comes after the answer
-      if (!(e instanceof ServiceError) || e.code === 'lost' || e.code === 'internal') return false
-      await this.drop()
+      if (!(e instanceof ServiceError) || e.code === 'lost' || e.code === 'internal') {
+        await this.keepSent(w)
+        return false
+      }
+      await this.end(w, null)
       throw e
     }
-    await this.drop()
+    await this.end(w, null)
     return true
   }
 
@@ -265,10 +289,11 @@ export class Changes {
         if (this.nearlyFull()) throw new Stopped('full')
         return this.newEpoch(s, 'rekey', {}, p.act === 'recovery')
       case 'retention': {
-        const days = p.days ?? null
-        if (days !== null && (!Number.isInteger(days) || days < RETENTION_MIN || days > RETENTION_MAX)) throw new Refused('invalid', 'retentionDays')
+        const { days } = p
+        if (days === undefined || (days !== null && (!Number.isInteger(days) || days < RETENTION_MIN || days > RETENTION_MAX))) throw new Refused('invalid', 'retentionDays')
         const shorter = days !== null && (s.retentionDays === null || days < s.retentionDays)
         if (shorter && this.previewed !== days) throw new Stopped('changed')
+        this.previewed = shorter ? this.previewed : null
         return { type: 'settings', fields: { retentionDays: days } }
       }
       case 'delete-team':
@@ -326,7 +351,7 @@ export class Changes {
     if ((await this.look(w, record, null)) !== 'open') return
     try {
       await this.team.again(record, w.wrap ?? undefined)
-      await this.drop()
+      await this.end(w, null)
     } catch (e) {
       if (!(e instanceof ServiceError)) throw e
       if (this.later(e)) return
@@ -341,9 +366,15 @@ export class Changes {
       if (!(e instanceof ServiceError)) throw e
       if (this.later(e)) return
       // It was held when it was pressed, so an earlier try did it
-      if (e.code !== 'not_found') return this.stop(w, e.code as ErrorCode)
+      if (e.code !== 'not_found') return this.end(w, e.code as ErrorCode)
     }
-    await this.drop()
+    await this.end(w, null)
+  }
+
+  /** From before a restart, which came before any answer. Its bytes are not sent again. */
+  private async unsent(w: Waiting): Promise<void> {
+    if (!w.record) await this.end(w, 'lost')
+    else if ((await this.look(w, w.record, null)) === 'open') await this.end(w, 'lost')
   }
 
   /** For what may still take effect */
@@ -356,28 +387,25 @@ export class Changes {
   private async look(w: Waiting, record: SignedRecord, refused: 'changed' | ErrorCode | null): Promise<'open' | 'ended'> {
     await this.team.catchUp()
     const s = this.team.state()
-    if (!s || (!this.team.following() && !s.deleted && !this.team.gone())) return refused ? this.stop(w, refused).then(() => 'ended') : 'ended'
+    if (!s || (!this.team.following() && !s.deleted && !this.team.gone())) return refused ? this.end(w, refused).then(() => 'ended') : 'ended'
     const { record: r, hash } = await readRecord(record)
     if (s.seq >= r.seq) {
-      if (this.team.hashAt(r.seq) === hash) await this.drop()
-      else await this.stop(w, w.owner && !isOwner(s, this.team.me().person) ? 'owner' : 'changed')
+      if (this.team.hashAt(r.seq) === hash) await this.end(w, null)
+      else await this.end(w, w.owner && !isOwner(s, this.team.me().person) ? 'owner' : 'changed')
       return 'ended'
     }
     if (!refused) return 'open'
-    await this.stop(w, refused)
+    await this.end(w, refused)
     return 'ended'
-  }
-
-  private async stop({ act, target }: Waiting, why: Ended['why']): Promise<void> {
-    this.ended = { act, target, why }
-    await this.drop()
   }
 
   private wake(): void {
     if (this.due || !this.waiting() || !this.connected()) return
     this.due = true
+    const mine = this.timer
     const ms = Math.max(Math.min(1_000 * 2 ** this.failures++, MINUTE), Math.min(this.retryAfter, 24 * 60 * MINUTE))
     this.after(ms, () => {
+      if (mine !== this.timer) return
       this.due = false
       void this.run().catch(() => {})
     })
@@ -386,16 +414,27 @@ export class Changes {
   // The disk
 
   private keep(waiting: Waiting, code?: InviteCode): Promise<void> {
-    return this.change((k) => ({ waiting, codes: code ? [...k.codes, code] : k.codes }))
+    this.ours = markOf(waiting)
+    this.over = null
+    this.failures = this.retryAfter = 0
+    this.timer++
+    this.due = false
+    return this.change((k) => ({ waiting, codes: code ? [...k.codes, code] : k.codes, ended: null }))
   }
 
-  /** It ended. A write that fails is no second try of it: this run knows, and the next one asks the log first. */
-  private async drop(): Promise<void> {
-    const w = this.blob.get()?.waiting
+  /** When the disk does not take it, this run goes on with it, and the next one only looks for it */
+  private keepSent(waiting: Waiting): Promise<void> {
+    return this.change((k) => ({ ...k, waiting: { ...waiting, sent: true } })).catch(() => {})
+  }
+
+  /** It ended, with no effect when there is a `why`. Until the disk takes that, this run sends it no more. */
+  private async end(w: Waiting, why: Ended['why'] | null): Promise<void> {
+    this.over = { why }
     this.failures = this.retryAfter = 0
-    if (!w) return
-    this.over = markOf(w)
-    await this.change((k) => ({ ...k, waiting: null })).then(() => (this.over = null), (e) => {
+    this.timer++
+    this.due = false
+    const ended = why && { act: w.act, target: w.target, why }
+    await this.change((k) => ({ ...k, waiting: null, ended })).then(() => { this.over = null }, (e) => {
       if (!(e instanceof StoreFailed)) throw e
     })
   }
@@ -403,11 +442,11 @@ export class Changes {
   private change(to: (k: Kept) => Kept): Promise<void> {
     return this.writes.run(async () => {
       const s = this.team.state()
-      const next = to(this.blob.get() ?? { waiting: null, codes: [] })
+      const next = to(this.blob.get() ?? { waiting: null, codes: [], ended: null })
       // One whose place another record took opens nothing, nor one that is closed
       const open = new Set(s && openInvites(s).map((i) => i.id))
       const codes = next.codes.filter((c) => !s || s.seq < c.seq || open.has(c.invite))
-      await this.blob.put(next.waiting || codes.length ? { waiting: next.waiting, codes } : null)
+      await this.blob.put(next.waiting || codes.length || next.ended ? { ...next, codes } : null)
     })
   }
 }
@@ -450,6 +489,8 @@ function viewOf(act: Act, target: string | null, s: LogState, me: string | null)
         return [role, s.epochs.length]
       case 'delete-team':
         return [role, s.teamName]
+      case 'delete-message':
+        return null
       default:
         return [role]
     }

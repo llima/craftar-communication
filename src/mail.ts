@@ -276,6 +276,11 @@ export class Mail {
     })
   }
 
+  /** Also one that is gone, while the disk still has it */
+  holds(id: string): boolean {
+    return this.store.messages.get(id) !== null || this.fetched.has(id)
+  }
+
   /** For both, once the service has done it. One's own only. */
   remove(id: string): Promise<void> {
     return this.queue.run(async () => {

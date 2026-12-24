@@ -611,6 +611,8 @@ test('an invitation whose list lacks the key in force is no key: nothing is conf
   await d.run()
   assert.deepEqual([d.entering.noKeys(), d.entering.waiting()], [false, null])
   assert.deepEqual(d.team.key(3), t.keys[2])
+  // The list that lacks one was not confirmed
+  assert.ok(g.wraps.has(id))
 })
 
 test('refused while the disk or the key store fails: the press ends, and the next one works once they answer', async () => {
@@ -653,8 +655,9 @@ test('every press ends: removed at once, no address, or a log without this compu
   isOut(two.c)
 
   const three = await acme()
-  three.g.after = async (f) => { if (f.type === 'append') throw new ServiceError('lost') }
+  // The service signs the new computer in, and shows a log without it
+  three.g.after = async (f) => { if (f.type === 'append') { three.c.team.catchUp = async () => {}; throw new ServiceError('lost') } }
   const hidden = ended(three.c.entering.join({ code: (await invitation(three.g, three.ana)).code, name: 'Cat', label: 'x' }))
   await three.c.run()
-  assert.notEqual(hidden.how, 'open')
+  assert.deepEqual([hidden.how, three.c.entering.waiting()], ['waiting', 'join'])
 })
