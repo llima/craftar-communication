@@ -120,7 +120,8 @@ function look(path: string): Stats | null {
 }
 
 function secretAt(path: string): string | null {
-  if (!look(path)?.isFile()) return null
+  const its = look(path)
+  if (!its?.isFile() || (its.mode & 0o777) !== 0o600) return null
   const secret = readFileSync(path, 'utf8')
   return HEX_32.test(secret) ? secret : null
 }

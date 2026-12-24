@@ -1,13 +1,16 @@
 // What Set up writes for the agents, only on a click and never over a file of somebody else (Spec 69 section 8)
 
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync, type Stats } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { ACCEPTED, PROGRAM_VERSION } from './channel'
-import { inside, openToOthers, ownGroup, runs, type Groups, type Node } from './node-finder'
+import { inside, openToOthers, ownGroup, type Groups, type Node } from './node-finder'
 
-/** Two hashes for one path mean that an update began: either is ours */
-export type Recorded = { node: Node; protocol: number; version: string; files: { path: string; sha256: string }[]; folders: string[] }
+/**
+ * Two hashes for one path mean that an update began: either is ours. `fresh` is the mark in the name of each file being
+ * written: recorded first, so that one a stopped worker left is known to be ours whatever it holds.
+ */
+export type Recorded = { node: Node; protocol: number; version: string; files: { path: string; sha256: string }[]; folders: string[]; fresh?: string }
 
 export const WHY = {
   folder: 'Another program put a folder there.',
@@ -31,6 +34,9 @@ export type Look = {
   rule: string | null
 }
 
+/** What the panel showed when it was pressed */
+export type Seen = Pick<Look, 'node' | 'folders'>
+
 type Parts = {
   home: string
   plugin: string
@@ -39,6 +45,8 @@ type Parts = {
   passes(n: Node): Promise<boolean>
   load(): Promise<Recorded | null>
   save(r: Recorded | null): Promise<void>
+  /** Whether the recorded Node is still there, and still only the person can change it */
+  still(n: Node): boolean
   groups(): Groups | null
   uid?: number
   platform?: string
@@ -98,6 +106,7 @@ export class Setup {
     return BARE.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`
   }
 
+  /** For the panel, which asks at each change: kept for 60 seconds or until the next act. Nothing is decided by it. */
   look(): Promise<Look> {
     return this.inTurn(async () => {
       const kept = this.kept
@@ -105,11 +114,15 @@ export class Setup {
       return kept && age >= 0 && age < KEPT ? kept.look : this.show((await this.read()).look)
     })
   }
-  install(): Promise<Look> {
-    return this.inTurn(() => this.write('install'))
+  /** As the disk is now: what *Hand over* asks at each press */
+  check(): Promise<Look> {
+    return this.inTurn(async () => this.show((await this.read()).look))
   }
-  update(): Promise<Look> {
-    return this.inTurn(() => this.write('update'))
+  install(seen: Seen): Promise<Look> {
+    return this.inTurn(() => this.write('install', seen))
+  }
+  update(seen: Seen): Promise<Look> {
+    return this.inTurn(() => this.write('update', seen))
   }
 
   remove(): Promise<{ look: Look; ruleToDelete: string }> {
@@ -117,12 +130,16 @@ export class Setup {
       const ruleToDelete = this.rule()
       const record = this.supported() ? await this.p.load() : null
       if (record) {
-        for (const path of new Set(record.files.map((f) => f.path))) {
+        // One that now leads elsewhere is not followed: what is there is not what Set up wrote
+        const group = ownGroup(this.p.groups(), this.uid)
+        const away = this.leaves().filter((leaf) => ['link', 'folder'].includes(this.place(leaf, record.folders, group).note?.why ?? ''))
+        const reach = (path: string) => !away.some((leaf) => inside(path, leaf))
+        this.sweep(record, reach)
+        for (const path of new Set(record.files.map((f) => f.path).filter(reach))) {
           const hash = hashAt(path)
           if (record.files.some((f) => f.path === path && f.sha256 === hash)) unlinkSync(path)
         }
-        for (const file of this.files(record.node)) this.clearNew(file)
-        for (const folder of [...record.folders].sort((a, b) => b.length - a.length)) {
+        for (const folder of [...record.folders].filter(reach).sort((a, b) => b.length - a.length)) {
           try {
             rmdirSync(folder)
           } catch {
@@ -130,8 +147,9 @@ export class Setup {
           }
         }
         // A folder that stays is still one that Set up made
-        const stays = this.places().some((leaf) => record.folders.includes(leaf) && its(leaf))
-        await this.p.save(stays ? { ...record, files: [], folders: record.folders.filter((f) => its(f)) } : null)
+        const files = record.files.filter((f) => !reach(f.path))
+        const stays = files.length > 0 || this.leaves().some((leaf) => record.folders.includes(leaf) && its(leaf))
+        await this.p.save(stays ? { ...record, files, folders: record.folders.filter((f) => its(f)) } : null)
       }
       return { look: this.show((await this.read()).look), ruleToDelete }
     })
@@ -156,10 +174,20 @@ export class Setup {
     return look
   }
 
+  private leaves(): string[] {
+    return [this.base, ...['.agents', '.claude'].map((f) => join(this.home, f, 'skills/craftar-communication'))]
+  }
+  /** The folders to use: without Claude Code's when there is none, or when it is the same one by a link */
   private places(): string[] {
-    const skill = 'skills/craftar-communication'
-    const claude = its(join(this.home, '.claude')) ? [join(this.home, '.claude', skill)] : []
-    return [this.base, join(this.home, '.agents', skill), ...claude]
+    const [base, agents, claude] = this.leaves()
+    return its(join(this.home, '.claude')) && this.leads(claude) !== this.leads(agents) ? [base, agents, claude] : [base, agents]
+  }
+  private leads(path: string): string {
+    try {
+      return realpathSync(path)
+    } catch {
+      return path === this.home ? path : join(this.leads(dirname(path)), basename(path))
+    }
   }
 
   /** The skill comes last: an agent never finds it before the program it names */
@@ -233,46 +261,61 @@ export class Setup {
       }
       const its_ = its(run)
       if (!its_) missing.push(run)
-      else if (notes.length === 0 && !its_.isDirectory()) notes.push({ path: run, why: its_.isSymbolicLink() ? 'link' : 'folder' })
+      else if (notes.length === 0) {
+        if (!its_.isDirectory()) notes.push({ path: run, why: its_.isSymbolicLink() ? 'link' : 'folder' })
+        else if (openToOthers(its_, this.uid, null, false)) notes.push({ path: run, why: 'open' })
+      }
     } catch {
       notes.push({ path: this.home, why: 'disk' })
     }
     const blocked = notes.length > 0
 
-    const alive = has && runs(record.node.path)
+    const alive = has && this.p.still(record.node)
     const node = alive ? record.node : ((await this.p.candidates()).find((n) => !this.passed.has(n.path)) ?? null)
 
-    let right = has && its(run) !== null
+    let right = has && !blocked && its(run) !== null
     const known = new Set(record?.files.map((f) => f.path))
     for (const file of known) {
       const hash = hashAt(file)
-      if (record?.files.some((f) => f.path === file && f.sha256 === hash)) continue
+      if (record?.files.some((f) => f.path === file && f.sha256 === hash) && this.usable(file)) continue
       right = false
       if (hash !== null) notes.push({ path: file, why: its(file)?.isSymbolicLink() ? 'link' : 'edited' })
     }
-    // One that is in a folder of ours, and that no record knows
+    let more = false
     if (!blocked && record)
-      for (const file of this.files(record.node))
-        if (!known.has(file.path) && its(file.path)) notes.push({ path: file.path, why: 'edited' })
+      for (const file of this.files(record.node)) {
+        if (known.has(file.path)) continue
+        // One that is in a folder of ours, and that no record knows
+        if (its(file.path)) notes.push({ path: file.path, why: 'edited' })
+        // Such as the skill of a Claude Code installed later
+        else more = true
+      }
 
-    const state = !has ? 'none' : !right ? 'broken' : !alive ? 'no_node' : record.version === this.p.version ? 'ready' : 'update'
+    const current = record?.version === this.p.version && !more
+    const state = !has ? 'none' : !right ? 'broken' : !alive ? 'no_node' : current ? 'ready' : 'update'
     if (!node) notes.push({ path: '', why: 'node' })
     const hand = state === 'ready' || (state === 'update' && ACCEPTED.includes(record!.protocol))
     return { look: { state, hand, node, folders, notes, rule: hand ? this.rule() : null }, blocked, record, missing }
   }
 
-  private async write(kind: 'install' | 'update'): Promise<Look> {
-    const shown = this.kept?.look
+  /** Of this account, and with the mode it was written with */
+  private usable(path: string): boolean {
+    const there = its(path)
+    const mode = path === join(this.base, 'craftar-message') ? 0o700 : 0o600
+    return there !== null && there.uid === this.uid && (there.mode & 0o777) === mode
+  }
+
+  private async write(kind: 'install' | 'update', shown: Seen): Promise<Look> {
     const { look, blocked, record, missing } = await this.read()
-    // Only what the person saw before the click: another Node, or another folder, is shown first
-    const seen = (l: Look) => JSON.stringify([l.node, l.folders])
-    if (!shown || seen(shown) !== seen(look) || blocked) return this.show(look)
+    // Only what the person saw when they pressed: another Node, or another folder, is shown first
+    const seen = (l: Seen) => JSON.stringify([l.node && [l.node.path, l.node.asOrca], l.folders])
+    if (seen(shown) !== seen(look) || blocked) return this.show(look)
     const has = record !== null && record.files.length > 0
     if (kind === 'update' && !has) return this.show(look)
 
     const nodeFile = join(this.base, 'node-path')
-    const gone = !has || !runs(record.node.path)
-    const needs = kind === 'install' ? its(nodeFile) === null : gone
+    // Every Node that is recorded was run once before it
+    const needs = !has || its(nodeFile) === null || (kind === 'update' && !this.p.still(record.node))
     if (needs) {
       if (!look.node) return this.show(look)
       if (!(await this.p.passes(look.node))) {
@@ -282,7 +325,7 @@ export class Setup {
         return this.show(next)
       }
     }
-    const node = needs || !has ? look.node : record.node
+    const node = needs ? look.node : record.node
     if (!node) return this.show(look)
 
     const files = this.files(node)
@@ -298,6 +341,8 @@ export class Setup {
 
     // Before anything is written, so that whatever a crash leaves is known to be ours. Until an update ends, the record
     // keeps the old version and the old Node, and takes the old and the new form of each file.
+    if (record) this.sweep(record, () => true)
+    const fresh = randomBytes(8).toString('hex')
     this.p.before?.('record', '')
     await this.p.save({
       node: has && its(nodeFile) ? record.node : node,
@@ -311,6 +356,7 @@ export class Setup {
         }),
       ],
       folders,
+      fresh,
     })
 
     const failed: Note[] = []
@@ -324,7 +370,7 @@ export class Setup {
       }
       for (const file of writes) {
         at = file.path
-        if (!this.put(file, recorded(file.path))) failed.push({ path: at, why: 'edited' })
+        if (!this.put(file, recorded(file.path), fresh)) failed.push({ path: at, why: 'edited' })
       }
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code
@@ -349,41 +395,43 @@ export class Setup {
   }
 
   /** Writes beside the file, then gives it its name. False when what is there is not ours. */
-  private put(file: File, old: { sha256: string }[]): boolean {
-    if (!this.clearNew(file)) return false
-    const fresh = this.fresh(file)
-    writeFileSync(fresh, file.bytes, { mode: file.mode, flag: 'wx', flush: true })
+  private put(file: File, old: { sha256: string }[], mark: string): boolean {
+    const fresh = this.fresh(file.path, mark)
     try {
+      writeFileSync(fresh, file.bytes, { mode: file.mode, flag: 'wx', flush: true })
       chmodSync(fresh, file.mode)
       if (hashAt(file.path) === null) {
         this.p.before?.('link', file.path)
         // Fails when the name was taken meanwhile
         linkSync(fresh, file.path)
+        unlinkSync(fresh)
         return true
       }
       this.p.before?.('rename', file.path)
       const hash = hashAt(file.path)
-      if (!old.some((r) => r.sha256 === hash)) return false
-      renameSync(fresh, file.path)
-      return true
+      if (old.some((r) => r.sha256 === hash)) {
+        renameSync(fresh, file.path)
+        return true
+      }
+      unlinkSync(fresh)
+      return false
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
+      // With no code it is no answer of the disk: left as a stopped worker leaves it, for the next act to remove
+      const code = (e as NodeJS.ErrnoException).code
+      if (code !== undefined && its(fresh)) unlinkSync(fresh)
+      if (code === 'EEXIST') return false
       throw e
-    } finally {
-      if (its(fresh)) unlinkSync(fresh)
     }
   }
-  private fresh(file: File): string {
-    return join(dirname(file.path), `.${basename(file.path)}.new`)
+  private fresh(path: string, mark: string): string {
+    return join(dirname(path), `.${basename(path)}.${mark}.new`)
   }
-  /** Removes what a crash left half written, known by being the beginning of what would be written */
-  private clearNew(file: File): boolean {
-    const fresh = this.fresh(file)
-    const there = its(fresh)
-    if (!there) return true
-    if (!there.isFile() || there.size > file.bytes.length) return false
-    if (!file.bytes.subarray(0, there.size).equals(readFileSync(fresh))) return false
-    unlinkSync(fresh)
-    return true
+  /** Removes what a worker that stopped was writing */
+  private sweep(record: Recorded, reach: (path: string) => boolean): void {
+    if (record.fresh === undefined) return
+    for (const path of new Set(record.files.map((f) => f.path).filter(reach))) {
+      const fresh = this.fresh(path, record.fresh)
+      if (its(fresh)?.isFile()) unlinkSync(fresh)
+    }
   }
 }

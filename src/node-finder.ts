@@ -51,6 +51,30 @@ export function runs(path: string): boolean {
   }
 }
 
+/** Begins with #!: what then runs is chosen by PATH, or by a file nobody checked */
+function script(path: string): boolean {
+  if (statSync(path).size > 1024 * 1024) return false
+  return readFileSync(path).subarray(0, 2).toString('latin1') === '#!'
+}
+
+/** Whether only this account and root can change a file, by itself or by any folder above it */
+function kept(path: string, uid: number, group: number | null, top: string): boolean {
+  try {
+    for (let at = path; ; at = dirname(at)) {
+      if (openToOthers(statSync(at), uid, group)) return false
+      if (at === top) return true
+      if (at === dirname(at)) return false
+    }
+  } catch {
+    return false
+  }
+}
+
+/** Whether a Node that was recorded can still be used as it was */
+export function still(node: Node, groups: Groups | null, uid: number, top: string = sep): boolean {
+  return resolved(node.path) === node.path && runs(node.path) && kept(node.path, uid, ownGroup(groups, uid), top)
+}
+
 function resolved(path: string): string | null {
   try {
     return realpathSync(path)
@@ -74,24 +98,12 @@ export async function candidates(p: {
   const away = [...p.tmp, ...p.workspaces].filter((f) => f !== '').flatMap((f) => [f, resolved(f) ?? f])
   const top = p.top ?? sep
 
-  const kept = (path: string) => {
-    try {
-      for (let at = path; ; at = dirname(at)) {
-        if (openToOthers(statSync(at), p.uid, group)) return false
-        if (at === top) return true
-        if (at === dirname(at)) return false
-      }
-    } catch {
-      return false
-    }
-  }
-
   const found: Node[] = []
   const take = (path: string, asOrca: boolean) => {
     const real = resolved(path)
     // One line of text is what the launcher reads
     if (real === null || /\p{C}/u.test(real) || found.some((n) => n.path === real)) return
-    if (runs(real) && kept(real) && !away.some((f) => inside(real, f))) found.push({ path: real, asOrca })
+    if (runs(real) && kept(real, p.uid, group, top) && !away.some((f) => inside(real, f)) && !script(real)) found.push({ path: real, asOrca })
   }
   for (const folder of p.pathEnv.split(':')) if (isAbsolute(folder)) take(join(folder, 'node'), false)
   if (Number(/^v?(\d+)\./.exec(p.execVersion)?.[1] ?? 0) >= OLDEST) take(p.execPath, true)

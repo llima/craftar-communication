@@ -48,7 +48,7 @@ function place(t: TestContext, name = 'home') {
     return { path, asOrca: false }
   }
   const w = {
-    top, home, nodes: [node('node1'), node('node2')] as Node[], bad: [] as string[], ran: [] as string[], saves: [] as (Recorded | null)[],
+    top, home, nodes: [node('node1'), node('node2')] as Node[], bad: [] as string[], changed: [] as string[], ran: [] as string[], saves: [] as (Recorded | null)[],
     record: null as Recorded | null, plugin: PLUGIN, version: '1.0.0', platform: 'linux', groups: OURS as typeof OURS | null, uid: UID, time: 0,
     before: (_step: string, _path: string): void => {},
     make: () =>
@@ -58,14 +58,14 @@ function place(t: TestContext, name = 'home') {
         passes: async (n) => (w.ran.push(n.path), !w.bad.includes(n.path)),
         load: async () => structuredClone(w.record),
         save: async (r) => void (w.saves.push(structuredClone(r)), (w.record = structuredClone(r))),
+        still: (n) => existsSync(n.path) && !w.changed.includes(n.path),
         groups: () => w.groups,
         before: (step, path) => w.before(step, path),
       }),
     /** Looks, as the panel does, then presses */
     press: async (act: 'install' | 'update' = 'install'): Promise<Look> => {
       const s = w.make()
-      await s.look()
-      return s[act]()
+      return s[act](await s.look())
     },
     at: (f: string) => join(home, f),
   }
@@ -148,7 +148,8 @@ test('with no ~/.claude its folder is skipped, and an update adds it once it exi
   assert.deepEqual(l.folders, [w.at(BASE), w.at(AGENTS)])
   assert.ok(!existsSync(w.at('.claude')))
   mkdirSync(w.at('.claude'), { mode: 0o700 })
-  w.version = '1.1.0'
+  // Its skill is missing, and the panel offers it
+  assert.deepEqual([(await w.make().look()).state, (await w.make().look()).hand], ['update', true])
   assert.equal((await w.press('update')).state, 'ready')
   assert.ok(existsSync(w.at(`${CLAUDE}/SKILL.md`)))
 })
@@ -218,19 +219,17 @@ test('folders of the person alone, as 0775 with their own group, are used', asyn
 
 test('a click does only what was shown before it', async (t) => {
   const w = place(t)
-  const never = w.make()
-  assert.equal((await never.install()).state, 'none')
+  const s = w.make()
+  const shown = await s.look()
+  assert.equal(shown.node!.path, w.nodes[0].path)
+  w.nodes.shift()
+  // The panel reads again before the click arrives, and the click still carries what was on the screen
+  const now = await s.check()
+  const l = await s.install(shown)
+  assert.deepEqual([l.state, l.node, w.ran, w.saves], ['none', w.nodes[0], [], []])
+  assert.equal((await s.install({ ...now, folders: now.folders.slice(1) })).state, 'none')
   assert.deepEqual(w.saves, [])
-  // Now shown: the second press writes
-  assert.equal((await never.install()).state, 'ready')
-
-  const other = place(t)
-  const s = other.make()
-  assert.equal((await s.look()).node!.path, other.nodes[0].path)
-  other.nodes.shift()
-  const l = await s.install()
-  assert.deepEqual([l.state, l.node, other.ran, other.saves], ['none', other.nodes[0], [], []])
-  assert.equal((await s.install()).state, 'ready')
+  assert.equal((await s.install({ folders: now.folders, node: { asOrca: false, path: now.node!.path } })).state, 'ready')
 })
 
 test('a Node that is too old is passed over on the click, and the next one is shown for another click', async (t) => {
@@ -238,16 +237,17 @@ test('a Node that is too old is passed over on the click, and the next one is sh
   w.bad = [w.nodes[0].path]
   const was = tree(w.home)
   const s = w.make()
-  assert.deepEqual((await s.look()).node, w.nodes[0])
-  const l = await s.install()
+  const first = await s.look()
+  assert.deepEqual(first.node, w.nodes[0])
+  const l = await s.install(first)
   assert.deepEqual([l.state, l.node, l.notes], ['none', w.nodes[1], [{ path: w.nodes[0].path, why: 'old' }]])
   assert.deepEqual(tree(w.home), was)
   assert.equal(w.saves.length, 0)
   w.bad = w.nodes.map((n) => n.path)
-  const none = await s.install()
+  const none = await s.install(l)
   assert.deepEqual([none.node, whys(none)], [null, ['node']])
   w.bad = []
-  assert.equal((await s.install()).state, 'none')
+  assert.equal((await s.install(none)).state, 'none')
   assert.equal((await w.press()).state, 'ready')
 })
 
@@ -261,9 +261,15 @@ test('a look is kept for 60 seconds, or until the next act', async (t) => {
   w.time = 60_000
   assert.deepEqual(whys(await s.look()), ['open'])
   chmodSync(w.at('.claude'), 0o700)
+  assert.deepEqual(whys(await s.look()), ['open'])
   // The click checks again by itself, whatever the kept look said
-  assert.equal((await s.install()).state, 'ready')
+  assert.equal((await s.install(await s.look())).state, 'ready')
   assert.equal((await s.look()).state, 'ready')
+  // What Hand over asks is never the kept one
+  writeFileSync(w.at(`${BASE}/craftar-message`), 'mine')
+  assert.equal((await s.look()).state, 'ready')
+  const now = await s.check()
+  assert.deepEqual([now.state, now.hand, now.rule], ['broken', false, null])
 })
 
 test('a crash at each step, then Set up again: whole, and nothing half made is left', async (t) => {
@@ -316,22 +322,30 @@ test('a crash at each step of an update, then Update again', async (t) => {
   }
 })
 
-test('half a file that a crash left is finished; one that is not ours is left', async (t) => {
-  const w = place(t)
-  w.before = (step) => {
-    if (step === 'link') throw new Error('crash')
+test('half a file that a stopped worker left goes, also after a new version or by Remove, and nothing else does', async (t) => {
+  for (const how of ['same', 'new', 'remove']) {
+    const w = place(t)
+    const was = tree(w.home)
+    w.before = (step) => {
+      if (step === 'link') throw new Error('crash')
+    }
+    await assert.rejects(w.press())
+    w.before = () => {}
+    const [left] = readdirSync(w.at(BASE)).filter((f) => f.endsWith('.new'))
+    assert.match(left, /^\.craftar-message\.mjs\.[0-9a-f]{16}\.new$/)
+    writeFileSync(w.at(`${BASE}/${left}`), 'half')
+    const other = w.at(`${BASE}/.craftar-message.mjs.0000000000000000.new`)
+    if (how !== 'remove') writeFileSync(other, 'mine')
+    if (how === 'new') next(w)
+    if (how === 'remove') {
+      await w.make().remove()
+      assert.deepEqual(tree(w.home), was)
+      continue
+    }
+    assert.equal((await w.press()).state, 'ready')
+    assert.deepEqual(readdirSync(w.at(BASE)).filter((f) => f.endsWith('.new')), ['.craftar-message.mjs.0000000000000000.new'])
+    assert.equal(readFileSync(other, 'utf8'), 'mine')
   }
-  await assert.rejects(w.press())
-  w.before = () => {}
-  const fresh = w.at(`${BASE}/.craftar-message.mjs.new`)
-  writeFileSync(fresh, readFileSync(join(PLUGIN, 'program/craftar-message.mjs')).subarray(0, 100))
-  assert.equal((await w.press()).state, 'ready')
-  assert.ok(!existsSync(fresh))
-
-  unlinkSync(w.at(`${BASE}/craftar-message.mjs`))
-  writeFileSync(fresh, 'mine')
-  assert.equal((await w.press()).state, 'broken')
-  assert.equal(readFileSync(fresh, 'utf8'), 'mine')
 })
 
 test('a file made between the check and the write is left alone', async (t) => {
@@ -406,7 +420,7 @@ test('an update leaves an edited file, before the click or between the check and
     assert.deepEqual(l.notes, [{ path, why: 'edited' }])
     assert.equal(readFileSync(path, 'utf8'), 'mine')
     assert.ok(readFileSync(w.at(`${AGENTS}/SKILL.md`), 'utf8').endsWith('\n\n'))
-    assert.equal(existsSync(w.at(`${CLAUDE}/.SKILL.md.new`)), false)
+    assert.deepEqual(readdirSync(w.at(CLAUDE)), ['SKILL.md'])
     unlinkSync(path)
     w.before = () => {}
     assert.equal((await w.press()).state, 'ready')
@@ -499,8 +513,8 @@ test('on Windows nothing is offered', async (t) => {
   const none = { state: 'unsupported', hand: false, node: null, folders: [], notes: [], rule: null }
   const s = w.make()
   assert.deepEqual(await s.look(), none)
-  assert.deepEqual(await s.install(), none)
-  assert.deepEqual(await s.update(), none)
+  assert.deepEqual(await s.install(none), none)
+  assert.deepEqual(await s.update(none), none)
   assert.deepEqual((await s.remove()).look, none)
   assert.equal(w.saves.length, 0)
 })
@@ -508,8 +522,8 @@ test('on Windows nothing is offered', async (t) => {
 test('two presses at once: one after the other', async (t) => {
   const w = place(t)
   const s = w.make()
-  await s.look()
-  const all = await Promise.all([s.install(), s.install(), s.look()])
+  const l = await s.look()
+  const all = await Promise.all([s.install(l), s.install(l), s.look()])
   assert.deepEqual(all.map((l) => l.state), ['ready', 'ready', 'ready'])
 })
 
@@ -527,4 +541,78 @@ test('a disk that takes no such link: said, and what was made is known to be our
   assert.equal(Object.keys(tree(w.home)).some((f) => f.endsWith('.new')), false)
   w.before = () => {}
   assert.equal((await w.press()).state, 'ready')
+})
+
+test('not ready, and no Hand over, once anything of it is open, leads away or cannot run', async (t) => {
+  type Place = ReturnType<typeof place>
+  const cases: [string, (w: Place) => unknown][] = [
+    ['the folder of the program open', (w) => chmodSync(w.at(BASE), 0o777)],
+    ['a folder of a skill open', (w) => chmodSync(w.at('.claude/skills'), 0o777)],
+    ['run open', (w) => chmodSync(w.at(`${BASE}/run`), 0o777)],
+    ['run a file', (w) => (rmSync(w.at(`${BASE}/run`), { recursive: true }), writeFileSync(w.at(`${BASE}/run`), ''))],
+    ['the folder of the program a link', (w) => (renameSync(w.at(BASE), join(w.top, 'out')), symlinkSync(join(w.top, 'out'), w.at(BASE)))],
+    ['the launcher that does not run', (w) => chmodSync(w.at(`${BASE}/craftar-message`), 0o600)],
+    ['the program open to others', (w) => chmodSync(w.at(`${BASE}/craftar-message.mjs`), 0o666)],
+    ['a Node that others can now change', (w) => (w.changed = [w.nodes[0].path])],
+  ]
+  for (const [name, change] of cases) {
+    const w = place(t)
+    await w.press()
+    change(w)
+    const l = await w.make().check()
+    assert.ok(['broken', 'no_node'].includes(l.state), `${name}: ${l.state}`)
+    assert.deepEqual([l.hand, l.rule], [false, null], name)
+  }
+})
+
+test('two skill folders that are one by a link are one place', async (t) => {
+  for (const made of [true, false]) {
+    const w = place(t)
+    mkdirSync(w.at(made ? '.agents/skills' : '.agents'), { recursive: true, mode: 0o700 })
+    if (made) symlinkSync(w.at('.agents/skills'), w.at('.claude/skills'))
+    else (rmSync(w.at('.claude'), { recursive: true }), symlinkSync('.agents', w.at('.claude')))
+    const was = tree(w.home)
+    const l = await w.press()
+    assert.deepEqual([l.state, l.notes, l.folders], ['ready', [], [w.at(BASE), w.at(AGENTS)]])
+    assert.ok(existsSync(w.at(`${CLAUDE}/SKILL.md`)))
+    await w.make().remove()
+    assert.deepEqual(tree(w.home), was)
+  }
+})
+
+test('a Node is never recorded without the one run before it', async (t) => {
+  const w = place(t)
+  await w.press()
+  writeFileSync(w.at(`${BASE}/node-path`), 'mine')
+  await w.make().remove()
+  w.bad = w.nodes.map((n) => n.path)
+  w.ran = []
+  assert.equal((await w.press()).state, 'none')
+  assert.equal(w.ran.length, 1)
+  unlinkSync(w.at(`${BASE}/node-path`))
+  for (const act of ['update', 'install'] as const) assert.equal((await w.press(act)).state, 'none')
+  w.bad = []
+  assert.equal((await w.press()).state, 'ready')
+  // One that is gone from the record, and must be written again
+  unlinkSync(w.at(`${BASE}/node-path`))
+  w.ran = []
+  assert.equal((await w.press('update')).state, 'ready')
+  assert.equal(w.ran.length, 1)
+})
+
+test('Remove does not follow a folder that now leads away, and still knows it', async (t) => {
+  const w = place(t)
+  await w.press()
+  const out = join(w.top, 'out')
+  cpSync(w.at('.claude/skills'), out, { recursive: true })
+  rmSync(w.at('.claude/skills'), { recursive: true })
+  symlinkSync(out, w.at('.claude/skills'))
+  const was = tree(out)
+  const { look } = await w.make().remove()
+  assert.deepEqual(tree(out), was)
+  assert.deepEqual(whys(look), ['link'])
+  assert.ok(!existsSync(w.at(BASE)))
+  assert.ok(!existsSync(w.at(AGENTS)))
+  assert.deepEqual(w.record!.files.map((f) => f.path), [w.at(`${CLAUDE}/SKILL.md`)])
+  assert.equal(look.hand, false)
 })

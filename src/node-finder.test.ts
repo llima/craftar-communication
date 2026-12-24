@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { candidates, inside, openToOthers, ownGroup, passes } from './node-finder'
+import { candidates, inside, openToOthers, ownGroup, passes, still } from './node-finder'
 
 const UID = process.getuid!()
 const GID = process.getgid!()
@@ -19,6 +19,12 @@ function stub(path: string, says: string): string {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   writeFileSync(path, `#!/bin/sh\n: > '${path}.ran'\n${says}\n`)
   chmodSync(path, 0o755)
+  return path
+}
+/** A file that runs and is not a script. Nothing here starts it. */
+function binary(path: string): string {
+  stub(path, '')
+  writeFileSync(path, '\x7fELF')
   return path
 }
 const find = (top: string, pathEnv: string, more: Partial<Parameters<typeof candidates>[0]> = {}) =>
@@ -59,9 +65,9 @@ test('inside is by whole names', () => {
 
 test('in the order of PATH, links resolved, each once, then the one of Orca; and none ran', async (t) => {
   const top = place(t)
-  const one = stub(join(top, 'one/node'), 'echo v22.0.0')
-  const two = stub(join(top, 'two/node'), 'echo v24.0.0')
-  const orca = stub(join(top, 'orca/orca'), 'echo no')
+  const one = binary(join(top, 'one/node'))
+  const two = binary(join(top, 'two/node'))
+  const orca = binary(join(top, 'orca/orca'))
   mkdirSync(join(top, 'link'), { mode: 0o700 })
   symlinkSync(two, join(top, 'link/node'))
   mkdirSync(join(top, 'folder/node'), { recursive: true, mode: 0o700 })
@@ -73,12 +79,11 @@ test('in the order of PATH, links resolved, each once, then the one of Orca; and
     { path: orca, asOrca: true },
   ])
   assert.deepEqual(await find(top, '', { execPath: orca, execVersion: 'v20.9.0' }), [])
-  for (const f of [one, two, orca]) assert.ok(!existsSync(f + '.ran'))
 })
 
 test('one that others can change, itself or by any folder above it, does not count', async (t) => {
   const top = place(t)
-  const node = stub(join(top, 'a/b/node'), 'echo v22.0.0')
+  const node = binary(join(top, 'a/b/node'))
   const seen = async (groups: () => typeof OURS | null = () => null) => (await find(top, dirname(node), { groups })).length
   assert.equal(await seen(), 1)
   for (const at of [node, dirname(node), join(top, 'a'), top]) {
@@ -97,7 +102,7 @@ test('one that others can change, itself or by any folder above it, does not cou
 
 test('one in a temporary folder or in a workspace does not count, by a link either', async (t) => {
   const top = place(t)
-  const node = stub(join(top, 'work/bin/node'), 'echo v22.0.0')
+  const node = binary(join(top, 'work/bin/node'))
   symlinkSync(join(top, 'work'), join(top, 'also'))
   mkdirSync(join(top, 'link'), { mode: 0o700 })
   symlinkSync(node, join(top, 'link/node'))
@@ -111,7 +116,7 @@ test('one in a temporary folder or in a workspace does not count, by a link eith
 
 test('a path with a line end does not count: the launcher reads one line', async (t) => {
   const top = place(t)
-  const node = stub(join(top, 'a\nb/node'), 'echo v22.0.0')
+  const node = binary(join(top, 'a\nb/node'))
   assert.deepEqual(await find(top, dirname(node)), [])
 })
 
@@ -143,4 +148,29 @@ test('the one of Orca is not run', async (t) => {
   const node = stub(join(place(t), 'orca'), 'echo no')
   assert.equal(await passes({ path: node, asOrca: true }), true)
   assert.ok(!existsSync(node + '.ran'))
+})
+
+test('a script is not a Node: what it runs is chosen by PATH; and looking at it ran nothing', async (t) => {
+  const top = place(t)
+  const script = stub(join(top, 'one/node'), 'echo v22.0.0')
+  const node = binary(join(top, 'two/node'))
+  assert.deepEqual(await find(top, `${dirname(script)}:${dirname(node)}`), [{ path: node, asOrca: false }])
+  assert.ok(!existsSync(script + '.ran'))
+})
+
+test('a recorded Node is still good only as it was', (t) => {
+  const top = place(t)
+  const path = binary(join(top, 'a/node'))
+  const is = (at = path) => still({ path: at, asOrca: false }, OURS, UID, top)
+  assert.equal(is(), true)
+  chmodSync(dirname(path), 0o777)
+  assert.equal(is(), false)
+  chmodSync(dirname(path), 0o700)
+  chmodSync(path, 0o600)
+  assert.equal(is(), false)
+  symlinkSync(path, join(top, 'link'))
+  chmodSync(path, 0o700)
+  assert.equal(is(join(top, 'link')), false)
+  rmSync(path)
+  assert.equal(is(), false)
 })
