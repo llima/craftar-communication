@@ -78,6 +78,8 @@ const team = (t: Partial<TeamView> = {}, press: string[] = [], o: Partial<Frame>
 const out = (screen: View['screen'], o: Partial<View> = {}): Partial<View> => ({ screen, teamName: null, online: false, inbox: null, team: null, ...o })
 const enter = (o: Partial<NonNullable<View['enter']>> = {}) => out('enter', { enter: { waiting: null, text: null, stopped: null, ...o } })
 const gone = (o: Partial<GoneView> = {}) => out('gone', { teamName: 'acme', gone: { how: 'removed', by: 'Ana', at: day(12, 24, 14), erased: false, press: 'g', ...o } })
+const CODE_FIRST = notice('recovery_code', 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })
+const CODE_LEFT = { ...CODE_FIRST, title: null }
 const JOINING = { waiting: 'join' as const, text: 'You are not in the team yet. You do not need to paste the code again.' + KEEPS }
 
 /** What Ben answered in `TALK` */
@@ -154,11 +156,16 @@ export const FRAMES: Record<string, Frame> = {
   'no key store': { view: out('no_store') },
   'key store locked': { view: out('locked', { say: 'Offline. The key store of your system does not answer, so your messages cannot be read. Unlock it, then try again.' }) },
   'service closed': { view: out('closed', { say: 'The service is not open yet. Update Craftar Communication when it is.' }) },
-  'team ready': told(notice('recovery_code', 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })),
+  'team ready': told(CODE_FIRST),
   'left': { view: gone() },
   'left, its history': { view: gone(), press: ['Read the history'], history: FOUND },
   'left, ask': { view: gone(), press: ['Delete this copy'] },
   'not known': { view: gone({ how: 'unknown', by: null, at: null }) },
+  'not known, code not saved': { view: { ...gone({ how: 'unknown', by: null, at: null }), notices: [CODE_LEFT] } },
+  'not known, code not saved, ask': { view: { ...gone({ how: 'unknown', by: null, at: null }), notices: [CODE_LEFT] }, press: ['Delete this copy'] },
+  'not known, its history': { view: gone({ how: 'unknown', by: null, at: null }), press: ['Keep it'], history: FOUND },
+  'deleting not done': { view: gone({ how: 'deleted' }) },
+  'team ready, with a warning': { view: { notices: [notice('hidden_change', 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.', { act: 'check' }), CODE_FIRST] } },
   'deleted': { view: gone({ how: 'deleted', erased: true }) },
   'update needed': told(notice('update', 'Your team uses something this version does not know. Update Craftar Communication in Orca\u2019s plugins to connect again. Nothing is lost.'), { online: false }),
   'hidden change': told(notice('hidden_change', 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.', { act: 'check' })),
