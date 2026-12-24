@@ -35,7 +35,7 @@ h1 span{color:var(--mut);font-weight:400;margin-left:6px}
 .row{display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--bd)}.row:first-child{border-top:0}
 .row>div{flex:1 1 0;min-width:0}.row small{display:block;font-size:12px;color:var(--mut)}
 .st{color:var(--k,var(--mut));font-size:12px;flex:none}
-.b{padding:4px 12px;font-size:13px;border:1px solid var(--bd);border-radius:6px;background:var(--sec);flex:none}.b:hover:not(:disabled),.lk:hover{background:var(--acc)}
+.b{max-width:100%;overflow-wrap:anywhere;padding:4px 12px;font-size:13px;border:1px solid var(--bd);border-radius:6px;background:var(--sec);flex:none}.b:hover:not(:disabled),.lk:hover{background:var(--acc)}
 .go{font-weight:600;background:var(--fg);color:var(--bg);border-color:var(--fg)}.go:hover:not(:disabled){background:color-mix(in oklab,var(--fg) 85%,var(--bg))}
 .w{width:100%;text-align:center}.fr{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .lk{border:0;background:none;color:var(--mut);font-size:12.5px;padding:3px 6px;margin-left:-6px;border-radius:6px;text-align:left;align-self:flex-start}
