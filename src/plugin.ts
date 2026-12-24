@@ -387,10 +387,11 @@ export class Plugin {
   openChannel(): Promise<void> {
     return this.gate.run(async () => {
       if (this.stopped || this.served?.ours()) return
+      const was = this.served?.state
       await this.served?.close()
       this.served = await openChannel(join(this.world.home, RUN), (r, open) => answer(r, this.serves(), open), this.log)
       if (this.stopped) await this.served.close()
-      this.touch()
+      if (this.served.state !== was) this.touch()
     })
   }
 

@@ -6,8 +6,9 @@ import { invitation } from '../test-support/acme-computer'
 import { nonJsonPath } from '../test-support/orca-json'
 import { BASE, P, acme, drafted, endWorlds, member, orca, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
 import type { Did, Rows, Talk, Text } from './requests'
-import { sameName, setupSeen } from './requests'
+import { sameName } from './requests'
 import { NOTICE, SAY } from './sentences'
+import { ServiceError } from './connection'
 import { setServiceForTests } from './service'
 import type { View } from './view'
 
@@ -66,7 +67,9 @@ test('each screen, the first that applies', async () => {
   await record(a, a.t.remove(a.ana, { persons: [locked.plugin.team.me().person!] }))
   await until(async () => (await view(locked)).screen === 'gone')
   assert.deepEqual([(await view(locked)).gone?.how, (await view(locked)).gone?.by], ['removed', 'Ana'])
-  assert.deepEqual(await asks(locked, 'cc.erase'), { ok: true })
+  const { gone } = await view(locked)
+  for (const press of ['', gone!.how]) assert.deepEqual(await asks(locked, 'cc.erase', { press }), CHANGED)
+  assert.deepEqual(await asks(locked, 'cc.erase', { press: gone!.press }), { ok: true })
   assert.equal((await view(locked)).screen, 'enter')
 })
 
@@ -78,7 +81,7 @@ test('a request of another shape is refused, and does nothing', async () => {
   for (const [name, input] of [
     ['cc.send', { draft: d.id, press }], ['cc.send', { draft: d.id, press, text: null, more: 1 }], ['cc.send', { draft: d.id, press, text: 3 }], ['cc.send', [d.id]],
     ['cc.send', null], ['cc.text', { kind: 'other', id: d.id }], ['cc.act', { act: 'delete-message', target: d.id, press: '', typed: null, days: null }],
-    ['cc.act', { act: 'invite', target: null, press: '', typed: null, days: 1.5 }], ['cc.dismiss', { id: 'other' }], ['cc.view', { a: 1 }], ['cc.later', { card: 'x' }],
+    ['cc.act', { act: 'invite', target: null, press: '', typed: null, days: 1.5 }], ['cc.dismiss', { id: 3 }], ['cc.view', { a: 1 }], ['cc.later', { card: 'x' }],
   ] as const) await assert.rejects(asks(w, name, input), (e: any) => e.code === 'invalid_params', JSON.stringify(input))
   await assert.rejects(asks(w, 'cc.nothing'))
   assert.deepEqual([w.plugin.drafts.all().length, a.s.count('send')], [1, 0])
@@ -177,7 +180,7 @@ test('Hand over: right after Set up, to the agent that was shown, and to no othe
   assert.equal(r.rows[0].off, SAY.hand)
   assert.deepEqual(await hand(r.rows[0].press), { ok: false, say: SAY.hand, marked: null })
 
-  const seen = setupSeen({ node: { path: v.setup.node!, asOrca: true }, folders: v.setup.folders } as any)
+  const seen = v.setup.press
   assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen: 'other' })).did, CHANGED)
   assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen })).did, { ok: true })
   v = await view(w)
@@ -358,7 +361,7 @@ test('each card until the person says otherwise, a restart included', async () =
   more = await more.again()
   await until(() => more.plugin.started())
   assert.equal(await card(more), null)
-  const removed = await asks<any>(more, 'cc.setup', { act: 'remove', seen: '' })
+  const removed = await asks<any>(more, 'cc.setup', { act: 'remove', seen: (await view(more)).setup.press })
   assert.deepEqual([removed.did, removed.kept, removed.ruleToDelete], [{ ok: true }, [], `Bash(${join(more.home, BASE, 'craftar-message')} read *)`])
   assert.equal(more.plugin.channel(), null)
 })
@@ -376,4 +379,161 @@ test('the panel is told of each change, and of nothing in it', async () => {
 test('a name that is typed is compared as it is shown', () => {
   assert.ok(sameName(' acme ', 'acme') && sameName('caf\u00e9', 'cafe\u0301') && sameName('ac[U+200B]me', 'ac\u200Bme'))
   assert.ok(!sameName('acme', 'ac\u200Bme') && !sameName('Acme', 'acme') && !sameName(null, 'acme'))
+})
+
+test('Delete this copy: never of a team that is there, nor on a page of before', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await sends(a, w, { title: 'kept' })
+  await until(() => w.plugin.mail.toHand().length === 1)
+  await assert.rejects(asks(w, 'cc.erase', {}), (e: any) => e.code === 'invalid_params')
+  a.s.says = 'not_found'
+  a.s.drop()
+  await until(async () => (await view(w)).screen === 'gone')
+  const { press } = (await view(w)).gone!
+  a.s.says = null
+  a.s.drop()
+  await w.pass(5 * 60_000)
+  await until(async () => (await view(w)).screen === 'team')
+  assert.deepEqual(await asks(w, 'cc.erase', { press }), CHANGED)
+  assert.equal((await view(w)).inbox!.toHand.length, 1)
+})
+
+test('a message that cannot be confirmed: Send makes a new one, Discard takes it away', async () => {
+  for (const way of ['send', 'discard']) {
+    const a = await acme()
+    const w = await member(a)
+    const d = await drafted(w.plugin, a.ana.person, 'one', 'x')
+    let first = true
+    a.g.before = async (f: any) => { if (f.type === 'send' && first) { first = false; throw new ServiceError('id_conflict') } }
+    await asks(w, 'cc.send', { draft: d.id, press: (await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })).press, text: null })
+    await until(async () => (await view(w)).inbox!.drafts.length === 1)
+    const [row] = (await view(w)).inbox!.drafts
+    assert.equal(row.canSend, true)
+    const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: row.id })
+    if (way === 'send') {
+      assert.deepEqual(await asks(w, 'cc.send', { draft: row.id, press, text: 'x'.repeat(40_000) }), { ok: false, say: SAY.long, marked: null })
+      assert.deepEqual(await asks(w, 'cc.send', { draft: row.id, press, text: null }), { ok: true })
+      await until(() => w.plugin.mail.all().length === 1)
+      assert.notEqual(w.plugin.mail.all()[0].id, d.id)
+    } else assert.deepEqual(await asks(w, 'cc.discard', { id: row.id }), { ok: true })
+    assert.deepEqual((await view(w)).inbox!.drafts, [])
+    const more = await w.again()
+    await until(() => more.plugin.started())
+    assert.deepEqual((await view(more)).inbox!.drafts, [])
+  }
+})
+
+test('a button never stands on more than what is drawn beside it', async () => {
+  const a = await acme()
+  const w = await owner(a)
+  await sends(a, w, { title: 'one' })
+  await until(() => w.plugin.mail.toHand().length === 1)
+  const title = w.plugin.mail.title.bind(w.plugin.mail)
+  let late = async () => { await record(a, a.t.add('settings', a.ana, { retentionDays: 30 })); await until(() => w.plugin.team.state()?.retentionDays === 30) }
+  w.plugin.mail.title = async (c) => { const now = late; late = async () => {}; await now(); return title(c) }
+  const { team } = await view(w)
+  assert.equal(team!.retentionDays, 365)
+  assert.deepEqual(await act(w, 'retention', null, team!.press.retention, { days: 60 }), CHANGED)
+})
+
+test('entering: what is wrong is not said of something else', async () => {
+  const a = await acme()
+  setServiceForTests(a.s.url)
+  const w = await orca()
+  await until(() => w.plugin.started())
+  const { code } = await invitation(a.g, a.ana)
+  const enter = (more: object) => asks<Did>(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, ...more })
+  for (const more of [{ name: '' }, { name: 'x'.repeat(300) }, { label: '' }]) assert.deepEqual(await enter(more), { ok: false, say: null, marked: null }, JSON.stringify(more).slice(0, 30))
+  assert.deepEqual(await enter({}), { ok: true })
+  assert.deepEqual(await enter({ code: (await invitation(a.g, a.ana)).code }), { ok: false, say: null, marked: null })
+})
+
+test('a change that stopped says its own reason, and a newer one is not dismissed with it', async () => {
+  const a = await acme()
+  const w = await owner(a)
+  const kept = w.plugin.store.blob<any>('change')
+  const stop = (why: string) => kept.put({ waiting: null, codes: [], ...(kept.get() ?? {}), ended: { act: 'invite', target: null, why, place: { seq: 999, hash: 'x' } } })
+  const says = async () => (await view(w)).notices.filter((n) => n.kind === 'stopped')
+  for (const [why, text] of [['owner', SAY.owner], ['forbidden', SAY.owner], ['lost', SAY.service], ['changed', SAY.changed], ['log_conflict', SAY.changed], ['restoring', SAY.restoring]]) {
+    await stop(why)
+    assert.deepEqual((await says()).map((n) => n.text), [text], why)
+  }
+  const [old] = await says()
+  await stop('owner')
+  assert.deepEqual(await asks(w, 'cc.dismiss', { id: old.id }), CHANGED)
+  assert.equal((await says()).length, 1)
+  assert.deepEqual(await asks(w, 'cc.dismiss', { id: (await says())[0].id }), { ok: true })
+  assert.deepEqual(await says(), [])
+})
+
+test('two names that look alike are said while both are in the team', async () => {
+  const a = await acme('Cora  B', ['Cora B'])
+  const w = await member(a)
+  const m = await sends(a, w)
+  await until(() => w.plugin.mail.toHand().length === 1)
+  assert.match((await view(w)).inbox!.toHand[0].alike!, /^Two people in your team have names that look like /)
+  await record(a, a.t.remove(a.ana, { persons: [a.others[0].person] }))
+  await until(async () => (await view(w)).team!.people.length === 2)
+  assert.deepEqual([(await view(w)).inbox!.toHand[0].id, (await view(w)).inbox!.toHand[0].alike], [m.id, null])
+})
+
+test('a text that must wait says the same time in both places', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const d = await drafted(w.plugin, a.ana.person, 'one', 'x')
+  a.g.before = async (f: any) => { if (f.type === 'send') throw new ServiceError('rate_limited', 3_000) }
+  const send = async (id: string) => asks<Did>(w, 'cc.send', { draft: id, press: (await asks<Text>(w, 'cc.text', { kind: 'draft', id })).press, text: null })
+  await send(d.id)
+  await until(async () => (await view(w)).inbox!.drafts.length === 1)
+  const [row] = (await view(w)).inbox!.drafts
+  assert.equal(row.canSend, false)
+  const did = await send(row.id)
+  assert.equal(did.ok, false)
+  assert.equal((did as any).say.match(/[0-9]{2}:[0-9]{2}/)[0], row.why!.match(/[0-9]{2}:[0-9]{2}/)![0])
+})
+
+test('the history says why it brings nothing, and a conversation brings what the service still holds', async () => {
+  const a = await acme()
+  const w = await member(a)
+  a.g.before = async (f: any) => { if (f.type === 'history') throw new ServiceError('rate_limited', 60) }
+  const h = await asks<any>(w, 'cc.history', { words: 'x', before: null })
+  assert.match(h.say, /^Too many requests/)
+  a.g.before = async () => {}
+  const m = await sends(a, w)
+  await until(() => w.plugin.mail.toHand().length === 1)
+  const asked = a.s.count('history')
+  const first = await asks<Talk>(w, 'cc.conversation', { id: m.conversation, before: null })
+  assert.deepEqual([first.items.length, first.before, a.s.count('history')], [1, 1, asked])
+  const next = await asks<Talk>(w, 'cc.conversation', { id: m.conversation, before: 1 })
+  assert.deepEqual([next.items.length, next.before], [0, null])
+  assert.ok(a.s.count('history') > asked)
+  await assert.rejects(asks(w, 'cc.conversation', { id: m.conversation, before: -1 }), (e: any) => e.code === 'invalid_params')
+})
+
+test('a list of coordinators does not ask to be read again', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  const { storage, secrets } = structuredClone(w.host.data())
+  const second = await orca({ home: w.home, storage: storage as any, secrets: secrets as any })
+  await until(() => second.plugin.channel()?.state === 'other')
+  const m = await sends(a, w)
+  await until(() => second.plugin.mail.toHand().length === 1)
+  await quiet()
+  const n = second.worker.posts.length
+  for (let i = 0; i < 3; i++) assert.equal((await asks<Rows>(second, 'cc.rows', { message: m.id })).rows[0].off, SAY.other)
+  await quiet()
+  assert.equal(second.worker.posts.length, n)
+})
+
+test('Check again reads the log and the messages; each computer says when it was last here', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const syncs = a.s.count('sync')
+  assert.deepEqual(await asks(w, 'cc.check'), { ok: true })
+  assert.ok(a.s.count('sync') > syncs)
+  a.g.before = async (f: any) => { if (f.type === 'retention-preview') throw new ServiceError('forbidden') }
+  assert.deepEqual(await asks(w, 'cc.preview', { days: 30 }), { count: null, say: SAY.owner })
+  assert.equal(typeof await asks(w, 'cc.seen'), 'object')
 })

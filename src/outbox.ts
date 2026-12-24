@@ -92,14 +92,15 @@ export class Outbox {
   /** The person's *Send*, of this draft with this text. It ends once the message is kept, and then it leaves when it can. `false`: there is no such draft now. */
   async press(draft: { id: string }, text: string): Promise<boolean> {
     const taken = await this.moves.run(async () => {
-      const d = this.drafts.get(draft.id)
-      const old = this.table.get(draft.id)
+      const lost = this.unconfirmed(draft.id)
+      const d = lost ? await this.asDraft(lost) : this.drafts.get(draft.id)
+      const old = d && this.table.get(d.id)
       if (!d || (old && !this.over.has(old.id))) return false
       checkText(text)
       const title = d.inReplyTo === null ? (d.title ?? titleOf(text)) : null
       if (d.conversation === null) checkTitle(title)
       const until = this.returned.get(d.id)?.until
-      if (until && Date.parse(until) > this.now()) throw new ServiceError('rate_limited')
+      if (until && Date.parse(until) > this.now()) throw new ServiceError('rate_limited', Math.ceil((Date.parse(until) - this.now()) / 1_000))
       const { id, to, inReplyTo, origin } = d
       const pressedAt = Math.max(this.now(), d.at + 1, ...this.table.all().map((l) => l.pressedAt + 1))
       // The row that it came back from. One of the same id is replaced.
@@ -113,6 +114,28 @@ export class Outbox {
     })
     if (taken) void this.run().catch(() => {})
     return taken
+  }
+
+  /** The person's *Discard*, of a draft or of what came back */
+  discard(id: string): Promise<void> {
+    return this.moves.run(async () => {
+      if (this.unconfirmed(id)) await this.table.remove(id)
+      else await this.drafts.discard(id)
+    })
+  }
+
+  private unconfirmed(id: string): Kept | null {
+    const l = this.table.get(id)
+    return l?.unconfirmed && !this.over.has(id) ? l : null
+  }
+
+  /** Another message has its id: from here on its text is a draft with a new one, and still says why it came back */
+  private async asDraft(l: Kept): Promise<Draft> {
+    const d = this.draftOf(l)
+    await this.returned.put(d.id, { id: d.id, why: 'unconfirmed', code: 'id_conflict', until: null })
+    await this.drafts.back(d)
+    await this.leave(l)
+    return d
   }
 
   /** Back to a draft. `false`: it may have left. */

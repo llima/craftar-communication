@@ -26,7 +26,9 @@ test('why a press failed: never as done, and never a sentence for another cause'
     [new ServiceError('rate_limited', 1_200), 'invite', 'Too many requests. Try again at 11:20.'],
     [new ServiceError('too_large'), 'send', 'This text is too long. Make it shorter, or write two messages.'],
     [new ServiceError('lost'), 'remove', 'The service did not answer. Try again when you are connected.'],
-    [new Error('anything'), 'remove', 'The service did not answer. Try again when you are connected.'],
+    [new Error('anything'), 'remove', null],
+    [new Refused('invalid', 'name'), 'join', null],
+    [new ServiceError('forbidden'), 'join', null],
     [new ServiceError('limit_reached'), 'invite', SAY.invites],
   ] as [unknown, During, string | null][]) assert.equal(why(e, during, SAY.invites, now), says, `${String(e)} ${during}`)
   assert.equal(why(new ServiceError('limit_reached'), 'recovery'), null, 'a limit nobody can name is not given the name of another')

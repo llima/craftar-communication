@@ -2,17 +2,18 @@
 // wrote is `shown` already, and no text of a message is in it: each comes alone, by `cc.text`.
 
 import { createHash } from 'node:crypto'
-import { openInvites, type LogState } from '../protocol/index'
+import { MACHINES, OPEN_INVITES, PERSONS, openInvites, type LogState } from '../protocol/index'
 import type { Act, Changes } from './changes'
 import type { Delivery } from './deliveries'
 import type { Draft } from './drafts'
 import type { Item } from './mail'
 import type { Plugin } from './plugin'
-import { NOTICE, SAY, cameBack, notDone, notRead, refusedMessage } from './sentences'
+import { NOTICE, SAY, cameBack, notDone, notRead, refusedMessage, why, whyStopped } from './sentences'
+import { ServiceError } from './connection'
 import { service } from './service'
 import { WHY } from './setup'
-import type { Look } from './setup'
-import { addresses, counts, shown, skeleton, type Address } from './shown-text'
+import type { Look, Seen } from './setup'
+import { addresses, alike, counts, shown, type Address } from './shown-text'
 
 /** A hash of what a button stands on, as it was drawn (Spec 69 section 6.4) */
 export type Press = string
@@ -55,9 +56,9 @@ export type TeamView = {
   invites: { id: string; kind: 'member' | 'machine'; person: Who | null; until: string; code: string | null; press: Press }[]
   press: { invite: Press; addComputer: Press; recovery: Press; retention: Press; deleteTeam: Press }
 }
-export type GoneView = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null }
+export type GoneView = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null; press: Press }
 export type SetupView = {
-  state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null
+  state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null; press: Press
 }
 export type EnterView = { waiting: 'create' | 'join' | 'recover' | null; text: string | null; stopped: string | null }
 export type View = {
@@ -71,6 +72,12 @@ export const pressOf = (...values: (string | null)[]): Press => createHash('sha2
 export const countsOf = (text: string): Counts => ({ ...counts(text), bytes: Buffer.byteLength(text, 'utf8') })
 export const sendPress = (d: Pick<Draft, 'id' | 'to' | 'conversation' | 'title' | 'text'>): Press => pressOf('send', d.id, d.to, d.conversation, d.title, d.text)
 export const actPress = (changes: Changes, act: Act, target: string | null): Press => pressOf('act', changes.view(act, target))
+export const setupPress = (s: Seen): Press => pressOf('setup', s.node?.path ?? null, ...s.folders)
+/** *Delete this copy*, of that team and for that reason. `null` while the team is there. */
+export function gonePress(p: Plugin): Press | null {
+  const [g, s] = [p.team.gone(), p.team.state()]
+  return screenOf(p) === 'gone' && g ? pressOf('erase', s?.team ?? null, s?.hash ?? null, g.how, g.by, g.at) : null
+}
 export const shownOr = (s: string | null): string | null => (s === null ? null : shown(s))
 
 /** Everybody the log names, with a short id where two would read the same */
@@ -109,21 +116,27 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   const screen = screenOf(p)
   const state = p.team.state()
   const who = names(state)
+  // Everything that a button stands on is read at one moment, before anything is waited for
   const setup = setupView(p, look)
-  const inbox = screen === 'team' ? await inboxView(p, state, who) : null
   const gone = screen === 'gone' ? p.team.gone() : null
   const says: Partial<Record<Screen, string>> = { closed: NOTICE.closed, locked: NOTICE.locked }
+  const notices = screen === 'team' ? noticesOf(p) : []
+  const enter = screen === 'enter' ? enterView(p) : null
+  const team = screen === 'team' && state ? teamView(p, state, who) : null
+  const online = p.connection.line().state === 'ready'
+  const erase = gonePress(p)
+  const inbox = screen === 'team' ? await inboxView(p, state, who) : null
   return {
     screen,
     teamName: screen === 'team' || screen === 'gone' ? shownOr(state?.teamName ?? null) : null,
     count: inbox ? inbox.drafts.length + inbox.more.drafts + inbox.toHand.length + inbox.more.toHand : 0,
-    online: p.connection.line().state === 'ready',
+    online,
     say: says[screen] ?? null,
-    notices: screen === 'team' ? noticesOf(p, state, who) : [],
-    enter: screen === 'enter' ? enterView(p) : null,
+    notices,
+    enter,
     inbox,
-    team: screen === 'team' && state ? teamView(p, state, who) : null,
-    gone: gone && { how: gone.how, by: gone.by === null ? null : called(who(gone.by)), at: gone.at },
+    team,
+    gone: gone && erase !== null ? { how: gone.how, by: gone.by === null ? null : called(who(gone.by)), at: gone.at, press: erase } : null,
     setup,
   }
 }
@@ -131,11 +144,12 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
 function enterView(p: Plugin): EnterView {
   const waiting = p.entering.waiting()
   const stopped = p.entering.stopped()
-  const over = stopped === 'code_invalid' || stopped === 'invite_closed'
-  return { waiting, text: waiting && notDone(waiting), stopped: stopped === null ? null : over ? SAY.code_over : stopped === 'unauthenticated' ? SAY.recovery : SAY.changed }
+  return { waiting, text: waiting && notDone(waiting), stopped: stopped && why(new ServiceError(stopped.code), stopped.kind) }
 }
 
-function noticesOf(p: Plugin, state: LogState | null, who: ReturnType<typeof names>): Notice[] {
+export function noticesOf(p: Plugin): Notice[] {
+  const state = p.team.state()
+  const who = names(state)
   const out: Notice[] = []
   const add = (kind: NoticeKind, text: string, o: Partial<Omit<Notice, 'kind' | 'text'>> = {}) =>
     out.push({ id: o.id ?? kind, kind, text, more: o.more ?? null, act: o.act ?? null, press: o.press ?? null, code: o.code ?? null })
@@ -159,14 +173,24 @@ function noticesOf(p: Plugin, state: LogState | null, who: ReturnType<typeof nam
   if (p.store.lost()) add('lost_page', NOTICE.lost_page, { act: 'dismiss' })
   const code = p.recovery.pending()
   if (code) add('recovery_code', '', { act: 'saved', code })
-  const cancelled = p.changes.cancelled().length
-  if (cancelled) add('invites_cancelled', NOTICE.cancelled(cancelled), { act: 'dismiss' })
+  const cancelled = p.changes.cancelled()
+  if (cancelled.length) add('invites_cancelled', NOTICE.cancelled(cancelled.length), { id: 'invites_cancelled ' + pressOf(JSON.stringify(cancelled)), act: 'dismiss' })
   const pending = pendingText(state, p.changes.waiting(), who, p)
   if (pending) add('pending', pending)
   const stopped = p.changes.stopped()
-  if (stopped) add('stopped', stopped.why === 'owner' ? SAY.owner : stopped.why === 'lost' ? SAY.service : SAY.changed, { act: 'dismiss' })
+  const text = stopped && whyStopped(stopped.why, stopped.act, limitOf(p, stopped.act, stopped.target))
+  if (stopped && text) add('stopped', text, { id: 'stopped ' + pressOf(stopped.act, stopped.target, stopped.why), act: 'dismiss' })
   for (const r of p.mail.refusals()) add('refused', refusedMessage(r.at, r.why), { id: `refused ${r.id}`, act: 'dismiss' })
   return out
+}
+
+/** The sentence of the limit that the team's log shows as reached */
+export function limitOf(p: Plugin, act: Act, target: string | null): string | null {
+  const [s, me] = [p.team.state(), p.team.me().person]
+  if (!s) return null
+  if (act === 'computer' && s.machines.filter((m) => m.person === target && m.to === null).length >= MACHINES) return target === me ? SAY.computers : null
+  if (act === 'invite' && s.persons.filter((x) => x.to === null).length >= PERSONS) return SAY.full_team
+  return (act === 'invite' || act === 'computer') && openInvites(s).length >= OPEN_INVITES ? SAY.invites : null
 }
 
 // Inbox
@@ -243,11 +267,11 @@ async function handView(p: Plugin, state: LogState | null, who: ReturnType<typeo
 const day = (at: string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 export const joinedAt = (p: Plugin, person: string): string | null => p.team.changes().find((c) => (c.type === 'join' || c.type === 'genesis') && c.person === person)?.at ?? null
 
-/** A short id is also given to a name that a shell could not take: only another person's name makes two of them alike */
+/** A short id is also given to a name that a shell could not take: only another person's name, who is in the team too, makes two of them alike */
 function looksLikeAnother(state: LogState | null, person: string): boolean {
-  const reads = (n: string) => [skeleton(n), skeleton(n).toLowerCase(), skeleton(n.toLowerCase())]
-  const its = state?.persons.find((x) => x.id === person)
-  return its !== undefined && state!.persons.some((x) => x.id !== person && reads(x.name).some((r) => reads(its.name).includes(r)))
+  const people = state?.persons.filter((x) => x.to === null) ?? []
+  const its = people.find((x) => x.id === person)
+  return its !== undefined && people.some((x) => x.id !== person && alike(x.name, its.name))
 }
 
 export type Talk = { last: Item; other: string; state: SentState; waits: boolean }
@@ -319,6 +343,6 @@ function setupView(p: Plugin, look: Look): SetupView {
     : state === 'ready' && look.rule !== null && !rule ? 'rule' : null
   return {
     state, hand: look.hand, node: look.node?.path ?? null, folders: look.folders, notes: look.notes.map((n) => ({ path: n.path, why: WHY[n.why] })), rule: look.rule,
-    card: p.entering.inTeam() ? card : null,
+    card: p.entering.inTeam() ? card : null, press: setupPress(look),
   }
 }

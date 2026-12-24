@@ -244,6 +244,15 @@ function isNameSafe(name: string, shownName: string): boolean {
 
 // ----- addresses -----
 
+/** What two names must not share */
+function looks(name: string): [string, string, string] {
+  // Names that differ only in their spaces look alike too
+  const spaced = (s: string) => s.replace(/ +/g, ' ').trim()
+  const its = spaced(skeleton(name))
+  return [its, its.toLowerCase(), spaced(skeleton(name.toLowerCase()))]
+}
+export const alike = (a: string, b: string): boolean => looks(a).some((x, i) => x === looks(b)[i])
+
 /**
  * Computes addresses for all people.
  * A person gets a short id when:
@@ -271,11 +280,7 @@ export function addresses(people: Named[]): Map<string, Address> {
   
   for (const person of people) {
     const shownName = shown(person.name)
-    // Names that differ only in their spaces look alike too
-    const spaced = (s: string) => s.replace(/ +/g, ' ').trim()
-    const skel = spaced(skeleton(person.name))
-    const skelLower = skel.toLowerCase()
-    const skelOfLower = spaced(skeleton(person.name.toLowerCase()))
+    const [skel, skelLower, skelOfLower] = looks(person.name)
     
     // Check if name is safe
     if (!isNameSafe(person.name, shownName)) {

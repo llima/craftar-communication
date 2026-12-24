@@ -2,7 +2,7 @@
 // here from what is true now: when the two differ nothing happens, and the panel draws again.
 
 import type { OrcaWorkerApi } from 'orca/worker'
-import { MACHINES, OPEN_INVITES, PERSONS, checkText, openInvites } from '../protocol/index'
+import { checkText } from '../protocol/index'
 import { Stopped, type Act } from './changes'
 import { offReason, type Row } from './coordinators'
 import { WhichOwner } from './entering'
@@ -10,10 +10,9 @@ import { handOver } from './hand-over'
 import type { Item } from './mail'
 import type { Plugin } from './plugin'
 import { SAY, why, type During } from './sentences'
-import type { Seen } from './setup'
 import { markCharacters, shown } from './shown-text'
 import {
-  LIST, actPress, called, countsOf, makeView, names, needsName, pressOf, sendPress, shownOr, stateOf, type Counts, type Press, type Sent, type SentState, type View, type Who,
+  LIST, called, countsOf, gonePress, limitOf, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type Counts, type Press, type Sent, type SentState, type View, type Who,
 } from './view'
 
 /** `say`: `null` when its sentence is not approved yet. `marked`: the field's text with its hidden characters as codes. */
@@ -54,7 +53,7 @@ function read<S extends Record<string, Kind>>(input: unknown, shape: S): Of<S> {
   for (const k of keys) {
     const [v, kind] = [given[k], shape[k]]
     if (v === null && kind.endsWith('?')) continue
-    if (typeof v !== kind.replace('?', '') || (typeof v === 'string' && v.length > LONGEST) || (typeof v === 'number' && !Number.isSafeInteger(v))) throw new Invalid()
+    if (typeof v !== kind.replace('?', '') || (typeof v === 'string' && v.length > LONGEST) || (typeof v === 'number' && (!Number.isSafeInteger(v) || v < 0))) throw new Invalid()
   }
   return given as Of<S>
 }
@@ -77,7 +76,7 @@ export class Requests {
       'cc.text': (i) => this.text(read(i, { kind: 'string', id: 'string' })),
       'cc.rows': (i) => this.rows(read(i, { message: 'string' })),
       'cc.send': (i) => this.send(read(i, { draft: 'string', press: 'string', text: 'string?' })),
-      'cc.discard': (i) => this.does('send', async ({ id }) => { await this.p.drafts.discard(id) }, i),
+      'cc.discard': (i) => this.does('send', async ({ id }) => { await this.p.outbox.discard(id) }, i),
       'cc.cancel': (i) => this.does('send', async ({ id }) => { if (!(await this.p.outbox.cancel(id))) throw new Stopped('changed') }, i),
       'cc.aside': (i) => this.does('send', async ({ id }) => { await this.p.mail.aside(id) }, i),
       'cc.dismiss': (i) => this.does('send', ({ id }) => this.dismiss(id), i),
@@ -90,7 +89,7 @@ export class Requests {
       'cc.saved': (i) => this.saved(read(i, { code: 'string' })),
       'cc.shown': (i) => this.does('send', async ({ id }) => { await this.p.changes.shown(id) }, i),
       'cc.act': (i) => this.act(read(i, { act: 'string', target: 'string?', press: 'string', typed: 'string?', days: 'number?' })),
-      'cc.erase': (i) => (read(i, {}), this.erase()),
+      'cc.erase': (i) => this.erase(read(i, { press: 'string' })),
       'cc.preview': (i) => this.preview(read(i, { days: 'number' })),
       'cc.seen': (i) => (read(i, {}), this.lastSeen()),
       'cc.setup': (i) => this.setup(read(i, { act: 'string', seen: 'string' })),
@@ -140,14 +139,15 @@ export class Requests {
     })
   }
 
+  /** That one, and no newer one that took its place */
   private dismiss(id: string): Promise<void> {
     const { mail, store, changes } = this.p
-    if (id === 'lost_page') return store.dismissLost()
-    if (id === 'invites_cancelled') return changes.dismissCancelled()
-    if (id === 'stopped') return changes.dismiss()
-    const refused = /^refused (\d{1,15})$/.exec(id)
-    if (!refused) throw new Invalid()
-    return mail.dismiss(Number(refused[1]))
+    const n = noticesOf(this.p).find((x) => x.id === id && x.act === 'dismiss')
+    if (!n) throw new Stopped('changed')
+    if (n.kind === 'lost_page') return store.dismissLost()
+    if (n.kind === 'invites_cancelled') return changes.dismissCancelled()
+    if (n.kind === 'stopped') return changes.dismiss()
+    return mail.dismiss(Number(id.slice('refused '.length)))
   }
 
   private async rowPress(message: string, r: Row): Promise<Press | null> {
@@ -198,8 +198,13 @@ export class Requests {
     })
   }
 
-  async history({ words, before }: { words: string; before: number | null }): Promise<{ items: Sent[]; before: number | null }> {
-    const found = await this.p.mail.search(words, before)
+  async history({ words, before }: { words: string; before: number | null }): Promise<{ items: Sent[]; before: number | null; say: string | null }> {
+    let found: Awaited<ReturnType<Plugin['mail']['search']>>
+    try {
+      found = await this.p.mail.search(words, before)
+    } catch (e) {
+      return { items: [], before, say: why(e, 'preview', null, this.p.now()) }
+    }
     const who = names(this.p.team.state())
     const newest = new Map<string, Item>()
     for (const i of found.items) if ((newest.get(i.conversation)?.at ?? '') < i.at) newest.set(i.conversation, i)
@@ -207,18 +212,26 @@ export class Requests {
       const answered = !i.mine && this.p.mail.conversation(i.conversation).some((x) => x.mine)
       return { conversation: i.conversation, person: who(i.mine ? i.to : i.from), title: shownOr(await this.p.mail.title(i.conversation)), state: answered ? 'answered' : stateOf(i), at: i.at }
     }))
-    return { items, before: found.before }
+    return { items, before: found.before, say: null }
   }
 
-  /** The newest page first, each one with its oldest message first. `before`: how many of them are left out at the end. */
+  /**
+   * The newest page first, each one with its oldest message first. `before`: how many of them are left out at the end. Once
+   * those that are here end, the page before is asked of the service, and `null` means that it has no more.
+   */
   async conversation({ id, before }: { id: string; before: number | null }): Promise<Talk> {
-    const all = this.p.mail.conversation(id)
+    let all = this.p.mail.conversation(id)
+    let more = true
+    if (before !== null && all.length - before < LIST) {
+      more = await this.p.mail.older(id).then((r) => r.more, () => true)
+      all = this.p.mail.conversation(id)
+    }
     const end = Math.max(0, all.length - (before ?? 0))
     const items = all.slice(Math.max(0, end - LIST), end)
     const who = names(this.p.team.state())
     const [first] = all
     return {
-      title: shownOr(await this.p.mail.title(id)), person: first ? who(first.mine ? first.to : first.from) : null, before: end > LIST ? (before ?? 0) + LIST : null,
+      title: shownOr(await this.p.mail.title(id)), person: first ? who(first.mine ? first.to : first.from) : null, before: end > LIST || (more && all.length > 0) ? (before ?? 0) + items.length : null,
       items: await Promise.all(items.map(async (i) => {
         const c = await this.p.mail.content(i.id)
         const d = i.mine ? null : this.p.deliveries.of(i.id)
@@ -279,19 +292,12 @@ export class Requests {
       if (needsName(act, i.target, state) && !sameName(i.typed, state.teamName)) return no(SAY.typed)
       await changes.press({ act, target: i.target, seen, days: i.days })
       return DONE
-    }, this.limit(act, i.target))
+    }, limitOf(this.p, act, i.target))
   }
 
-  private limit(act: Act, target: string | null): string | null {
-    const [s, me] = [this.p.team.state(), this.p.team.me().person]
-    if (!s) return null
-    if (act === 'computer' && s.machines.filter((m) => m.person === target && m.to === null).length >= MACHINES) return target === me ? SAY.computers : null
-    if (act === 'invite' && s.persons.filter((x) => x.to === null).length >= PERSONS) return SAY.full_team
-    return (act === 'invite' || act === 'computer') && openInvites(s).length >= OPEN_INVITES ? SAY.invites : null
-  }
-
-  erase(): Promise<Did> {
+  erase({ press }: { press: string }): Promise<Did> {
     return this.did('send', async () => {
+      if (gonePress(this.p) !== press) throw new Stopped('changed')
       await this.p.erase()
       return DONE
     })
@@ -301,7 +307,7 @@ export class Requests {
     try {
       return { count: await this.p.changes.preview(days), say: null }
     } catch (e) {
-      return { count: null, say: why(e, 'preview') }
+      return { count: null, say: why(e, 'preview', null, this.p.now()) }
     }
   }
 
@@ -331,15 +337,19 @@ export class Requests {
     let kept: string[] = []
     const did = await this.did('send', async () => {
       const { setup } = this.p
+      const now = await setup.check()
+      if (setupPress(now) !== seen) throw new Stopped('changed')
+      const { node, folders } = now
       if (which === 'remove') {
         await this.p.closeChannel()
-        const gone = await setup.remove()
+        const gone = await setup.remove().catch(async (e) => {
+          await this.p.openChannel()
+          throw e
+        })
         ruleToDelete = gone.ruleToDelete
         kept = gone.look.notes.filter((n) => n.why === 'edited').map((n) => n.path)
         return DONE
       }
-      const { node, folders }: Seen = await setup.check()
-      if (setupSeen({ node, folders }) !== seen) throw new Stopped('changed')
       const look = await setup[which]({ node, folders })
       if (look.hand) await this.p.openChannel()
       return look.state === 'ready' ? DONE : no(null)
@@ -365,7 +375,7 @@ export class Requests {
 
   check(): Promise<Did> {
     return this.did('preview', async () => {
-      await this.p.team.catchUp()
+      await this.p.mail.check()
       return DONE
     })
   }
@@ -385,12 +395,10 @@ export class Requests {
       return await work()
     } catch (e) {
       if (e instanceof Invalid) throw e
-      return no(e instanceof WhichOwner ? null : why(e, during, limit))
+      return no(e instanceof WhichOwner ? null : why(e, during, limit, this.p.now()))
     }
   }
 }
-
-export const setupSeen = (s: Seen): Press => pressOf('setup', s.node?.path ?? null, ...s.folders)
 
 /** As the panel shows it, marks included, whatever its form in Unicode and the spaces at its ends */
 export function sameName(typed: string | null, name: string): boolean {

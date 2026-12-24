@@ -2,7 +2,7 @@
 // (Spec 69 section 4). A name that comes in is already `shown`. One that is still to be approved is `null`, and the panel
 // shows nothing in its place: `OPEN` names them, and nothing is published while it holds one.
 
-import { Refused } from '../protocol/index'
+import { Refused, type ErrorCode } from '../protocol/index'
 import type { Act } from './changes'
 import { Stopped } from './changes'
 import { ServiceError } from './connection'
@@ -13,7 +13,7 @@ import type { Back } from './outbox'
 /** Waiting for the user: the frames of the pages additions-5 and additions-6 */
 export const OPEN = [
   'bad_log', 'unproved', 'bad_key_repaired', 'two_logs_dismiss', 'orca_stopped_saving', 'erase_not_done', 'which_owner', 'no_keys', 'epochs_limit',
-  'stop_trying', 'recipient_left', 'other_limit', 'no_key', 'computer_codes_limit', 'deleted_after_restore',
+  'stop_trying', 'recipient_left', 'other_limit', 'no_key', 'computer_codes_limit', 'deleted_after_restore', 'bad_name', 'already_entering', 'setup_failed', 'change_must_wait',
 ] as const
 
 export const SAY = {
@@ -117,16 +117,24 @@ export function notRead(why: 'closed' | 'changed' | 'unread' | 'replaced' | null
 export type During = Act | 'join' | 'create' | 'recover' | 'send' | 'preview'
 const ENTERS: readonly During[] = ['join', 'create', 'recover']
 
+/** Why a change that waited ended without being done */
+export function whyStopped(end: 'changed' | 'owner' | 'lost' | ErrorCode, act: Act, limit: string | null): string | null {
+  if (end === 'owner' || end === 'changed') return SAY[end]
+  // When it would work again was said to nobody
+  return end === 'rate_limited' ? null : why(new ServiceError(end), act, limit)
+}
+
 /** What a press that failed says. `limit`: which one was reached, by what the team's log shows. `null`: its sentence is not approved yet. */
 export function why(e: unknown, during: During, limit: string | null = null, now = Date.now()): string | null {
   if (e instanceof StoreFailed) return SAY.store
   if (e instanceof Stopped) return e.why === 'no_key' ? null : e.why === 'owner' ? SAY.owner : SAY.changed
   if (e instanceof Refused) {
     if (e.where === 'recovery') return SAY.recovery
-    if (ENTERS.includes(during)) return SAY.code
+    if (ENTERS.includes(during)) return e.where === 'name' ? null : SAY.code
     return e.reason === 'too_large' ? SAY.long : SAY.changed
   }
-  if (!(e instanceof ServiceError)) return SAY.service
+  // Of this computer, and not of the service
+  if (!(e instanceof ServiceError)) return null
   switch (e.code) {
     case 'lost':
     case 'internal':
@@ -136,7 +144,8 @@ export function why(e: unknown, during: During, limit: string | null = null, now
     case 'restoring':
       return SAY.restoring
     case 'forbidden':
-      return SAY.owner
+      // Of one that enters, it is this computer that waits for another entry or is in a team
+      return ENTERS.includes(during) ? null : SAY.owner
     case 'code_invalid':
     case 'invite_closed':
     case 'unauthenticated':
