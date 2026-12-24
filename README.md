@@ -20,7 +20,7 @@ Orca asks you to approve it and lists the capabilities it asks for; the Warning 
 
 To enter a team, paste the code that its owner, the service's operator, or your own other computer gave you. This computer makes its own keys and keeps them in the system's key store: with no key store there is no team.
 
-*Set up*, in the panel, lets your agents write drafts and read what you hand over. It writes a skill and a small program into the three folders above, for Claude Code on Linux. It needs Node 22 or later, or uses Orca's own. On Windows there is no Set up: messages work, and agents cannot take part. Other agents that read `~/.agents/skills` may work and were not tested. It never writes over a file that you or another program changed, and never touches an agent's settings.
+*Set up*, in the panel, lets your agents write drafts and read what you hand over. It writes a skill and a small program into the three folders above, for Claude Code on Linux. It needs Node 22 or later, or uses Orca's own. There is no Set up on Windows. Other agents that read `~/.agents/skills` may work and were not tested. It never writes over a file that you or another program changed, and never touches an agent's settings.
 
 - **An agent writes a draft.** You read it whole in the panel, and *Send* is yours.
 - **A message arrives.** You read it first, choose one agent, and *Hand over* sends that agent a notice through Orca's mail. The notice names nobody and holds no text.
