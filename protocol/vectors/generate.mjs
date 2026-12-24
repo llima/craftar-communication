@@ -1255,6 +1255,12 @@ function generateLogJson() {
   const nobody = rekey(two, 'alice1')
   nobody.payload.epoch.wraps[1].eph = zero32
   accept('a wrap whose eph gives an all zero secret opens for nobody, and the log takes it', add(two, nobody))
+  // the values nearest to p that are below it
+  for (const [name, first, middle, last] of [['p less 1', 0xec, 0xff, 0x7f], ['p with one byte of the middle lower', 0xed, 0xfe, 0x7f], ['p with the last byte lower', 0xed, 0xff, 0x7e]]) {
+    const near = rekey(two, 'alice1')
+    near.payload.epoch.wraps[1].eph = toB64(Buffer.concat([Buffer.from([first]), Buffer.alloc(14, 0xff), Buffer.from([middle]), Buffer.alloc(15, 0xff), Buffer.from([last])]))
+    accept(`a wrap whose eph is ${name}`, add(two, near))
+  }
 
   // small order keys
   refuse('small order sign key in a machine', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.sign = smallOrder })

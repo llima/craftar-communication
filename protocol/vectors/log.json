@@ -291,6 +291,18 @@
     {
       "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
       "sig": "FMO3ldkky2ZiBQkWylR5Q7G2Ds8Aofp-_kKIkwp7hcdA-vv7E8fKaDdPk98dYFhpvEWd15t0Q05OpRkVCqVwAg"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdQX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fMzgiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "T1fNCZkd1fDFQAh1yxh9TOeNEsrL9dEXYBN7HzaS63C3HCqSurMIvYCx1RTJX-ktY09pDjdLAWCboy45_QbVAQ"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdmX19fX19fX19fX19fX19fX19fX3ZfX19fX19fX19fX19fX19fX19fMzgiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "JE4xVnhR89erxsXw7708g5og3XJcShwhVxQtsr0KwONExMjiwVe5mkO2TPfKUMNdCyW-JGtX0QCKX5S5wjyXBQ"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdmX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fMzQiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "uwcYxShKpeEkZ1JBC4ToBAc4V1A5DU53W8cnRBhvK8NdTFRMQ1oVWRIaxdcYipG1JiRM5uwW2Gtv25ReS1I6Cw"
     }
   ],
   "cases": [
@@ -6014,6 +6026,297 @@
           "teamName": "Acme",
           "seq": 4,
           "hash": "TnSUCErJI1jFKBS69JgtBERChz4O-d2lSYr9w6JxzH0",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a wrap whose eph is p less 1",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          41
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "hvXB2XuyGtDFuHHg4V_bZORK48eMQ5RZPQgj8Z9u8Gc",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a wrap whose eph is p with one byte of the middle lower",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          42
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "t2F63xhPMRveP7xJDTplv7fqgVNvS16WwzM36uPeuM4",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a wrap whose eph is p with the last byte lower",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          43
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "ozyQb9pIB3jS_1_E_i3bFTuNjslvLAXbtFwsYXJavmg",
           "retentionDays": 365,
           "deleted": false,
           "recoveryKeys": {
