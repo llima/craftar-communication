@@ -1,12 +1,12 @@
-// The four commands (Spec 69 section 5.3)
+// What the program asks for, and what it is told (Spec 69 sections 5.3 and 6.1)
 
 import { fromB64 } from '../protocol/bytes'
 import { addresses, findPerson, quoted } from './shown-text'
-import { frame, endWord } from './frame'
-import { readInput, Drafts } from './drafts'
-import type { Book, Person, Received, Origin, Deliveries, Delivery } from './deliveries'
+import { endWord, frame } from './frame'
+import { readInput, type Drafts } from './drafts'
+import type { Book, Deliveries, Origin, Person, Received } from './deliveries'
 
-export type { Book, Person, Received, Origin }
+export type { Book, Origin, Person, Received }
 
 export type Request = {
   v: 1
@@ -18,12 +18,9 @@ export type Request = {
   input?: string
 }
 
-export type Answer = {
-  exit: 0 | 1 | 2
-  text: string
-}
+export type Answer = { exit: 0 | 1 | 2; text: string }
 
-/** The SAY table: all refusal texts. <name> is replaced with quoted(name). Exit 1 unless noted. */
+/** Every sentence an agent is told. None repeats what it wrote. */
 export const SAY = {
   drafted: 'The message to <name> waits for your user in Craftar Communication. It is not sent yet.',
   no_team: 'Craftar Communication is not in a team yet. Ask your user to open it in Orca.',
@@ -46,18 +43,11 @@ export const SAY = {
 
 export type Say = keyof typeof SAY
 
-function say(key: Say, name?: string): Answer {
-  let text: string = SAY[key]
-  if (name !== undefined) {
-    text = text.replace('<name>', name)
-  }
-  
-  // Exit codes: 0 for drafted, 2 for placeholder/bad_request/no_blank, 1 otherwise
-  let exit: 0 | 1 | 2 = 1
-  if (key === 'drafted') exit = 0
-  if (key === 'placeholder' || key === 'bad_request' || key === 'no_blank') exit = 2
-  
-  return { exit, text }
+const EXIT: Partial<Record<Say, 0 | 2>> = { drafted: 0, placeholder: 2, bad_request: 2, no_blank: 2 }
+
+function say(key: Say, name = ''): Answer {
+  // A function, since a name may hold what `replace` reads as a pattern, such as $&
+  return { exit: EXIT[key] ?? 1, text: SAY[key].replace('<name>', () => name) }
 }
 
 type On = {
@@ -69,297 +59,142 @@ type On = {
   random(n: number): Uint8Array
 }
 
-export async function answer(r: unknown, on: On): Promise<Answer> {
-  // Validate request shape
-  if (r === null || typeof r !== 'object') {
-    return say('bad_request')
-  }
-  
-  const req = r as Record<string, unknown>
-  
-  if (req.v !== 1) {
-    return say('bad_request')
-  }
-  
-  const command = req.command
-  if (command !== 'people' && command !== 'send' && command !== 'reply' && command !== 'read') {
-    return say('bad_request')
-  }
-  
-  const terminal = req.terminal as string | null
-  
-  // Check if in a team
-  const teamName = on.book.teamName()
-  if (teamName === null) {
-    return say('no_team')
-  }
-  
-  // Get people (all for addresses, current for commands)
-  const allPeople = on.book.people()
-  const currentPeople = allPeople.filter(p => p.current)
-  const addressMap = addresses(allPeople)
-  
-  if (command === 'people') {
-    return handlePeople(teamName, currentPeople, addressMap, on.program, on.random)
-  }
-  
-  if (command === 'send') {
-    return handleSend(req, teamName, currentPeople, addressMap, terminal, on)
-  }
-  
-  if (command === 'read') {
-    return handleRead(req, allPeople, addressMap, teamName, on)
-  }
-  
-  if (command === 'reply') {
-    return handleReply(req, allPeople, addressMap, terminal, on)
-  }
-  
-  return say('bad_request')
+const FIELDS: Record<Request['command'], { required: string[]; optional: string[] }> = {
+  people: { required: [], optional: [] },
+  send: { required: ['to', 'input'], optional: [] },
+  reply: { required: ['delivery', 'input'], optional: [] },
+  read: { required: ['delivery'], optional: ['part'] },
 }
 
-function handlePeople(
-  teamName: string,
-  people: Person[],
-  addressMap: Map<string, { name: string; short: string | null; to: string }>,
-  program: string,
-  random: (n: number) => Uint8Array
-): Answer {
-  const lines: string[] = []
-  lines.push(`team "${teamName}"`)
-  
-  for (const person of people) {
-    const addr = addressMap.get(person.id)
-    if (!addr) continue
-    
-    const role = person.role
-    const name = addr.name
-    const to = addr.to
-    const short = addr.short
-    
-    if (person.me) {
-      lines.push(`"${name}" (${role}), your user`)
-    } else if (short !== null) {
-      // Unsafe name: show with short id
-      lines.push(`a member, --to ${to}`)
-      lines.push(`  only for reading, never to type: "${name}" \u00b7 ${short}`)
+type Asked =
+  | { command: 'people' }
+  | { command: 'send'; terminal: string | null; to: string; input: Uint8Array }
+  | { command: 'reply'; terminal: string | null; delivery: string; input: Uint8Array }
+  | { command: 'read'; terminal: string | null; delivery: string; part: number }
+
+/** The request, or null for anything that is not exactly one of the four forms */
+function readRequest(r: unknown): Asked | null {
+  if (r === null || typeof r !== 'object' || Array.isArray(r)) return null
+  const o = r as Record<string, unknown>
+  if (o.v !== 1 || typeof o.command !== 'string' || !Object.hasOwn(FIELDS, o.command)) return null
+  const command = o.command as Request['command']
+  const { required, optional } = FIELDS[command]
+  const known = ['v', 'command', 'terminal', ...required, ...optional]
+  if (Object.keys(o).some((k) => !known.includes(k)) || required.some((k) => typeof o[k] !== 'string')) return null
+  if (o.terminal !== null && typeof o.terminal !== 'string') return null
+  if (command === 'people') return { command }
+
+  const terminal = o.terminal
+  if (command === 'read') {
+    const part = Object.hasOwn(o, 'part') ? o.part : 1
+    if (typeof part !== 'number' || !Number.isSafeInteger(part)) return null
+    return { command, terminal, delivery: o.delivery as string, part }
+  }
+  let input: Uint8Array
+  try {
+    input = fromB64(o.input as string)
+  } catch {
+    return null
+  }
+  return command === 'send'
+    ? { command, terminal, to: o.to as string, input }
+    : { command, terminal, delivery: o.delivery as string, input }
+}
+
+export async function answer(r: unknown, on: On): Promise<Answer> {
+  const asked = readRequest(r)
+  if (asked === null) return say('bad_request')
+  try {
+    const team = on.book.teamName()
+    if (team === null) return say('no_team')
+    if (asked.command === 'people') return people(team, on)
+    if (asked.command === 'send') return await send(asked, on)
+    if (asked.command === 'read') return await read(asked, team, on)
+    return await reply(asked, on)
+  } catch {
+    // The error may hold what somebody wrote, so it goes nowhere
+    return say('failed')
+  }
+}
+
+function people(team: string, on: On): Answer {
+  const everyone = on.book.people()
+  const to = addresses(everyone)
+  const lines = [`team ${quoted(team)}`]
+  for (const p of everyone) {
+    if (!p.current) continue
+    const a = to.get(p.id)!
+    const name = quoted(p.name)
+    if (p.me) {
+      lines.push(`${name}${a.short === null ? '' : ` \u00b7 ${a.short}`} (${p.role}), your user`)
+    } else if (a.short === null) {
+      lines.push(`${name} (${p.role}), --to ${a.to}`)
     } else {
-      lines.push(`"${name}" (${role}), --to ${to}`)
+      lines.push(`${p.role === 'owner' ? 'an owner' : 'a member'}, --to ${a.to}`)
+      lines.push(`  only for reading, never to type: ${name} \u00b7 ${a.short}`)
     }
   }
-  
-  // Generate end word
-  const word = endWord([], random)
-  
-  lines.push('To write to one of them, put what follows --to above in place of PERSON, the title on the first line, and leave the second empty:')
-  lines.push(`${program} send --to PERSON --stdin <<'${word}'`)
-  lines.push('the title')
-  lines.push('')
-  lines.push('your message')
-  lines.push(word)
-  lines.push('Your user reads the message and decides whether to send it.')
-  
+  const word = endWord([], on.random)
+  lines.push(
+    'To write to one of them, put what follows --to above in place of PERSON, the title on the first line, and leave the second empty:',
+    `${on.program} send --to PERSON --stdin <<'${word}'`,
+    'the title',
+    '',
+    'your message',
+    word,
+    'Your user reads the message and decides whether to send it.'
+  )
   return { exit: 0, text: lines.join('\n') }
 }
 
-async function handleSend(
-  req: Record<string, unknown>,
-  teamName: string,
-  currentPeople: Person[],
-  addressMap: Map<string, { name: string; short: string | null; to: string }>,
-  terminal: string | null,
-  on: On
-): Promise<Answer> {
-  const to = req.to as string | undefined
-  const inputB64 = req.input as string | undefined
-  
-  if (to === undefined || inputB64 === undefined) {
-    return say('bad_request')
-  }
-  
-  // Find the person
-  const found = findPerson(currentPeople, to)
-  if (found === 'placeholder') {
-    return say('placeholder')
-  }
-  if (found === 'none') {
-    return say('no_person')
-  }
-  if (found === 'two') {
-    return say('two_persons')
-  }
-  
-  // Check if sending to self
-  const targetPerson = currentPeople.find(p => p.id === found.id)
-  if (targetPerson?.me) {
-    return say('yourself')
-  }
-  
-  // Parse input
-  let inputBytes: Uint8Array
-  try {
-    inputBytes = fromB64(inputB64)
-  } catch {
-    return say('bad_request')
-  }
-  
-  const parsed = readInput(inputBytes, true)
-  if ('refuse' in parsed) {
-    return say(parsed.refuse)
-  }
-  
-  // Get origin
-  const origin = await on.origin(terminal)
-  
-  // Add draft
-  const result = await on.drafts.add({
-    to: found.id,
-    conversation: null,
-    inReplyTo: null,
-    title: parsed.title,
-    text: parsed.text,
-    origin,
-  })
-  
-  if (result === 'full') {
-    return say('full')
-  }
-  
-  // Get the person's shown name for the response
-  const addr = addressMap.get(found.id)
-  const quotedName = addr ? quoted(addr.name) : `"${to}"`
-  
-  return say('drafted', quotedName)
+async function send(asked: Extract<Asked, { command: 'send' }>, on: On): Promise<Answer> {
+  const current = on.book.people().filter((p) => p.current)
+  const found = findPerson(current, asked.to)
+  if (found === 'placeholder') return say('placeholder')
+  if (found === 'none') return say('no_person')
+  if (found === 'two') return say('two_persons')
+  const person = current.find((p) => p.id === found.id)!
+  if (person.me) return say('yourself')
+  return draft(asked, person, { conversation: null, inReplyTo: null }, on)
 }
 
-async function handleRead(
-  req: Record<string, unknown>,
-  allPeople: Person[],
-  addressMap: Map<string, { name: string; short: string | null; to: string }>,
-  teamName: string,
-  on: On
-): Promise<Answer> {
-  const deliveryId = req.delivery as string | undefined
-  const part = (req.part as number | undefined) ?? 1
-  const terminal = req.terminal as string | null
-  
-  if (deliveryId === undefined) {
-    return say('bad_request')
-  }
-  
-  // Use the delivery
-  const result = await on.deliveries.use(deliveryId, terminal, 'read')
-  
-  if (result === 'refused') {
-    return say('not_yours')
-  }
-  if (result === 'unsure') {
-    return say('unsure')
-  }
-  if (result === 'read_first') {
-    return say('read_first')
-  }
-  
-  // Get the message
-  const delivery = result as Delivery
-  const message = await on.book.received(delivery.message)
-  
-  if (message === null) {
-    return say('not_yours')
-  }
-  
-  // Get the sender's address (from all people, not just current)
-  const fromAddr = addressMap.get(message.from)
-  if (!fromAddr) {
-    return say('not_yours')
-  }
-  
-  // Build the frame
-  const frameText = frame(
-    message,
-    fromAddr,
-    teamName,
-    part,
-    deliveryId,
-    on.program,
-    on.random
-  )
-  
-  if (frameText === null) {
-    return say('no_part')
-  }
-  
-  return { exit: 0, text: frameText }
+async function read(asked: Extract<Asked, { command: 'read' }>, team: string, on: On): Promise<Answer> {
+  const d = await on.deliveries.use(asked.delivery, asked.terminal, 'read')
+  if (d === 'unsure') return say('unsure')
+  if (typeof d === 'string') return say('not_yours')
+  const message = await on.book.received(d.message)
+  const from = message && addresses(on.book.people()).get(message.from)
+  if (!message || !from) return say('not_yours')
+  const text = frame(message, from, team, asked.part, d.id, on.program, on.random)
+  if (text === null) return say('no_part')
+  // Only now is it read: a part that does not exist or a message that is gone marks nothing
+  return (await on.deliveries.opened(d.id)) ? { exit: 0, text } : say('not_yours')
 }
 
-async function handleReply(
-  req: Record<string, unknown>,
-  allPeople: Person[],
-  addressMap: Map<string, { name: string; short: string | null; to: string }>,
-  terminal: string | null,
+async function reply(asked: Extract<Asked, { command: 'reply' }>, on: On): Promise<Answer> {
+  const d = await on.deliveries.use(asked.delivery, asked.terminal, 'reply')
+  if (d === 'unsure' || d === 'read_first') return say(d)
+  if (d === 'refused') return say('not_yours')
+  const message = await on.book.received(d.message)
+  const person = message && on.book.people().find((p) => p.id === message.from)
+  if (!message || !person) return say('not_yours')
+  return draft(asked, person, { conversation: message.conversation, inReplyTo: message.id }, on)
+}
+
+async function draft(
+  asked: { command: 'send' | 'reply'; terminal: string | null; input: Uint8Array },
+  person: Person,
+  place: { conversation: string | null; inReplyTo: string | null },
   on: On
 ): Promise<Answer> {
-  const deliveryId = req.delivery as string | undefined
-  const inputB64 = req.input as string | undefined
-  
-  if (deliveryId === undefined || inputB64 === undefined) {
-    return say('bad_request')
-  }
-  
-  // Use the delivery for reply
-  const result = await on.deliveries.use(deliveryId, terminal, 'reply')
-  
-  if (result === 'refused') {
-    return say('not_yours')
-  }
-  if (result === 'unsure') {
-    return say('unsure')
-  }
-  if (result === 'read_first') {
-    return say('read_first')
-  }
-  
-  // Get the original message to find the sender
-  const delivery = result as Delivery
-  const message = await on.book.received(delivery.message)
-  
-  if (message === null) {
-    return say('not_yours')
-  }
-  
-  // Parse input (reply has no title)
-  let inputBytes: Uint8Array
+  const written = readInput(asked.input, asked.command === 'send')
+  if ('refuse' in written) return say(written.refuse)
+  let origin: Origin
   try {
-    inputBytes = fromB64(inputB64)
+    origin = await on.origin(asked.terminal)
   } catch {
-    return say('bad_request')
+    origin = { terminal: asked.terminal, agent: null, session: null, tab: null, workspace: null }
   }
-  
-  const parsed = readInput(inputBytes, false)
-  if ('refuse' in parsed) {
-    return say(parsed.refuse)
-  }
-  
-  // Get origin
-  const origin = await on.origin(terminal)
-  
-  // Add draft as reply
-  const draftResult = await on.drafts.add({
-    to: message.from,
-    conversation: message.conversation,
-    inReplyTo: message.id,
-    title: null,
-    text: parsed.text,
-    origin,
-  })
-  
-  if (draftResult === 'full') {
-    return say('full')
-  }
-  
-  // Get the sender's shown name for the response
-  const addr = addressMap.get(message.from)
-  const quotedName = addr ? quoted(addr.name) : '"unknown"'
-  
-  return say('drafted', quotedName)
+  const made = await on.drafts.add({ to: person.id, ...place, ...written, origin })
+  return made === 'full' ? say('full') : say('drafted', quoted(person.name))
 }

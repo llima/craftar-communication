@@ -33,6 +33,7 @@ export interface Book {
   received(id: string): Promise<Received | null>
 }
 
+/** `put` and `remove` are seen by `get` and `all` at once; their promise says that the disk has them, and one that fails is undone */
 export interface Table<T> {
   get(id: string): T | null
   all(): T[]
@@ -67,7 +68,7 @@ export class Deliveries {
   private table: Table<Delivery>
   private now: () => number
   private look: (terminal: string, workspace: string) => Promise<Live>
-  private readCallback: (message: string) => Promise<void>
+  private read: (message: string) => Promise<void>
 
   constructor(
     table: Table<Delivery>,
@@ -78,205 +79,141 @@ export class Deliveries {
     this.table = table
     this.now = now
     this.look = look
-    this.readCallback = read
+    this.read = read
   }
 
+  /**
+   * One press of Hand over. Pressed again for the same agent before it read, a failed send included,
+   * it keeps its id: the notice that did arrive then still works. Any other earlier one is cancelled.
+   */
   async make(
     d: Omit<Delivery, 'id' | 'at' | 'readAt' | 'cancelled' | 'sent' | 'reason'>
   ): Promise<Delivery> {
-    // Find existing deliveries for this message
-    const existing = this.table.all().filter((x) => x.message === d.message)
+    const live = this.table.all().filter((x) => x.message === d.message && x.cancelled === null)
+    const same = live.find(
+      (x) =>
+        x.readAt === null &&
+        x.terminal === d.terminal &&
+        x.workspace === d.workspace &&
+        x.agent === d.agent &&
+        x.session === d.session
+    )
+    for (const x of live) if (x !== same) await this.cancel(x, 'replaced')
 
-    // Check for reusable delivery: same terminal, session, unread, not cancelled
-    for (const e of existing) {
-      if (
-        e.terminal === d.terminal &&
-        e.session === d.session &&
-        e.readAt === null &&
-        e.cancelled === null &&
-        e.sent !== 'failed'
-      ) {
-        // Reuse this delivery, renew the timestamp
-        const renewed: Delivery = { ...e, at: this.now() }
-        await this.table.put(e.id, renewed)
-        return renewed
-      }
-    }
-
-    // Cancel all earlier deliveries as 'replaced'
-    for (const e of existing) {
-      if (e.cancelled === null) {
-        await this.table.put(e.id, { ...e, cancelled: 'replaced' })
-      }
-    }
-
-    // Create new delivery with 32 hex character id
-    const id = randomBytes(16).toString('hex')
-    const delivery: Delivery = {
-      id,
+    const made: Delivery = {
       ...d,
+      id: same?.id ?? randomBytes(16).toString('hex'),
       sent: 'sending',
       reason: null,
       at: this.now(),
       readAt: null,
       cancelled: null,
     }
-
-    await this.table.put(id, delivery)
-    return delivery
+    await this.table.put(made.id, made)
+    return made
   }
 
   async outcome(id: string, ok: boolean, reason: string | null): Promise<void> {
     const d = this.table.get(id)
-    if (!d) return
-
-    const updated: Delivery = {
-      ...d,
-      sent: ok ? 'sent' : 'failed',
-      reason: ok ? null : reason,
-    }
-    await this.table.put(id, updated)
+    if (d) await this.table.put(id, { ...d, sent: ok ? 'sent' : 'failed', reason: ok ? null : reason })
   }
 
   waiting(message: string): Delivery | null {
-    const all = this.table.all()
-    for (const d of all) {
-      if (
-        d.message === message &&
-        d.cancelled === null &&
-        d.readAt === null &&
-        d.sent !== 'failed'
-      ) {
-        return d
-      }
-    }
-    return null
+    const found = this.table
+      .all()
+      .find((d) => d.message === message && d.cancelled === null && d.readAt === null && d.sent !== 'failed')
+    return found ?? null
   }
 
+  /** Whether this terminal may read or answer now. It marks nothing as read: `opened` does. */
   async use(
     id: string,
     terminal: string | null,
     why: 'read' | 'reply'
   ): Promise<Delivery | 'refused' | 'unsure' | 'read_first'> {
     const d = this.table.get(id)
-    if (!d) return 'refused'
-
-    // Check terminal
-    if (terminal === null || terminal !== d.terminal) {
+    if (!d || d.cancelled !== null || terminal === null || terminal !== d.terminal) return 'refused'
+    if (await this.expired(d)) return 'refused'
+    if (d.readAt === null) {
+      if (why === 'reply') return 'read_first'
+    } else if (this.now() - d.readAt > (why === 'read' ? HOURS_24 : DAYS_7)) {
       return 'refused'
     }
-
-    // Check if cancelled
-    if (d.cancelled !== null) {
-      return 'refused'
-    }
-
-    // Check time limits
-    if (d.readAt !== null) {
-      const elapsed = this.now() - d.readAt
-      if (why === 'read' && elapsed > HOURS_24) {
-        return 'refused'
-      }
-      if (why === 'reply' && elapsed > DAYS_7) {
-        return 'refused'
-      }
-    }
-
-    // Reply requires read first
-    if (why === 'reply' && d.readAt === null) {
-      return 'read_first'
-    }
-
-    // Look up the terminal in Orca
-    const live = await this.look(d.terminal, d.workspace)
-
-    if (!live.answered) {
-      // No answer from Orca - unsure, nothing cancelled
-      return 'unsure'
-    }
-
-    // Terminal is not open
-    if (!live.open) {
-      await this.table.put(id, { ...d, cancelled: 'closed' })
-      return 'refused'
-    }
-
-    // Different agent kind
-    if (live.agent !== null && live.agent !== d.agent) {
-      await this.table.put(id, { ...d, cancelled: 'changed' })
-      return 'refused'
-    }
-
-    // Agent was recorded but now null - unsure
-    if (d.agent !== null && live.agent === null) {
-      return 'unsure'
-    }
-
-    // Session handling
-    if (d.session === null && live.session !== null) {
-      // No session recorded, one now - record it
-      const updated = { ...d, session: live.session }
-      await this.table.put(id, updated)
-      // Continue with updated delivery
-      return this.finishUse(updated, why)
-    }
-
-    if (d.session !== null && live.session !== null && d.session !== live.session) {
-      // Different session
-      await this.table.put(id, { ...d, cancelled: 'changed' })
-      return 'refused'
-    }
-
-    if (d.session !== null && live.session === null) {
-      // Session was recorded but now null - unsure
-      return 'unsure'
-    }
-
-    return this.finishUse(d, why)
+    return this.check(d)
   }
 
-  private async finishUse(d: Delivery, why: 'read' | 'reply'): Promise<Delivery> {
-    if (why === 'read' && d.readAt === null) {
-      // First reading - record time and call callback
-      const updated = { ...d, readAt: this.now() }
-      await this.table.put(d.id, updated)
-      await this.readCallback(d.message)
-      return updated
+  /** The first reading, once its text is ready to print. False when it was cancelled meanwhile. */
+  async opened(id: string): Promise<boolean> {
+    const d = this.table.get(id)
+    if (!d || d.cancelled !== null) return false
+    if (d.readAt !== null) return true
+    await this.table.put(id, { ...d, readAt: this.now() })
+    try {
+      await this.read(d.message)
+    } catch (e) {
+      // Not kept as read, so the next reading tells the inbox again
+      const now = this.table.get(id)
+      if (now) await this.table.put(id, { ...now, readAt: null })
+      throw e
     }
-    return d
+    return true
   }
 
   async sweep(): Promise<void> {
-    const all = this.table.all()
-    const now = this.now()
-
-    for (const d of all) {
-      if (d.cancelled === null && d.readAt === null && now - d.at > HOURS_24) {
-        await this.table.put(d.id, { ...d, cancelled: 'unread' })
-      }
+    for (const { id } of this.table.all()) {
+      const d = this.table.get(id)
+      if (!d || d.cancelled !== null || (await this.expired(d))) continue
+      if (d.readAt !== null && this.now() - d.readAt > DAYS_7) continue
+      await this.check(d)
     }
   }
 
   async forget(message: string): Promise<void> {
-    const all = this.table.all()
-    for (const d of all) {
-      if (d.message === message && d.cancelled === null) {
-        await this.table.put(d.id, { ...d, cancelled: 'gone' })
-      }
+    for (const d of this.table.all()) {
+      if (d.message === message && d.cancelled === null) await this.cancel(d, 'gone')
     }
   }
 
   of(message: string): Delivery | null {
-    const all = this.table.all().filter((d) => d.message === message)
-    if (all.length === 0) return null
-
-    // Return the newest by `at`
-    let newest = all[0]
-    for (const d of all) {
-      if (d.at > newest.at) {
-        newest = d
-      }
+    let newest: Delivery | null = null
+    for (const d of this.table.all()) {
+      if (d.message !== message) continue
+      if (newest === null || d.at > newest.at || (d.at === newest.at && newest.cancelled !== null)) newest = d
     }
     return newest
+  }
+
+  private async cancel(d: Delivery, why: NonNullable<Delivery['cancelled']>): Promise<'refused'> {
+    await this.table.put(d.id, { ...d, cancelled: why })
+    return 'refused'
+  }
+
+  private async expired(d: Delivery): Promise<boolean> {
+    if (d.readAt !== null || this.now() - d.at <= HOURS_24) return false
+    await this.cancel(d, 'unread')
+    return true
+  }
+
+  /** The table of Spec 69 section 5.2: what Orca says now of the terminal and the agent in it */
+  private async check(asked: Delivery): Promise<Delivery | 'refused' | 'unsure'> {
+    let live: Live
+    try {
+      live = await this.look(asked.terminal, asked.workspace)
+    } catch {
+      return 'unsure'
+    }
+    // Read again: it may have been cancelled while Orca answered
+    const d = this.table.get(asked.id)
+    if (!d || d.cancelled !== null) return 'refused'
+    if (!live.answered) return 'unsure'
+    if (!live.open) return this.cancel(d, 'closed')
+    if (live.agent === null) return 'unsure'
+    if (live.agent !== d.agent) return this.cancel(d, 'changed')
+    if (live.session === d.session) return d
+    if (live.session === null) return 'unsure'
+    if (d.session !== null) return this.cancel(d, 'changed')
+    await this.table.put(d.id, { ...d, session: live.session })
+    const kept = this.table.get(d.id)
+    return kept && kept.cancelled === null ? kept : 'refused'
   }
 }

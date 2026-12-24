@@ -1,20 +1,10 @@
 // Draft management (Spec 69 section 5.3)
 
-import { toB64 } from '../protocol/bytes'
+import { fromUtf8, toB64 } from '../protocol/bytes'
 import { checkText, checkTitle } from '../protocol/text'
-import { TEXT_BYTES } from '../protocol/limits'
 import { Refused } from '../protocol/refused'
-import type { Origin } from './deliveries'
+import type { Origin, Table } from './deliveries'
 import type { Say } from './commands'
-
-export type { Origin }
-
-export interface Table<T> {
-  get(id: string): T | null
-  all(): T[]
-  put(id: string, value: T): Promise<void>
-  remove(id: string): Promise<void>
-}
 
 export type Draft = {
   id: string
@@ -45,9 +35,7 @@ export class Drafts {
     }
 
     // Generate id: 16 random bytes as base64url
-    const idBytes = new Uint8Array(16)
-    crypto.getRandomValues(idBytes)
-    const id = toB64(idBytes)
+    const id = toB64(crypto.getRandomValues(new Uint8Array(16)))
 
     const draft: Draft = {
       id,
@@ -77,85 +65,37 @@ export class Drafts {
   }
 }
 
-/**
- * Parses input bytes for a message.
- * - Converts from UTF-8
- * - Converts CRLF to LF
- * - Drops one final newline
- * - For titled input: first line is title, second must be empty, rest is text
- * - For untitled input: entire content is text
- */
+/** Runs one of the protocol's checks; `null` when it passes, or what to say */
+function refusal(check: () => unknown, otherwise: Say): Say | null {
+  try {
+    check()
+    return null
+  } catch (e) {
+    if (!(e instanceof Refused)) throw e
+    return e.reason === 'too_large' ? 'too_long' : otherwise
+  }
+}
+
+/** The bytes an agent wrote: UTF-8, CRLF as LF, one final newline dropped. Titled: title, an empty line, the text. */
 export function readInput(
   input: Uint8Array,
   titled: boolean
 ): { title: string | null; text: string } | { refuse: Say } {
-  // Decode UTF-8
-  let text: string
-  try {
-    const decoder = new TextDecoder('utf-8', { fatal: true })
-    text = decoder.decode(input)
-  } catch {
-    return { refuse: 'bad_text' }
+  let whole = ''
+  const unread = refusal(() => (whole = fromUtf8(input)), 'bad_text')
+  if (unread) return { refuse: unread }
+  whole = whole.replace(/\r\n/g, '\n').replace(/\n$/, '')
+
+  let title: string | null = null
+  let text = whole
+  if (titled) {
+    const [first, second, ...rest] = whole.split('\n')
+    const badTitle = refusal(() => checkTitle(first), 'bad_title')
+    if (badTitle) return { refuse: badTitle }
+    if (second !== undefined && second !== '') return { refuse: 'no_blank' }
+    title = first
+    text = rest.join('\n')
   }
-
-  // Check for text too long (before any processing)
-  if (input.length > TEXT_BYTES) {
-    return { refuse: 'too_long' }
-  }
-
-  // Convert CRLF to LF
-  text = text.replace(/\r\n/g, '\n')
-
-  // Drop one final newline
-  if (text.endsWith('\n')) {
-    text = text.slice(0, -1)
-  }
-
-  if (!titled) {
-    // Validate text
-    try {
-      checkText(text)
-    } catch (e) {
-      if (e instanceof Refused) {
-        if (e.reason === 'too_large') return { refuse: 'too_long' }
-        return { refuse: 'bad_text' }
-      }
-      throw e
-    }
-    return { title: null, text }
-  }
-
-  // Titled: first line is title, second must be empty
-  const lines = text.split('\n')
-  const title = lines[0]
-  const secondLine = lines[1]
-  const messageText = lines.slice(2).join('\n')
-
-  // Validate title
-  try {
-    checkTitle(title)
-  } catch (e) {
-    if (e instanceof Refused) {
-      return { refuse: 'bad_title' }
-    }
-    throw e
-  }
-
-  // Second line must be empty
-  if (secondLine === undefined || secondLine !== '') {
-    return { refuse: 'no_blank' }
-  }
-
-  // Validate message text
-  try {
-    checkText(messageText)
-  } catch (e) {
-    if (e instanceof Refused) {
-      if (e.reason === 'too_large') return { refuse: 'too_long' }
-      return { refuse: 'bad_text' }
-    }
-    throw e
-  }
-
-  return { title, text: messageText }
+  const badText = refusal(() => checkText(text), 'bad_text')
+  return badText ? { refuse: badText } : { title, text }
 }
