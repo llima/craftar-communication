@@ -1737,7 +1737,129 @@ function writeFile(name, content) {
   }
 }
 
+// Encoding: base64url, name/title/text, time, fields, utf8 and json
+function generateEncodingJson() {
+  const cases = []
+
+  // --- base64url ---
+  // empty string round trip
+  cases.push({ name: 'b64 empty string round trip', op: 'b64', in: { text: '' }, out: { text: '' } })
+  // 1 byte: AA
+  cases.push({ name: 'b64 AA round trip (1 byte)', op: 'b64', in: { text: 'AA' }, out: { text: 'AA' } })
+  // 2 bytes: AAE
+  cases.push({ name: 'b64 AAE round trip (2 bytes)', op: 'b64', in: { text: 'AAE' }, out: { text: 'AAE' } })
+  // 32 bytes of 7: build it ourselves
+  const bytes32of7 = toB64(Buffer.alloc(32, 7))
+  cases.push({ name: 'b64 32 bytes of 7 round trip', op: 'b64', in: { text: bytes32of7 }, out: { text: bytes32of7 } })
+  // spare bits set: AB has lower 4 bits in second char, A=0 B=1, so 1 is set
+  cases.push({ name: 'b64 AB (spare bits set) invalid', op: 'b64', in: { text: 'AB' }, refuse: 'invalid' })
+  // with padding
+  cases.push({ name: 'b64 AA== (with padding) invalid', op: 'b64', in: { text: 'AA==' }, refuse: 'invalid' })
+  // truncated (1 char is invalid)
+  cases.push({ name: 'b64 A (truncated) invalid', op: 'b64', in: { text: 'A' }, refuse: 'invalid' })
+  // standard base64 chars
+  cases.push({ name: 'b64 A+ (standard base64 char) invalid', op: 'b64', in: { text: 'A+' }, refuse: 'invalid' })
+  cases.push({ name: 'b64 A/ (standard base64 char) invalid', op: 'b64', in: { text: 'A/' }, refuse: 'invalid' })
+  // space inside
+  cases.push({ name: 'b64 A A (space inside) invalid', op: 'b64', in: { text: 'A A' }, refuse: 'invalid' })
+  // non-string inputs
+  cases.push({ name: 'b64 number invalid', op: 'b64', in: { text: 123 }, refuse: 'invalid' })
+  cases.push({ name: 'b64 null invalid', op: 'b64', in: { text: null }, refuse: 'invalid' })
+  // length mismatch: 15 bytes is 20 chars, 17 bytes is 23 chars
+  const b15 = toB64(Buffer.alloc(15))
+  const b17 = toB64(Buffer.alloc(17))
+  cases.push({ name: 'b64 length 16 with 15 bytes invalid', op: 'b64', in: { text: b15, length: 16 }, refuse: 'invalid' })
+  cases.push({ name: 'b64 length 16 with 17 bytes invalid', op: 'b64', in: { text: b17, length: 16 }, refuse: 'invalid' })
+
+  // --- name ---
+  // 60 emoji (each emoji is 1 code point) accepted
+  cases.push({ name: 'name 60 emoji accepted', op: 'name', in: { value: { $repeat: ['\ud83d\ude00', 60] } }, out: { value: { $repeat: ['\ud83d\ude00', 60] } } })
+  // 61 letters invalid
+  cases.push({ name: 'name 61 letters invalid', op: 'name', in: { value: { $repeat: ['a', 61] } }, refuse: 'invalid' })
+  // empty string invalid
+  cases.push({ name: 'name empty string invalid', op: 'name', in: { value: '' }, refuse: 'invalid' })
+  // tab invalid
+  cases.push({ name: 'name with tab invalid', op: 'name', in: { value: 'a\tb' }, refuse: 'invalid' })
+  // newline invalid
+  cases.push({ name: 'name with newline invalid', op: 'name', in: { value: 'a\nb' }, refuse: 'invalid' })
+  // U+0085 (next line) invalid
+  cases.push({ name: 'name with U+0085 (next line) invalid', op: 'name', in: { value: 'a\u0085b' }, refuse: 'invalid' })
+  // unpaired surrogate invalid
+  cases.push({ name: 'name with unpaired surrogate invalid', op: 'name', in: { value: 'a\ud800b' }, refuse: 'invalid' })
+
+  // --- title ---
+  // 200 emoji accepted
+  cases.push({ name: 'title 200 emoji accepted', op: 'title', in: { value: { $repeat: ['\ud83d\ude00', 200] } }, out: { value: { $repeat: ['\ud83d\ude00', 200] } } })
+  // 201 letters invalid
+  cases.push({ name: 'title 201 letters invalid', op: 'title', in: { value: { $repeat: ['a', 201] } }, refuse: 'invalid' })
+
+  // --- text ---
+  // 32768 letters accepted
+  cases.push({ name: 'text 32768 letters accepted', op: 'text', in: { value: { $repeat: ['a', 32768] } }, out: { value: { $repeat: ['a', 32768] } } })
+  // newline and tab accepted
+  cases.push({ name: 'text with newline and tab accepted', op: 'text', in: { value: 'a\nb\tc' }, out: { value: 'a\nb\tc' } })
+  // CRLF invalid
+  cases.push({ name: 'text with CRLF invalid', op: 'text', in: { value: 'a\r\nb' }, refuse: 'invalid' })
+  // 32769 letters too_large
+  cases.push({ name: 'text 32769 letters too_large', op: 'text', in: { value: { $repeat: ['a', 32769] } }, refuse: 'too_large' })
+  // 10923 chars of 3 bytes (32769 bytes) too_large
+  cases.push({ name: 'text 10923 chars of 3 bytes (32769 bytes) too_large', op: 'text', in: { value: { $repeat: ['\u4e2d', 10923] } }, refuse: 'too_large' })
+  // empty string invalid
+  cases.push({ name: 'text empty string invalid', op: 'text', in: { value: '' }, refuse: 'invalid' })
+
+  // --- time ---
+  cases.push({ name: 'time valid', op: 'time', in: { value: '2026-12-24T10:00:00Z' }, out: { value: '2026-12-24T10:00:00Z' } })
+  cases.push({ name: 'time valid with milliseconds', op: 'time', in: { value: '2026-12-24T10:00:00.123Z' }, out: { value: '2026-12-24T10:00:00.123Z' } })
+  cases.push({ name: 'time Feb 30 invalid', op: 'time', in: { value: '2026-02-30T10:00:00Z' }, refuse: 'invalid' })
+  cases.push({ name: 'time with offset invalid', op: 'time', in: { value: '2026-12-24T10:00:00+00:00' }, refuse: 'invalid' })
+  cases.push({ name: 'time date only invalid', op: 'time', in: { value: '2026-12-24' }, refuse: 'invalid' })
+  cases.push({ name: 'time number invalid', op: 'time', in: { value: 1735034400000 }, refuse: 'invalid' })
+
+  // --- fields ---
+  cases.push({ name: 'fields missing required invalid', op: 'fields', in: { value: { b: 2 }, required: ['a'], optional: ['b'] }, refuse: 'invalid' })
+  cases.push({ name: 'fields extra field unknown_field', op: 'fields', in: { value: { a: 1, c: 3 }, required: ['a'], optional: ['b'] }, refuse: 'unknown_field' })
+  cases.push({ name: 'fields array invalid', op: 'fields', in: { value: [1, 2], required: ['a'], optional: [] }, refuse: 'invalid' })
+  cases.push({ name: 'fields null invalid', op: 'fields', in: { value: null, required: ['a'], optional: [] }, refuse: 'invalid' })
+
+  // --- utf8 ---
+  // BOM then 'a': U+FEFF is ef bb bf in UTF-8, 'a' is 61
+  const bomA = toB64(Buffer.from([0xef, 0xbb, 0xbf, 0x61]))
+  cases.push({ name: 'utf8 BOM then a accepted (two characters)', op: 'utf8', in: { bytes: bomA }, out: { text: '\ufeffa' } })
+  // ff is invalid UTF-8
+  const ff = toB64(Buffer.from([0xff]))
+  cases.push({ name: 'utf8 ff invalid', op: 'utf8', in: { bytes: ff }, refuse: 'invalid' })
+  // c0 80 is overlong NUL
+  const c080 = toB64(Buffer.from([0xc0, 0x80]))
+  cases.push({ name: 'utf8 c0 80 (overlong NUL) invalid', op: 'utf8', in: { bytes: c080 }, refuse: 'invalid' })
+  // ed a0 80 is unpaired surrogate U+D800
+  const eda080 = toB64(Buffer.from([0xed, 0xa0, 0x80]))
+  cases.push({ name: 'utf8 ed a0 80 (unpaired surrogate) invalid', op: 'utf8', in: { bytes: eda080 }, refuse: 'invalid' })
+
+  // --- json ---
+  cases.push({ name: 'json object accepted', op: 'json', in: { text: '{"b":1,"a":2}' }, out: {} })
+  cases.push({ name: 'json escaped newline accepted', op: 'json', in: { text: '{"a":"\\n"}' }, out: {} })
+  cases.push({ name: 'json duplicate key at top level invalid', op: 'json', in: { text: '{"a":1,"a":2}' }, refuse: 'invalid' })
+  cases.push({ name: 'json duplicate key inside object invalid', op: 'json', in: { text: '{"x":{"a":1,"a":2}}' }, refuse: 'invalid' })
+  cases.push({ name: 'json space after colon invalid', op: 'json', in: { text: '{"a": 1}' }, refuse: 'invalid' })
+  cases.push({ name: 'json 1.0 invalid', op: 'json', in: { text: '{"a":1.0}' }, refuse: 'invalid' })
+  cases.push({ name: 'json 1e2 invalid', op: 'json', in: { text: '{"a":1e2}' }, refuse: 'invalid' })
+  cases.push({ name: 'json -0 invalid', op: 'json', in: { text: '{"a":-0}' }, refuse: 'invalid' })
+  cases.push({ name: 'json unicode escape invalid', op: 'json', in: { text: '{"a":"\\u0041"}' }, refuse: 'invalid' })
+  cases.push({ name: 'json escaped slash invalid', op: 'json', in: { text: '{"a":"\\/"}' }, refuse: 'invalid' })
+  cases.push({ name: 'json BOM first invalid', op: 'json', in: { text: { $concat: ['\ufeff', '{"a":1}'] } }, refuse: 'invalid' })
+  cases.push({ name: 'json not valid JSON invalid', op: 'json', in: { text: 'not json' }, refuse: 'invalid' })
+
+  // more time cases
+  cases.push({ name: 'time leap year 2028-02-29 valid', op: 'time', in: { value: '2028-02-29T10:00:00Z' }, out: { value: '2028-02-29T10:00:00Z' } })
+  cases.push({ name: 'time non-leap year 2026-02-29 invalid', op: 'time', in: { value: '2026-02-29T10:00:00Z' }, refuse: 'invalid' })
+  cases.push({ name: 'time leap second 23:59:60 invalid', op: 'time', in: { value: '2026-12-24T23:59:60Z' }, refuse: 'invalid' })
+  cases.push({ name: 'time hour 24 invalid', op: 'time', in: { value: '2026-12-24T24:00:00Z' }, refuse: 'invalid' })
+
+  return { cases }
+}
+
 // Main
+writeFile('encoding.json', generateEncodingJson())
 writeFile('keys.json', generateKeysJson())
 writeFile('codes.json', generateCodesJson())
 const { world, file } = generateLogJson()
