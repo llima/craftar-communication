@@ -1,436 +1,312 @@
-import { test, describe, beforeEach, afterEach } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { createServer, type Server, Socket } from 'node:net'
-import * as fs from 'node:fs'
-import * as path from 'node:path'
-import * as crypto from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { openChannel, PROGRAM_VERSION, ACCEPTED, type Channel } from './channel'
-import { makeLog, type LogEvent } from './log'
+import { join } from 'node:path'
+import { ACCEPTED, openChannel, PROGRAM_VERSION, proofs, type Channel } from './channel'
 
-// The HMAC vector of the plan: secret 000102...1f, nonces of 32 bytes 1 and 32 bytes 2
-const VECTOR_SECRET = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('hex')
-const VECTOR_NONCE1 = Buffer.alloc(32, 1).toString('base64url')
-const VECTOR_NONCE2 = Buffer.alloc(32, 2).toString('base64url')
-const VECTOR_WORKER_MAC = '7677a2b5f57f0a85514aa6c0cdf2c95f8594adc0bf4616bfb9bc4fb645f0a87d'
-const VECTOR_PROGRAM_MAC = '71d51de5edcafaf6cde8d108c4bc0ffed23221c57e81b530123b960862caddcf'
+const NONCE = Buffer.alloc(32, 1).toString('base64url')
+const QUICK = { whole: 300, hello: 200 }
 
-const WORKER_LABEL = 'craftar-communication/v1/channel/worker'
-const PROGRAM_LABEL = 'craftar-communication/v1/channel/program'
-
-function makeTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(tmpdir(), 'channel-test-'))
-  fs.chmodSync(dir, 0o700)
-  return dir
+function folder(t: TestContext): string {
+  const dir = mkdtempSync(join(tmpdir(), 'acme-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run, { mode: 0o700 })
+  return run
 }
 
-function cleanTempDir(dir: string): void {
-  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
+async function open(t: TestContext, run: string, answer = async (r: unknown) => ({ exit: 0 as const, text: JSON.stringify(r) }), times = QUICK) {
+  const events: string[] = []
+  const channel = await openChannel(run, answer, (e) => void events.push(e), times)
+  t.after(() => channel.close())
+  return { channel, events }
 }
 
-function logSink(): { log: ReturnType<typeof makeLog>; events: LogEvent[] } {
-  const events: LogEvent[] = []
-  const log = makeLog((line) => events.push(line.split(' ')[0] as LogEvent))
-  return { log, events }
+/** A raw client: what came back, line by line, until the worker closed */
+class Client {
+  socket: Socket
+  got = ''
+  closed: Promise<void>
+  constructor(run: string) {
+    this.socket = connect(join(run, 'worker.sock'))
+    this.socket.on('data', (c) => (this.got += c))
+    this.socket.on('error', () => {})
+    this.closed = new Promise((r) => this.socket.on('close', () => r()))
+  }
+  async line(n: number): Promise<Record<string, any>> {
+    for (let i = 0; i < 400 && this.got.split('\n').length <= n; i++) await new Promise((r) => setTimeout(r, 5))
+    return JSON.parse(this.got.split('\n')[n - 1])
+  }
+  say(o: unknown): void {
+    this.socket.write(JSON.stringify(o) + '\n')
+  }
+  /** The proof of a client that knows the secret on disk */
+  async proof(run: string): Promise<string> {
+    this.say({ v: 1, nonce: NONCE })
+    const { nonce, mac } = await this.line(1)
+    const both = proofs(readFileSync(join(run, 'secret'), 'utf8'), NONCE, nonce)
+    assert.equal(mac, both.worker)
+    return both.program
+  }
 }
 
-/** Talk to a channel with correct HMAC protocol */
-async function talkValid(
-  socketPath: string,
-  secret: string,
-  request: unknown
-): Promise<{ exit: number; text: string } | 'timeout' | 'closed'> {
-  return new Promise((resolve) => {
-    const client = new Socket()
-    let data = ''
-    let myNonce = ''
-    let workerNonce = ''
-    let sentRequest = false
-
-    const timeout = setTimeout(() => {
-      client.destroy()
-      resolve('timeout')
-    }, 3000)
-
-    client.on('error', () => {
-      clearTimeout(timeout)
-      resolve('closed')
-    })
-
-    client.on('close', () => {
-      clearTimeout(timeout)
-      if (!data.includes('"exit"')) resolve('closed')
-    })
-
-    client.connect(socketPath, () => {
-      myNonce = crypto.randomBytes(32).toString('base64url')
-      client.write(JSON.stringify({ v: 1, nonce: myNonce }) + '\n')
-    })
-
-    client.on('data', (chunk) => {
-      data += chunk.toString()
-      const lines = data.split('\n')
-
-      // After sending our nonce, we get worker's response
-      if (!workerNonce && lines[0] && lines[0].includes('"mac"')) {
-        try {
-          const workerResp = JSON.parse(lines[0]) as { nonce: string; mac: string }
-          workerNonce = workerResp.nonce
-          const secretBuf = Buffer.from(secret, 'hex')
-
-          // Verify worker MAC
-          const workerMsg = `${WORKER_LABEL}\n${myNonce}\n${workerNonce}`
-          const expectedWorkerMac = crypto.createHmac('sha256', secretBuf).update(workerMsg).digest('hex')
-
-          if (workerResp.mac !== expectedWorkerMac) {
-            clearTimeout(timeout)
-            client.destroy()
-            resolve('closed')
-            return
-          }
-
-          // Send program MAC and request
-          const programMsg = `${PROGRAM_LABEL}\n${myNonce}\n${workerNonce}`
-          const programMac = crypto.createHmac('sha256', secretBuf).update(programMsg).digest('hex')
-          client.write(JSON.stringify({ mac: programMac, request }) + '\n')
-          sentRequest = true
-        } catch {
-          // Not complete yet
-        }
-      }
-
-      // Check for final answer
-      if (sentRequest && lines.length >= 2 && lines[1] && lines[1].includes('"exit"')) {
-        clearTimeout(timeout)
-        try {
-          const answer = JSON.parse(lines[1])
-          resolve({ exit: answer.exit, text: answer.text })
-        } catch {
-          resolve('closed')
-        }
-        client.end()
-      }
-    })
-  })
+async function works(run: string): Promise<void> {
+  const c = new Client(run)
+  c.say({ mac: await c.proof(run), request: 'still here' })
+  assert.deepEqual(await c.line(2), { exit: 0, text: '"still here"' })
+  await c.closed
 }
 
-describe('channel', () => {
-  let tempDir: string
-  let channel: Channel | null = null
-
-  beforeEach(() => {
-    tempDir = makeTempDir()
+test('the proofs of the plan', () => {
+  const secret = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0')).join('')
+  assert.deepEqual(proofs(secret, NONCE, Buffer.alloc(32, 2).toString('base64url')), {
+    worker: '7677a2b5f57f0a85514aa6c0cdf2c95f8594adc0bf4616bfb9bc4fb645f0a87d',
+    program: '71d51de5edcafaf6cde8d108c4bc0ffed23221c57e81b530123b960862caddcf',
   })
+  assert.equal(PROGRAM_VERSION, 1)
+  assert.deepEqual(ACCEPTED, [1])
+})
 
-  afterEach(async () => {
-    if (channel) {
-      await channel.close()
-      channel = null
-    }
-    cleanTempDir(tempDir)
+test('a socket and a new secret, for this account only, and nothing left after close', async (t) => {
+  const run = folder(t)
+  const { channel, events } = await open(t, run)
+  assert.equal(channel.state, 'ours')
+  assert.equal(channel.ours(), true)
+  assert.deepEqual(readdirSync(run).sort(), ['secret', 'worker.sock'])
+  for (const f of ['secret', 'worker.sock']) assert.equal(statSync(join(run, f)).mode & 0o777, 0o600)
+  const secret = readFileSync(join(run, 'secret'), 'utf8')
+  assert.match(secret, /^[0-9a-f]{64}$/)
+  await works(run)
+  await channel.close()
+  assert.deepEqual(readdirSync(run), [])
+  assert.deepEqual(events, [])
+  await open(t, run)
+  assert.notEqual(readFileSync(join(run, 'secret'), 'utf8'), secret)
+})
+
+test('a request with letters cut in the middle, byte by byte, arrives whole', async (t) => {
+  const run = folder(t)
+  await open(t, run, undefined, { whole: 5_000, hello: 200 })
+  const c = new Client(run)
+  const line = Buffer.from(JSON.stringify({ mac: await c.proof(run), request: 'é\u{1F600}"\\' }) + '\n')
+  for (const byte of line) {
+    c.socket.write(Uint8Array.of(byte))
+    await new Promise((r) => setImmediate(r))
+  }
+  assert.deepEqual(await c.line(2), { exit: 0, text: JSON.stringify('é\u{1F600}"\\') })
+})
+
+test('a client that breaks a rule is closed with no answer, and the next one is served', async (t) => {
+  const run = folder(t)
+  let asked = 0
+  await open(t, run, async (r) => {
+    if (r !== 'still here') asked++
+    return { exit: 0, text: JSON.stringify(r) }
   })
+  const breaks: [string, (c: Client) => unknown][] = [
+    ['not JSON', (c) => c.socket.write('hello\n')],
+    ['not an object', (c) => c.say([1])],
+    ['not UTF-8', (c) => c.socket.write(Uint8Array.of(0xff, 10))],
+    ['a short nonce', (c) => c.say({ v: 1, nonce: 'abc' })],
+    ['no nonce', (c) => c.say({ v: 1 })],
+    ['a wrong secret', async (c) => c.say({ mac: (await c.proof(run)).replace(/./g, (x) => (x === '0' ? '1' : '0')), request: 1 })],
+    ['a proof that is not one', async (c) => (await c.proof(run), c.say({ mac: 7, request: 1 }))],
+    ['the proof of the worker', async (c) => (await c.proof(run), c.say({ mac: (await c.line(1)).mac, request: 1 }))],
+    ['nothing at all', () => {}],
+    ['half a line', (c) => c.socket.write('{"v":1')],
+    ['262,145 bytes', (c) => c.socket.write('a'.repeat(262_145))],
+  ]
+  for (const [name, act] of breaks) {
+    const c = new Client(run)
+    await act(c)
+    await c.closed
+    assert.ok(c.got.split('\n').length <= 2, name)
+  }
+  assert.equal(asked, 0)
+  await works(run)
+})
 
-  test('PROGRAM_VERSION is 1 and ACCEPTED includes 1', () => {
-    assert.equal(PROGRAM_VERSION, 1)
-    assert.ok(ACCEPTED.includes(1))
+test('a second line that was right once is refused on another connection', async (t) => {
+  const run = folder(t)
+  let asked = 0
+  await open(t, run, async () => ({ exit: 0, text: String(++asked) }))
+  const first = new Client(run)
+  const line = { mac: await first.proof(run), request: 1 }
+  first.say(line)
+  await first.closed
+  const second = new Client(run)
+  second.say({ v: 1, nonce: NONCE })
+  await second.line(1)
+  second.say(line)
+  await second.closed
+  assert.equal(asked, 1)
+})
+
+test('one request for each connection', async (t) => {
+  const run = folder(t)
+  const asked: unknown[] = []
+  await open(t, run, async (r) => (asked.push(r), { exit: 0, text: '' }))
+  const c = new Client(run)
+  const mac = await c.proof(run)
+  c.socket.write(JSON.stringify({ mac, request: 1 }) + '\n' + JSON.stringify({ mac, request: 2 }) + '\n')
+  await c.closed
+  assert.deepEqual(asked, [1])
+})
+
+test('exactly 256 KiB is taken', async (t) => {
+  const run = folder(t)
+  await open(t, run, async (r) => ({ exit: 0, text: String((r as string).length) }), { whole: 5_000, hello: 200 })
+  const c = new Client(run)
+  const mac = await c.proof(run)
+  const used = JSON.stringify({ v: 1, nonce: NONCE }).length + 1 + JSON.stringify({ mac, request: '' }).length + 1
+  c.say({ mac, request: 'a'.repeat(262_144 - used) })
+  assert.deepEqual(await c.line(2), { exit: 0, text: String(262_144 - used) })
+})
+
+test('a slow client is closed at 5 seconds, even while it goes on writing', async (t) => {
+  const run = folder(t)
+  // With the times it has in the plugin
+  const channel = await openChannel(run, async () => ({ exit: 0, text: '' }), () => {})
+  t.after(() => channel.close())
+  assert.equal(channel.state, 'ours')
+  const c = new Client(run)
+  const from = Date.now()
+  const drip = setInterval(() => c.socket.write(' '), 100)
+  await c.closed
+  clearInterval(drip)
+  const took = Date.now() - from
+  assert.ok(took > 4_500 && took < 6_500, String(took))
+})
+
+test('eight connections at once, the ninth closed at once', async (t) => {
+  const run = folder(t)
+  await open(t, run, undefined, { whole: 5_000, hello: 200 })
+  const eight = Array.from({ length: 8 }, () => new Client(run))
+  const macs = await Promise.all(eight.map((c) => c.proof(run)))
+  const ninth = new Client(run)
+  await ninth.closed
+  assert.equal(ninth.got, '')
+  eight.forEach((c, i) => c.say({ mac: macs[i], request: i }))
+  for (const [i, c] of eight.entries()) assert.deepEqual(await c.line(2), { exit: 0, text: String(i) })
+  await Promise.all(eight.map((c) => c.closed))
+  await works(run)
+})
+
+test('a handler that fails, at once or later, gives no answer, and the next request works', async (t) => {
+  const run = folder(t)
+  await open(t, run, (r) => {
+    if (r === 'now') throw new Error('MARKER')
+    if (r === 'later') return Promise.reject(new Error('MARKER'))
+    return Promise.resolve({ exit: 0, text: JSON.stringify(r) })
   })
+  for (const request of ['now', 'later']) {
+    const c = new Client(run)
+    c.say({ mac: await c.proof(run), request })
+    await c.closed
+    assert.ok(!c.got.includes('MARKER'))
+    assert.equal(c.got.split('\n').length, 2)
+  }
+  await works(run)
+})
 
-  test('the HMAC vector matches the plan exactly', () => {
-    const secretBuf = Buffer.from(VECTOR_SECRET, 'hex')
-    const workerMsg = `${WORKER_LABEL}\n${VECTOR_NONCE1}\n${VECTOR_NONCE2}`
-    const workerMac = crypto.createHmac('sha256', secretBuf).update(workerMsg).digest('hex')
-    assert.equal(workerMac, VECTOR_WORKER_MAC, 'worker mac from plan')
+test('another version of the program is told to be updated, before anything is proved', async (t) => {
+  const run = folder(t)
+  await open(t, run)
+  for (const v of [2, 0, '1', undefined]) {
+    const c = new Client(run)
+    c.say({ v, nonce: NONCE })
+    await c.closed
+    assert.deepEqual(JSON.parse(c.got), { exit: 1, text: "Press Update the agents' files in Craftar Communication." })
+  }
+})
 
-    const programMsg = `${PROGRAM_LABEL}\n${VECTOR_NONCE1}\n${VECTOR_NONCE2}`
-    const programMac = crypto.createHmac('sha256', secretBuf).update(programMsg).digest('hex')
-    assert.equal(programMac, VECTOR_PROGRAM_MAC, 'program mac from plan')
-  })
+test('a second Orca leaves the first one as it is', async (t) => {
+  const run = folder(t)
+  const first = await open(t, run)
+  const secret = readFileSync(join(run, 'secret'), 'utf8')
+  const second = await open(t, run)
+  assert.equal(second.channel.state, 'other')
+  assert.equal(second.channel.ours(), false)
+  await second.channel.close()
+  assert.equal(readFileSync(join(run, 'secret'), 'utf8'), secret)
+  assert.deepEqual(readdirSync(run).sort(), ['secret', 'worker.sock'])
+  assert.equal(first.channel.ours(), true)
+  await works(run)
+})
 
-  test('openChannel creates socket and secret files with 0600 mode', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
+test('several that start at once: one has the channel, the others see it, and it works', async (t) => {
+  const run = folder(t)
+  const all = await Promise.all(Array.from({ length: 4 }, () => open(t, run)))
+  const states = all.map((o) => o.channel.state).sort()
+  assert.deepEqual(states, ['other', 'other', 'other', 'ours'])
+  await works(run)
+  assert.deepEqual(readdirSync(run).sort(), ['secret', 'worker.sock'])
+})
 
-    const socketPath = path.join(tempDir, 'worker.sock')
-    const secretPath = path.join(tempDir, 'secret')
+test('a socket left by a worker that stopped is replaced, with no secret, a wrong one or the old one', async (t) => {
+  for (const secret of [null, 'not a secret', 'a'.repeat(64)]) {
+    const run = folder(t)
+    const dead = createServer()
+    await new Promise<void>((r) => dead.listen(join(run, 'before.sock'), r))
+    renameSync(join(run, 'before.sock'), join(run, 'worker.sock'))
+    await new Promise((r) => dead.close(r))
+    assert.ok(existsSync(join(run, 'worker.sock')))
+    if (secret) writeFileSync(join(run, 'secret'), secret)
+    assert.equal((await open(t, run)).channel.state, 'ours')
+    await works(run)
+  }
+})
 
-    assert.ok(fs.existsSync(socketPath), 'socket exists')
-    assert.ok(fs.existsSync(secretPath), 'secret exists')
+test('one replaced knows it, and does not remove the socket and the secret of the other', async (t) => {
+  const run = folder(t)
+  const first = await open(t, run)
+  unlinkSync(join(run, 'worker.sock'))
+  const second = await open(t, run)
+  assert.equal(first.channel.ours(), false)
+  assert.equal(second.channel.ours(), true)
+  await first.channel.close()
+  await works(run)
+})
 
-    const secretStat = fs.statSync(secretPath)
-    assert.equal(secretStat.mode & 0o777, 0o600, 'secret is 0600')
+test('a folder open to others, a link, a file or nothing: no channel, and nothing written', async (t) => {
+  const made: [string, (run: string) => void][] = [
+    ['0755', (run) => chmodSync(run, 0o755)],
+    ['0770', (run) => chmodSync(run, 0o770)],
+    ['a link', (run) => (renameSync(run, run + '2'), symlinkSync(run + '2', run))],
+    ['a file', (run) => (rmSync(run, { recursive: true }), writeFileSync(run, ''))],
+    ['nothing', (run) => rmSync(run, { recursive: true })],
+  ]
+  for (const [name, change] of made) {
+    const run = folder(t)
+    change(run)
+    const { channel, events } = await open(t, run)
+    assert.equal(channel.state, 'failed', name)
+    assert.equal(channel.ours(), false)
+    assert.deepEqual(events, ['channel_failed'])
+    if (name === '0755' || name === '0770' || name === 'a link') assert.deepEqual(readdirSync(run), [])
+  }
+})
 
-    const secretContent = fs.readFileSync(secretPath, 'utf8')
-    assert.match(secretContent, /^[0-9a-f]{64}$/, 'secret is 64 hex characters')
-  })
+test('a file or a link where the socket goes is left alone', async (t) => {
+  for (const kind of ['file', 'link']) {
+    const run = folder(t)
+    const path = join(run, 'worker.sock')
+    if (kind === 'file') writeFileSync(path, 'mine')
+    else symlinkSync('/nonexistent', path)
+    assert.equal((await open(t, run)).channel.state, 'failed')
+    assert.deepEqual(readdirSync(run), ['worker.sock'])
+  }
+})
 
-  test('a folder that is not 0700 fails', async () => {
-    fs.chmodSync(tempDir, 0o755)
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-    assert.equal(channel.state, 'failed')
-  })
-
-  test('run/ as a link fails', async () => {
-    const realDir = makeTempDir()
-    try {
-      const link = path.join(tempDir, 'linkdir')
-      fs.symlinkSync(realDir, link)
-      const { log } = logSink()
-      channel = await openChannel(link, async () => ({ exit: 0, text: 'ok' }), log)
-      assert.equal(channel.state, 'failed')
-    } finally {
-      cleanTempDir(realDir)
-    }
-  })
-
-  test('a stale socket file with nobody behind it is removed and replaced', async () => {
-    const socketPath = path.join(tempDir, 'worker.sock')
-    fs.writeFileSync(socketPath, '')
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-    assert.equal(channel.state, 'ours')
-    assert.ok(channel.ours())
-  })
-
-  test('a second Orca leaves the first socket and its own Hand over is off (criterion 23)', async () => {
-    const { log: log1 } = logSink()
-    const channel1 = await openChannel(tempDir, async () => ({ exit: 0, text: 'first' }), log1)
-    assert.equal(channel1.state, 'ours')
-
-    const { log: log2 } = logSink()
-    const channel2 = await openChannel(tempDir, async () => ({ exit: 0, text: 'second' }), log2)
-    assert.equal(channel2.state, 'other')
-    assert.ok(!channel2.ours())
-
-    // The first channel still works
-    assert.ok(channel1.ours())
-
-    await channel1.close()
-    await channel2.close()
-    channel = null
-  })
-
-  test('a client with a wrong secret is dropped (criterion 8)', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-
-    const socketPath = path.join(tempDir, 'worker.sock')
-    const wrongSecret = '0'.repeat(64)
-
-    const result = await talkValid(socketPath, wrongSecret, { v: 1, command: 'people' })
-    assert.equal(result, 'closed')
-  })
-
-  test('a request cut in two writes works', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-
-    const secretPath = path.join(tempDir, 'secret')
-    const secret = fs.readFileSync(secretPath, 'utf8')
-    const socketPath = path.join(tempDir, 'worker.sock')
-
-    const result = await talkValid(socketPath, secret, { v: 1, command: 'people', terminal: null })
-    assert.equal((result as { exit: number }).exit, 0)
-  })
-
-  test('a client that sends nothing is closed', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-
-    const socketPath = path.join(tempDir, 'worker.sock')
-    const client = new Socket()
-
-    await new Promise<void>((resolve) => {
-      client.connect(socketPath, () => {
-        // Send nothing, wait for timeout or close
-        setTimeout(() => {
-          client.destroy()
-          resolve()
-        }, 100)
-      })
-      client.on('error', () => resolve())
-    })
-  })
-
-  test('262,145 bytes is refused (256 KiB limit)', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-
-    const socketPath = path.join(tempDir, 'worker.sock')
-    const client = new Socket()
-
-    await new Promise<void>((resolve) => {
-      client.connect(socketPath, () => {
-        // Send more than 256 KiB
-        const bigData = 'x'.repeat(262145) + '\n'
-        client.write(bigData)
-      })
-      client.on('close', () => resolve())
-      client.on('error', () => resolve())
-      setTimeout(() => {
-        client.destroy()
-        resolve()
-      }, 500)
-    })
-  })
-
-  test('a handler that throws: the next request still works', async () => {
-    let calls = 0
-    const { log } = logSink()
-    channel = await openChannel(
-      tempDir,
-      async () => {
-        calls++
-        if (calls === 1) throw new Error('handler error')
-        return { exit: 0, text: 'ok' }
-      },
-      log
-    )
-
-    const secretPath = path.join(tempDir, 'secret')
-    const secret = fs.readFileSync(secretPath, 'utf8')
-    const socketPath = path.join(tempDir, 'worker.sock')
-
-    // First request triggers error
-    await talkValid(socketPath, secret, { v: 1, command: 'people', terminal: null })
-
-    // Second request works
-    const result2 = await talkValid(socketPath, secret, { v: 1, command: 'people', terminal: null })
-    assert.equal((result2 as { exit: number }).exit, 0)
-  })
-
-  test('the ninth connection is closed at once', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-
-    const socketPath = path.join(tempDir, 'worker.sock')
-    const clients: Socket[] = []
-
-    // Open 8 connections
-    for (let i = 0; i < 8; i++) {
-      const client = new Socket()
-      await new Promise<void>((resolve, reject) => {
-        const t = setTimeout(() => reject(new Error('connect timeout')), 1000)
-        client.connect(socketPath, () => {
-          clearTimeout(t)
-          resolve()
-        })
-        client.on('error', (e) => {
-          clearTimeout(t)
-          reject(e)
-        })
-      })
-      clients.push(client)
-    }
-
-    // The 9th should be closed immediately
-    const ninthClient = new Socket()
-    const ninthResult = await new Promise<'closed' | 'stayed'>((resolve) => {
-      const stayTimer = setTimeout(() => resolve('stayed'), 200)
-      ninthClient.on('close', () => {
-        clearTimeout(stayTimer)
-        resolve('closed')
-      })
-      ninthClient.on('error', () => {
-        clearTimeout(stayTimer)
-        resolve('closed')
-      })
-      ninthClient.connect(socketPath)
-    })
-
-    // Clean up
-    for (const c of clients) c.destroy()
-    ninthClient.destroy()
-
-    assert.equal(ninthResult, 'closed')
-  })
-
-  test('a v that is not 1 gets the update message', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-
-    const socketPath = path.join(tempDir, 'worker.sock')
-
-    // Send a request with v: 2
-    const result = await new Promise<{ exit: number; text: string } | 'closed'>((resolve) => {
-      const client = new Socket()
-      let data = ''
-
-      const timeout = setTimeout(() => {
-        client.destroy()
-        resolve('closed')
-      }, 2000)
-
-      client.connect(socketPath, () => {
-        client.write(JSON.stringify({ v: 2, nonce: 'abc' }) + '\n')
-      })
-
-      client.on('data', (chunk) => {
-        data += chunk.toString()
-        if (data.includes('"exit"')) {
-          clearTimeout(timeout)
-          try {
-            const answer = JSON.parse(data.split('\n')[0])
-            resolve({ exit: answer.exit, text: answer.text })
-          } catch {
-            resolve('closed')
-          }
-          client.end()
-        }
-      })
-
-      client.on('error', () => {
-        clearTimeout(timeout)
-        resolve('closed')
-      })
-    })
-
-    assert.notEqual(result, 'closed')
-    assert.equal((result as { exit: number }).exit, 1)
-    assert.equal((result as { text: string }).text, "Press Update the agents' files in Craftar Communication.")
-  })
-
-  test('close() removes socket and secret', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-    assert.equal(channel.state, 'ours')
-
-    await channel.close()
-
-    const socketPath = path.join(tempDir, 'worker.sock')
-    const secretPath = path.join(tempDir, 'secret')
-
-    assert.ok(!fs.existsSync(socketPath), 'socket removed')
-    assert.ok(!fs.existsSync(secretPath), 'secret removed')
-    channel = null
-  })
-
-  test('ours() compares the socket inode', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'ok' }), log)
-    assert.ok(channel.ours())
-
-    // Remove and recreate socket (simulating another process)
-    const socketPath = path.join(tempDir, 'worker.sock')
-    fs.unlinkSync(socketPath)
-    fs.writeFileSync(socketPath, '')
-
-    // Now ours() should return false because inode changed
-    assert.ok(!channel.ours())
-  })
-
-  test('a valid request receives the answer', async () => {
-    const { log } = logSink()
-    channel = await openChannel(tempDir, async () => ({ exit: 0, text: 'people list' }), log)
-
-    const secretPath = path.join(tempDir, 'secret')
-    const secret = fs.readFileSync(secretPath, 'utf8')
-    const socketPath = path.join(tempDir, 'worker.sock')
-
-    const result = await talkValid(socketPath, secret, { v: 1, command: 'people', terminal: null })
-    assert.notEqual(result, 'closed')
-    assert.notEqual(result, 'timeout')
-    assert.equal((result as { exit: number }).exit, 0)
-    assert.equal((result as { text: string }).text, 'people list')
-  })
+test('close ends a connection that is still open', async (t) => {
+  const run = folder(t)
+  const { channel } = await open(t, run, undefined, { whole: 5_000, hello: 200 })
+  const c = new Client(run)
+  await c.proof(run)
+  const from = Date.now()
+  await (channel as Channel).close()
+  await c.closed
+  assert.ok(Date.now() - from < 1_000)
 })

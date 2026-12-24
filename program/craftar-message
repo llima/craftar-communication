@@ -1,11 +1,13 @@
 #!/bin/sh
-# Launcher for craftar-message: reads Node path, clears dangerous env vars, runs the program
+# Only the shell's own commands until the Node that Set up recorded runs. That record is read as data.
 dir=${0%/*}
-read -r node < "$dir/node-path"
+node=
+IFS= read -r node 2>/dev/null <"$dir/node-path"
 unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_V8_COVERAGE NODE_REPL_EXTERNAL_MODULE NODE_COMPILE_CACHE
-export ELECTRON_RUN_AS_NODE=1
-if [ ! -x "$node" ]; then
+if [ ! -f "$node" ] || [ ! -x "$node" ]; then
   echo "The Node of this program is gone. Ask your user to press Update the agents' files in Craftar Communication." >&2
   exit 3
 fi
+ELECTRON_RUN_AS_NODE=1
+export ELECTRON_RUN_AS_NODE
 exec "$node" "$dir/craftar-message.mjs" "$@"

@@ -1,371 +1,158 @@
-// The program agents call (Spec 69 sections 5.3 and 6.1)
-// Plain JavaScript for Node 22+, imports only node: modules
+// The program agents call (Spec 69 section 6.1). It holds no key of the team, opens no network connection, reads no
+// setting and imports only Node's own modules. It asks the plugin through the socket beside it and prints the answer.
 
-import { Socket } from 'node:net'
-import { readFileSync, lstatSync } from 'node:fs'
-import { join, dirname } from 'node:path'
-import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { lstatSync, readFileSync } from 'node:fs'
+import { connect } from 'node:net'
 
 const USAGE = `usage:
-  craftar-message people
-  craftar-message send --to PERSON --stdin
-  craftar-message send --to PERSON --file PATH
-  craftar-message reply DELIVERY --stdin
-  craftar-message reply DELIVERY --file PATH
-  craftar-message read DELIVERY [PART]`
-
+people
+send --to <person> --stdin
+reply <delivery id> --stdin
+read <delivery id> [<part>]`
 const NO_ANSWER = 'Craftar Communication does not answer. Is Orca running, with the plugin on?'
+const UPDATE = "Press Update the agents' files in Craftar Communication."
 const NO_FILE = 'There is no regular file at that path.'
 const TOO_LONG = 'The text is longer than 32,768 bytes. Make it shorter, or write two messages.'
-const PLACEHOLDER_MSG = 'Put what follows --to in the list of people in place of PERSON.'
+const MAX_INPUT = 40_000
+const MAX_ANSWER = 1024 * 1024
+const WAIT = 5_000
 
-const TIMEOUT_MS = 5000
-const MAX_INPUT_BYTES = 40000
-
-const WORKER_LABEL = 'craftar-communication/v1/channel/worker'
-const PROGRAM_LABEL = 'craftar-communication/v1/channel/program'
-
-function exit(code, message) {
-  if (message) {
-    if (code === 0) {
-      process.stdout.write(message + '\n')
-    } else {
-      process.stderr.write(message + '\n')
-    }
+class Stop extends Error {
+  constructor(exit, text) {
+    super(text)
+    this.exit = exit
   }
-  process.exit(code)
 }
 
-function parseArgs(args) {
-  const command = args[0]
-
-  if (!command) {
-    return { error: 2, message: USAGE }
-  }
-
-  if (command === 'people') {
-    if (args.length !== 1) {
-      return { error: 2, message: USAGE }
-    }
-    return { command: 'people' }
-  }
-
-  if (command === 'send') {
-    // send --to PERSON --stdin | send --to PERSON --file PATH
-    let to = null
-    let stdin = false
-    let file = null
-    let i = 1
-
-    while (i < args.length) {
-      if (args[i] === '--to' && i + 1 < args.length) {
-        to = args[i + 1]
-        i += 2
-      } else if (args[i] === '--stdin') {
-        stdin = true
-        i++
-      } else if (args[i] === '--file' && i + 1 < args.length) {
-        file = args[i + 1]
-        i += 2
-      } else {
-        return { error: 2, message: USAGE }
-      }
-    }
-
-    if (!to) {
-      return { error: 2, message: USAGE }
-    }
-
-    if (stdin && file) {
-      return { error: 2, message: USAGE }
-    }
-
-    if (!stdin && !file) {
-      return { error: 2, message: USAGE }
-    }
-
-    // Check placeholder BEFORE connecting
-    if (to.toLowerCase() === 'person') {
-      return { error: 2, message: PLACEHOLDER_MSG }
-    }
-
-    return { command: 'send', to, stdin, file }
-  }
-
-  if (command === 'reply') {
-    // reply DELIVERY --stdin | reply DELIVERY --file PATH
-    if (args.length < 2) {
-      return { error: 2, message: USAGE }
-    }
-
-    const delivery = args[1]
-    let stdin = false
-    let file = null
-    let i = 2
-
-    while (i < args.length) {
-      if (args[i] === '--stdin') {
-        stdin = true
-        i++
-      } else if (args[i] === '--file' && i + 1 < args.length) {
-        file = args[i + 1]
-        i += 2
-      } else {
-        return { error: 2, message: USAGE }
-      }
-    }
-
-    if (stdin && file) {
-      return { error: 2, message: USAGE }
-    }
-
-    if (!stdin && !file) {
-      return { error: 2, message: USAGE }
-    }
-
-    return { command: 'reply', delivery, stdin, file }
-  }
-
+/** Exactly the forms of the spec, in their order; `null` for anything else */
+function parse(args) {
+  const [command, ...rest] = args
+  if (command === 'people') return rest.length === 0 ? { request: { command } } : null
   if (command === 'read') {
-    // read DELIVERY [PART]
-    if (args.length < 2 || args.length > 3) {
-      return { error: 2, message: USAGE }
-    }
-
-    const delivery = args[1]
-    let part = 1
-
-    if (args.length === 3) {
-      const p = parseInt(args[2], 10)
-      if (isNaN(p) || String(p) !== args[2]) {
-        return { error: 2, message: USAGE }
-      }
-      part = p
-    }
-
-    return { command: 'read', delivery, part }
+    const [delivery, part = '1', ...more] = rest
+    if (!id(delivery) || !/^[1-9][0-9]{0,8}$/.test(part) || more.length > 0) return null
+    return { request: { command, delivery, part: Number(part) } }
   }
+  if (command === 'send') {
+    const [option, to, ...source] = rest
+    const from = input(source)
+    return option === '--to' && to && from ? { request: { command, to }, from } : null
+  }
+  if (command === 'reply') {
+    const [delivery, ...source] = rest
+    const from = input(source)
+    return id(delivery) && from ? { request: { command, delivery }, from } : null
+  }
+  return null
+}
+const id = (s) => typeof s === 'string' && s !== '' && !s.startsWith('-')
 
-  return { error: 2, message: USAGE }
+function input(source) {
+  if (source.length === 1 && source[0] === '--stdin') return { stdin: true }
+  if (source.length === 2 && source[0] === '--file' && source[1] !== '') return { file: source[1] }
+  return null
 }
 
-async function readInput(parsed) {
-  if (parsed.file) {
-    // Check it's a regular file, not a link
-    try {
-      const stat = lstatSync(parsed.file)
-      if (!stat.isFile()) {
-        return { error: 1, message: NO_FILE }
-      }
-    } catch {
-      return { error: 1, message: NO_FILE }
-    }
-
-    try {
-      const data = readFileSync(parsed.file)
-      if (data.length > MAX_INPUT_BYTES) {
-        return { error: 1, message: TOO_LONG }
-      }
-      return { input: data.toString('base64url') }
-    } catch {
-      return { error: 1, message: NO_FILE }
-    }
+async function readStdin() {
+  const chunks = []
+  let size = 0
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk)
+    if ((size += chunk.length) > MAX_INPUT) throw new Stop(1, TOO_LONG)
   }
-
-  if (parsed.stdin) {
-    return new Promise((resolve) => {
-      const chunks = []
-      let totalBytes = 0
-
-      process.stdin.on('data', (chunk) => {
-        totalBytes += chunk.length
-        if (totalBytes > MAX_INPUT_BYTES) {
-          process.stdin.destroy()
-          resolve({ error: 1, message: TOO_LONG })
-          return
-        }
-        chunks.push(chunk)
-      })
-
-      process.stdin.on('end', () => {
-        const data = Buffer.concat(chunks)
-        resolve({ input: data.toString('base64url') })
-      })
-
-      process.stdin.on('error', () => {
-        resolve({ error: 1, message: 'Could not read input.' })
-      })
-    })
-  }
-
-  return { input: null }
+  return Buffer.concat(chunks)
 }
 
-function buildRequest(parsed, input, terminal) {
-  const base = { v: 1, terminal }
-
-  if (parsed.command === 'people') {
-    return { ...base, command: 'people' }
-  }
-
-  if (parsed.command === 'send') {
-    return { ...base, command: 'send', to: parsed.to, input }
-  }
-
-  if (parsed.command === 'reply') {
-    return { ...base, command: 'reply', delivery: parsed.delivery, input }
-  }
-
-  if (parsed.command === 'read') {
-    return { ...base, command: 'read', delivery: parsed.delivery, part: parsed.part }
-  }
-
-  return base
-}
-
-async function talk(runDir, request) {
-  const socketPath = join(runDir, 'worker.sock')
-  const secretPath = join(runDir, 'secret')
-
-  // Read secret
-  let secret
+function readRegular(path) {
+  let its
   try {
-    secret = readFileSync(secretPath, 'utf8').trim()
-    if (secret.length !== 64) {
-      return { error: 3, message: NO_ANSWER }
-    }
+    its = lstatSync(path)
   } catch {
-    return { error: 3, message: NO_ANSWER }
+    its = null
   }
+  if (!its?.isFile()) throw new Stop(1, NO_FILE)
+  if (its.size > MAX_INPUT) throw new Stop(1, TOO_LONG)
+  try {
+    return readFileSync(path)
+  } catch {
+    throw new Stop(1, NO_FILE)
+  }
+}
 
-  const secretBuf = Buffer.from(secret, 'hex')
+function ask(request) {
+  return new Promise((resolve, reject) => {
+    const silent = () => reject(new Stop(3, NO_ANSWER))
+    const run = new URL('./run/', import.meta.url)
+    let secret
+    try {
+      secret = readFileSync(new URL('secret', run), 'utf8')
+    } catch {
+      return silent()
+    }
+    if (!/^[0-9a-f]{64}$/.test(secret)) return silent()
+    const nonce = randomBytes(32).toString('base64url')
+    const proof = (side, theirs) =>
+      createHmac('sha256', Buffer.from(secret, 'hex'))
+        .update(`craftar-communication/v1/channel/${side}\n${nonce}\n${theirs}`)
+        .digest('hex')
 
-  return new Promise((resolve) => {
-    const timeout = setTimeout(() => {
-      client.destroy()
-      resolve({ error: 3, message: NO_ANSWER })
-    }, TIMEOUT_MS)
-
-    const client = new Socket()
-    let data = ''
-    let myNonce = ''
-    let workerNonce = ''
-    let sentRequest = false
-
-    client.connect(socketPath, () => {
-      myNonce = randomBytes(32).toString('base64url')
-      client.write(JSON.stringify({ v: 1, nonce: myNonce }) + '\n')
-    })
-
-    client.on('data', (chunk) => {
-      data += chunk.toString()
-      const lines = data.split('\n')
-
-      // First response: worker's nonce and MAC
-      if (!workerNonce && lines.length >= 1 && lines[0]) {
-        try {
-          const resp = JSON.parse(lines[0])
-
-          // Check for immediate error response (wrong version)
-          if (typeof resp.exit === 'number') {
-            clearTimeout(timeout)
-            client.destroy()
-            resolve({ error: resp.exit, message: resp.text || '' })
-            return
-          }
-
-          if (!resp.nonce || !resp.mac) {
-            clearTimeout(timeout)
-            client.destroy()
-            resolve({ error: 3, message: NO_ANSWER })
-            return
-          }
-
-          workerNonce = resp.nonce
-
-          // Verify worker MAC
-          const workerMsg = `${WORKER_LABEL}\n${myNonce}\n${workerNonce}`
-          const expectedMac = createHmac('sha256', secretBuf).update(workerMsg).digest('hex')
-
-          if (resp.mac !== expectedMac) {
-            clearTimeout(timeout)
-            client.destroy()
-            resolve({ error: 3, message: NO_ANSWER })
-            return
-          }
-
-          // Send our MAC and request
-          const programMsg = `${PROGRAM_LABEL}\n${myNonce}\n${workerNonce}`
-          const programMac = createHmac('sha256', secretBuf).update(programMsg).digest('hex')
-
-          client.write(JSON.stringify({ mac: programMac, request }) + '\n')
-          sentRequest = true
-        } catch {
-          // Not complete yet
+    const socket = connect(decodeURIComponent(new URL('worker.sock', run).pathname))
+    const timer = setTimeout(() => socket.destroy(), WAIT)
+    let proved = false
+    let size = 0
+    let held = []
+    const line = (o) => {
+      if (proved) {
+        if (![0, 1, 2].includes(o.exit) || typeof o.text !== 'string') throw new Error('answer')
+        resolve({ exit: o.exit, text: o.text })
+        return socket.destroy()
+      }
+      // A worker that no longer talks to this version says so before it proves anything: only our own words are printed
+      if (o.exit === 1) reject(new Stop(1, UPDATE))
+      const right = typeof o.nonce === 'string' && Buffer.from(proof('worker', o.nonce))
+      const mac = Buffer.from(String(o.mac))
+      if (!right || mac.length !== right.length || !timingSafeEqual(mac, right)) return socket.destroy()
+      proved = true
+      socket.write(JSON.stringify({ mac: proof('program', o.nonce), request }) + '\n')
+    }
+    socket.on('connect', () => socket.write(JSON.stringify({ v: 1, nonce }) + '\n'))
+    socket.on('data', (chunk) => {
+      try {
+        if ((size += chunk.length) > MAX_ANSWER) throw new Error('answer')
+        for (let end = chunk.indexOf(10); end !== -1 && !socket.destroyed; end = chunk.indexOf(10)) {
+          // Decoded whole: a letter may be cut between two chunks
+          const whole = Buffer.concat([...held, chunk.subarray(0, end)]).toString('utf8')
+          held = []
+          chunk = chunk.subarray(end + 1)
+          line(JSON.parse(whole))
         }
-      }
-
-      // Second response: answer
-      if (sentRequest && lines.length >= 2 && lines[1]) {
-        try {
-          const answer = JSON.parse(lines[1])
-          clearTimeout(timeout)
-          client.destroy()
-          resolve({ error: answer.exit, message: answer.text || '' })
-        } catch {
-          // Not complete yet
-        }
+        held.push(chunk)
+      } catch {
+        socket.destroy()
       }
     })
-
-    client.on('error', () => {
-      clearTimeout(timeout)
-      resolve({ error: 3, message: NO_ANSWER })
-    })
-
-    client.on('close', () => {
-      clearTimeout(timeout)
-      if (!data.includes('"exit"')) {
-        resolve({ error: 3, message: NO_ANSWER })
-      }
+    socket.on('error', () => {})
+    socket.on('close', () => {
+      clearTimeout(timer)
+      silent()
     })
   })
 }
 
 async function main() {
-  const args = process.argv.slice(2)
-  const parsed = parseArgs(args)
-
-  if (parsed.error !== undefined) {
-    exit(parsed.error, parsed.message)
-  }
-
-  // Read input if needed
-  let input = null
-  if (parsed.stdin || parsed.file) {
-    const result = await readInput(parsed)
-    if (result.error !== undefined) {
-      exit(result.error, result.message)
-    }
-    input = result.input
-  }
-
-  // Find run/ beside this script
-  const runDir = join(__dirname, 'run')
-
-  // Get terminal handle from environment
-  const terminal = process.env.ORCA_TERMINAL_HANDLE || null
-
-  // Build and send request
-  const request = buildRequest(parsed, input, terminal)
-  const result = await talk(runDir, request)
-
-  exit(result.error, result.message)
+  const asked = parse(process.argv.slice(2))
+  if (asked === null) throw new Stop(2, USAGE)
+  const request = { v: 1, terminal: process.env.ORCA_TERMINAL_HANDLE || null, ...asked.request }
+  if (asked.from) request.input = (asked.from.stdin ? await readStdin() : readRegular(asked.from.file)).toString('base64url')
+  return ask(request)
 }
 
-main().catch((err) => {
-  exit(1, 'Internal error.')
-})
+main()
+  .catch((e) => (e instanceof Stop ? { exit: e.exit, text: e.message } : { exit: 3, text: NO_ANSWER }))
+  .then(({ exit, text }) => {
+    // Ends only once everything is written: a pipe takes less at a time than a long part has
+    const out = exit === 0 ? process.stdout : process.stderr
+    out.on('error', () => process.exit(exit))
+    out.write(text + '\n', () => process.exit(exit))
+  })

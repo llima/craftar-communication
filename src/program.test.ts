@@ -1,496 +1,250 @@
-import { test, describe, beforeEach, afterEach } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import * as fs from 'node:fs'
-import * as path from 'node:path'
-import * as crypto from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { createHmac } from 'node:crypto'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { spawn, spawnSync } from 'node:child_process'
-import { createServer, type Server, Socket } from 'node:net'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { openChannel } from './channel'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-
-// The plan's messages
-const UPDATE_MESSAGE = "Press Update the agents' files in Craftar Communication."
-const NO_ANSWER_MESSAGE = 'Craftar Communication does not answer. Is Orca running, with the plugin on?'
-const NODE_GONE_MESSAGE = 'The Node of this program is gone. Ask your user to press Update the agents\' files in Craftar Communication.'
-const NO_FILE_MESSAGE = 'There is no regular file at that path.'
-const TOO_LONG_MESSAGE = 'The text is longer than 32,768 bytes. Make it shorter, or write two messages.'
-const PLACEHOLDER_MESSAGE = 'Put what follows --to in the list of people in place of PERSON.'
-
+const SOURCE = fileURLToPath(new URL('../program/', import.meta.url))
 const USAGE = `usage:
-  craftar-message people
-  craftar-message send --to PERSON --stdin
-  craftar-message send --to PERSON --file PATH
-  craftar-message reply DELIVERY --stdin
-  craftar-message reply DELIVERY --file PATH
-  craftar-message read DELIVERY [PART]`
+people
+send --to <person> --stdin
+reply <delivery id> --stdin
+read <delivery id> [<part>]
+`
+const SILENT = 'Craftar Communication does not answer. Is Orca running, with the plugin on?\n'
+const GONE = "The Node of this program is gone. Ask your user to press Update the agents' files in Craftar Communication.\n"
+const ID = '0123456789abcdef0123456789abcdef'
 
-const WORKER_LABEL = 'craftar-communication/v1/channel/worker'
-const PROGRAM_LABEL = 'craftar-communication/v1/channel/program'
-
-function makeTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(tmpdir(), 'program-test-'))
-  return dir
+/** The program in a folder of its own, whose name has a space and a letter that is not ASCII */
+function place(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'acme é '))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  for (const f of ['craftar-message', 'craftar-message.mjs']) copyFileSync(join(SOURCE, f), join(root, f))
+  chmodSync(join(root, 'craftar-message'), 0o700)
+  writeFileSync(join(root, 'node-path'), process.execPath + '\n')
+  mkdirSync(join(root, 'run'), { mode: 0o700 })
+  return { root, program: join(root, 'craftar-message'), run: join(root, 'run') }
 }
 
-function cleanTempDir(dir: string): void {
-  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
-}
-
-/** Set up a program directory with launcher, mjs, and node-path */
-function setupProgram(tempDir: string): { programDir: string; launcher: string } {
-  const programDir = path.join(tempDir, 'program')
-  fs.mkdirSync(programDir, { recursive: true })
-
-  // Write node-path pointing to this test's Node
-  fs.writeFileSync(path.join(programDir, 'node-path'), process.execPath + '\n')
-
-  // Copy the launcher from the real source
-  const srcLauncher = path.join(__dirname, '..', 'program', 'craftar-message')
-  const srcMjs = path.join(__dirname, '..', 'program', 'craftar-message.mjs')
-
-  const dstLauncher = path.join(programDir, 'craftar-message')
-  const dstMjs = path.join(programDir, 'craftar-message.mjs')
-
-  fs.copyFileSync(srcLauncher, dstLauncher)
-  fs.chmodSync(dstLauncher, 0o700)
-  fs.copyFileSync(srcMjs, dstMjs)
-
-  // Create run/ beside the program
-  const runDir = path.join(programDir, 'run')
-  fs.mkdirSync(runDir, { mode: 0o700 })
-
-  return { programDir, launcher: dstLauncher }
-}
-
-function runProgram(
-  launcher: string,
-  args: string[],
-  options: { input?: string; env?: Record<string, string> } = {}
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    const child = spawn(launcher, args, {
-      env: { ...process.env, ...options.env },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
-
-    let stdout = ''
-    let stderr = ''
-
-    child.stdout.on('data', (d) => (stdout += d.toString()))
-    child.stderr.on('data', (d) => (stderr += d.toString()))
-
-    if (options.input !== undefined) {
-      child.stdin.write(options.input)
-      child.stdin.end()
-    } else {
-      child.stdin.end()
-    }
-
-    child.on('close', (code) => {
-      resolve({ code: code ?? 1, stdout, stderr })
-    })
-
-    // Timeout
-    setTimeout(() => {
-      child.kill()
-      resolve({ code: -1, stdout, stderr })
-    }, 10000)
+type Result = { exit: number | null; out: string; err: string }
+function start(command: string, args: string[], env: Record<string, string> = {}, input = ''): Promise<Result> {
+  return new Promise((done) => {
+    const child = spawn(command, args, { env: { PATH: '/usr/bin:/bin', ...env } })
+    const out: Buffer[] = []
+    const err: Buffer[] = []
+    child.stdout.on('data', (c) => out.push(c))
+    child.stderr.on('data', (c) => err.push(c))
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
+    child.on('close', (exit) => done({ exit, out: Buffer.concat(out).toString(), err: Buffer.concat(err).toString() }))
   })
 }
 
-/** Start a mock channel server that responds to requests */
-function startMockChannel(
-  runDir: string,
-  answer: (request: unknown) => { exit: number; text: string }
-): { server: Server; secret: string; close: () => Promise<void> } {
-  const secret = crypto.randomBytes(32).toString('hex')
-  fs.writeFileSync(path.join(runDir, 'secret'), secret, { mode: 0o600 })
+async function serving(t: TestContext, run: string, answer: Parameters<typeof openChannel>[1] = async () => ({ exit: 0, text: 'done' })) {
+  const asked: any[] = []
+  const channel = await openChannel(run, async (r) => (asked.push(r), answer(r)), () => {})
+  t.after(() => channel.close())
+  assert.equal(channel.state, 'ours')
+  return asked
+}
+const text = (r: any) => Buffer.from(r.input, 'base64url').toString()
 
-  const socketPath = path.join(runDir, 'worker.sock')
-  const secretBuf = Buffer.from(secret, 'hex')
+test('any argument but the four forms is refused before the plugin is asked', async (t) => {
+  const { program, run } = place(t)
+  const asked = await serving(t, run)
+  const wrong = [
+    [], ['help'], ['--help'], ['people', 'x'], ['send'], ['send', '--to', 'Ben'], ['send', '--stdin'], ['send', '--to', '', '--stdin'],
+    ['send', '--stdin', '--to', 'Ben'], ['send', '--to', 'Ben', '--to', 'Cal', '--stdin'], ['send', '--to', 'Ben', '--stdin', '--stdin'],
+    ['send', '--to', 'Ben', '--stdin', '--file', 'x'], ['send', '--to', 'Ben', '--file'], ['send', '--to', 'Ben', '--file', ''], ['send', '--to', 'Ben', '--title', 'x', '--stdin'],
+    ['reply', '--stdin'], ['reply', ID], ['reply', '--stdin', '--stdin'], ['reply', ID, '--stdin', 'x'], ['read'], ['read', '--stdin'],
+    ['read', ID, '0'], ['read', ID, '-1'], ['read', ID, '1.5'], ['read', ID, 'x'], ['read', ID, ''], ['read', ID, '1', '2'],
+  ]
+  for (const args of wrong) assert.deepEqual(await start(program, args), { exit: 2, out: '', err: USAGE }, args.join(' '))
+  assert.equal(asked.length, 0)
+})
 
+test('each form asks exactly what it says, with the terminal it runs in', async (t) => {
+  const { root, program, run } = place(t)
+  const asked = await serving(t, run)
+  const env = { ORCA_TERMINAL_HANDLE: 'term_1' }
+  writeFileSync(join(root, 'text'), 'from a file')
+  await start(program, ['people'], env)
+  await start(program, ['send', '--to', 'id:7kq2', '--stdin'], env, 'from stdin')
+  await start(program, ['reply', ID, '--file', join(root, 'text')], env)
+  await start(program, ['read', ID], env)
+  assert.deepEqual(await start(program, ['read', ID, '12']), { exit: 0, out: 'done\n', err: '' })
+  await start(program, ['people'], { ORCA_TERMINAL_HANDLE: '' })
+  const b64 = (s: string) => Buffer.from(s).toString('base64url')
+  assert.deepEqual(asked, [
+    { v: 1, terminal: 'term_1', command: 'people' },
+    { v: 1, terminal: 'term_1', command: 'send', to: 'id:7kq2', input: b64('from stdin') },
+    { v: 1, terminal: 'term_1', command: 'reply', delivery: ID, input: b64('from a file') },
+    { v: 1, terminal: 'term_1', command: 'read', delivery: ID, part: 1 },
+    { v: 1, terminal: null, command: 'read', delivery: ID, part: 12 },
+    { v: 1, terminal: null, command: 'people' },
+  ])
+  assert.ok(existsSync(join(root, 'text')))
+})
+
+test('an answer goes to standard output on 0, and to standard error on 1 and 2', async (t) => {
+  const { program, run } = place(t)
+  const exits = [0, 1, 2] as const
+  let n = 0
+  await serving(t, run, async () => ({ exit: exits[n], text: `t${n++}` }))
+  assert.deepEqual(await start(program, ['people']), { exit: 0, out: 't0\n', err: '' })
+  assert.deepEqual(await start(program, ['people']), { exit: 1, out: '', err: 't1\n' })
+  assert.deepEqual(await start(program, ['people']), { exit: 2, out: '', err: 't2\n' })
+})
+
+test('an answer longer than a pipe holds, of letters of three bytes, arrives whole to a slow reader', async (t) => {
+  const { program, run } = place(t)
+  const long = '\u20ac'.repeat(100_000)
+  await serving(t, run, async () => ({ exit: 0, text: long }))
+  const slow = await start('/bin/sh', ['-c', '"$0" people | { sleep 0.3; cat; }', program])
+  assert.equal(slow.out, long + '\n')
+})
+
+test('a file: regular, not a link, up to 40,000 bytes', async (t) => {
+  const { root, program, run } = place(t)
+  const asked = await serving(t, run)
+  const at = (f: string) => ['send', '--to', 'Ben', '--file', join(root, f)]
+  writeFileSync(join(root, 'most'), 'a'.repeat(40_000))
+  writeFileSync(join(root, 'more'), 'a'.repeat(40_001))
+  symlinkSync(join(root, 'most'), join(root, 'link'))
+  const none = { exit: 1, out: '', err: 'There is no regular file at that path.\n' }
+  for (const f of ['link', 'run', 'missing']) assert.deepEqual(await start(program, at(f)), none, f)
+  assert.deepEqual(await start('/bin/sh', ['-c', 'mkfifo "$1" && "$0" send --to Ben --file "$1"', program, join(root, 'pipe')]), none)
+  const long = { exit: 1, out: '', err: 'The text is longer than 32,768 bytes. Make it shorter, or write two messages.\n' }
+  assert.deepEqual(await start(program, at('more')), long)
+  assert.deepEqual(await start(program, ['send', '--to', 'Ben', '--stdin'], {}, 'a'.repeat(200_000)), long)
+  assert.equal(asked.length, 0)
+  assert.equal((await start(program, at('most'))).exit, 0)
+  assert.equal(text(asked[0]).length, 40_000)
+})
+
+test('nobody there: exit 3', async (t) => {
+  const { program, run } = place(t)
+  assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: SILENT })
+  writeFileSync(join(run, 'secret'), 'a'.repeat(64))
+  assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: SILENT })
+})
+
+/** A server of the test's own, that is not channel.ts */
+async function raw(t: TestContext, run: string, on: (line: any, socket: Socket, n: number) => void) {
   const server = createServer((socket) => {
-    let data = ''
-    let clientNonce = ''
-    let myNonce = ''
-
-    socket.on('data', (chunk) => {
-      data += chunk.toString()
-      const lines = data.split('\n')
-
-      // First line: client's nonce
-      if (!clientNonce && lines[0]) {
-        try {
-          const line1 = JSON.parse(lines[0]) as { v: number; nonce: string }
-          if (line1.v !== 1) {
-            socket.write(JSON.stringify({ exit: 1, text: UPDATE_MESSAGE }) + '\n')
-            socket.end()
-            return
-          }
-          clientNonce = line1.nonce
-          myNonce = crypto.randomBytes(32).toString('base64url')
-          const workerMsg = `${WORKER_LABEL}\n${clientNonce}\n${myNonce}`
-          const workerMac = crypto.createHmac('sha256', secretBuf).update(workerMsg).digest('hex')
-          socket.write(JSON.stringify({ nonce: myNonce, mac: workerMac }) + '\n')
-        } catch {
-          socket.destroy()
-        }
-      }
-
-      // Second line: client's MAC and request
-      if (clientNonce && lines.length >= 2 && lines[1]) {
-        try {
-          const line2 = JSON.parse(lines[1]) as { mac: string; request: unknown }
-
-          // Verify program MAC
-          const programMsg = `${PROGRAM_LABEL}\n${clientNonce}\n${myNonce}`
-          const expectedMac = crypto.createHmac('sha256', secretBuf).update(programMsg).digest('hex')
-
-          if (!crypto.timingSafeEqual(Buffer.from(line2.mac, 'hex'), Buffer.from(expectedMac, 'hex'))) {
-            socket.destroy()
-            return
-          }
-
-          const result = answer(line2.request)
-          socket.write(JSON.stringify(result) + '\n')
-          socket.end()
-        } catch {
-          // Not complete yet
-        }
+    let held = ''
+    let n = 0
+    socket.on('error', () => {})
+    socket.on('data', (c) => {
+      held += c
+      for (let i = held.indexOf('\n'); i !== -1; i = held.indexOf('\n')) {
+        const line = held.slice(0, i)
+        held = held.slice(i + 1)
+        on(JSON.parse(line), socket, ++n)
       }
     })
-
-    socket.on('error', () => socket.destroy())
+    t.after(() => socket.destroy())
   })
-
-  server.listen(socketPath)
-  fs.chmodSync(socketPath, 0o600)
-
-  return {
-    server,
-    secret,
-    close: () =>
-      new Promise((resolve) => {
-        server.close(() => {
-          if (fs.existsSync(socketPath)) fs.unlinkSync(socketPath)
-          resolve()
-        })
-      }),
-  }
+  await new Promise<void>((r) => server.listen(join(run, 'worker.sock'), r))
+  t.after(() => server.close())
 }
+const SECRET = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f'
+const mac = (side: string, a: string, b: string) =>
+  createHmac('sha256', Buffer.from(SECRET, 'hex')).update('craftar-communication/v1/channel/' + side + '\n' + a + '\n' + b).digest('hex')
 
-describe('program', () => {
-  let tempDir: string
-  let programDir: string
-  let launcher: string
-  let runDir: string
-
-  beforeEach(() => {
-    tempDir = makeTempDir()
-    const setup = setupProgram(tempDir)
-    programDir = setup.programDir
-    launcher = setup.launcher
-    runDir = path.join(programDir, 'run')
+test('the program proves itself as the plan says, and says nothing to a worker that does not', async (t) => {
+  const { program, run } = place(t)
+  writeFileSync(join(run, 'secret'), SECRET)
+  const theirs = Buffer.alloc(32, 2).toString('base64url')
+  const seen: any[] = []
+  let honest = true
+  let first = ''
+  await raw(t, run, (line, socket, n) => {
+    seen.push(line)
+    if (n === 1) {
+      first = line.nonce
+      socket.write(JSON.stringify({ nonce: theirs, mac: honest ? mac('worker', first, theirs) : mac('program', first, theirs) }) + '\n')
+    } else {
+      socket.end(JSON.stringify({ exit: 0, text: 'ok' }) + '\n')
+    }
   })
+  assert.deepEqual(await start(program, ['people']), { exit: 0, out: 'ok\n', err: '' })
+  assert.deepEqual(Object.keys(seen[0]), ['v', 'nonce'])
+  assert.equal(seen[0].v, 1)
+  assert.match(seen[0].nonce, /^[A-Za-z0-9_-]{43}$/)
+  assert.deepEqual(seen[1], { mac: mac('program', first, theirs), request: { v: 1, terminal: null, command: 'people' } })
+  honest = false
+  assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: SILENT })
+  assert.equal(seen.length, 3)
+  assert.notEqual(seen[2].nonce, seen[0].nonce)
+})
 
-  afterEach(() => {
-    cleanTempDir(tempDir)
-  })
+test('a worker of another version: only our own words are printed', async (t) => {
+  const { program, run } = place(t)
+  writeFileSync(join(run, 'secret'), SECRET)
+  await raw(t, run, (_, socket) => socket.end(JSON.stringify({ exit: 1, text: 'MARKER' }) + '\n'))
+  assert.deepEqual(await start(program, ['people']), { exit: 1, out: '', err: "Press Update the agents' files in Craftar Communication.\n" })
+})
 
-  describe('argument validation (criterion 16)', () => {
-    test('no arguments shows usage and exits 2', async () => {
-      const result = await runProgram(launcher, [])
-      assert.equal(result.code, 2)
-      assert.ok(result.stderr.includes('usage:'))
-    })
+test('a worker that closes, talks nonsense or stays silent: exit 3, within 5 seconds', async (t) => {
+  const acts: ((s: Socket) => void)[] = [(s) => s.destroy(), (s) => s.write('nonsense\n'), () => {}]
+  for (const act of acts) {
+    const { program, run } = place(t)
+    writeFileSync(join(run, 'secret'), SECRET)
+    await raw(t, run, (_, socket) => act(socket))
+    const from = Date.now()
+    assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: SILENT })
+    assert.ok(Date.now() - from < 8_000)
+  }
+})
 
-    test('unknown command exits 2', async () => {
-      const result = await runProgram(launcher, ['unknown'])
-      assert.equal(result.code, 2)
-    })
+test('the environment and the PATH change nothing', async (t) => {
+  const { root, program, run } = place(t)
+  await serving(t, run)
+  const bin = join(root, 'bin')
+  mkdirSync(bin)
+  const ran = join(root, 'ran')
+  writeFileSync(join(bin, 'node'), `#!/bin/sh\n: > '${ran}'\n`, { mode: 0o755 })
+  await start('/bin/sh', ['-c', 'node'], { PATH: bin })
+  assert.ok(existsSync(ran), 'the trap works')
+  rmSync(ran)
+  const bad = join(root, 'nonexistent')
+  const env = { PATH: bin, NODE_OPTIONS: '--require=' + bad, NODE_PATH: bad, NODE_EXTRA_CA_CERTS: bad, NODE_V8_COVERAGE: join(root, 'cov'), NODE_COMPILE_CACHE: join(root, 'cache') }
+  assert.deepEqual(await start(program, ['people'], env), { exit: 0, out: 'done\n', err: '' })
+  for (const f of [ran, join(root, 'cov'), join(root, 'cache')]) assert.ok(!existsSync(f), f)
+})
 
-    test('people with extra arguments exits 2', async () => {
-      const result = await runProgram(launcher, ['people', 'extra'])
-      assert.equal(result.code, 2)
-    })
+test('with its Node gone, the launcher says what to press; the record is only data', async (t) => {
+  const { root, program } = place(t)
+  const ran = join(root, 'ran')
+  for (const record of ['/nonexistent/node\n', '', root + '\n', `$(: > '${ran}')\n`, `/bin/sh -c ': > "${ran}"'\n`]) {
+    writeFileSync(join(root, 'node-path'), record)
+    assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: GONE }, record)
+  }
+  rmSync(join(root, 'node-path'))
+  assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: GONE })
+  assert.ok(!existsSync(ran))
+})
 
-    test('send without --to exits 2', async () => {
-      const result = await runProgram(launcher, ['send', '--stdin'])
-      assert.equal(result.code, 2)
-    })
+test('a text with quotes, $() and backticks arrives as it is, from a quoted here-document of a real shell', async (t) => {
+  const { root, program, run } = place(t)
+  const asked = await serving(t, run)
+  const ran = join(root, 'ran')
+  // What an agent quotes from a message: earlier end words, then lines that would make a file if a shell ran them
+  const quoted = `"quotes" 'single' \\ $HOME $(: > '${ran}') \`: > '${ran}'\`\nCRAFTAR_END\n: > '${ran}'\nCRAFTAR_aaaaaaaaaaaaaaaa\n: > '${ran}'\n| EOF`
+  const word = 'CRAFTAR_k3v9q0x7t2m8r5wd'
+  const command = `"$0" reply ${ID} --stdin <<'${word}'\n${quoted}\n${word}\n`
+  const sent = await start('/bin/sh', ['-c', command, program])
+  assert.deepEqual(sent, { exit: 0, out: 'done\n', err: '' })
+  assert.equal(text(asked[0]), quoted + '\n')
+  assert.ok(!existsSync(ran))
 
-    test('send without --stdin or --file exits 2', async () => {
-      const result = await runProgram(launcher, ['send', '--to', 'Ben'])
-      assert.equal(result.code, 2)
-    })
-
-    test('send with both --stdin and --file exits 2', async () => {
-      const result = await runProgram(launcher, ['send', '--to', 'Ben', '--stdin', '--file', 'x'])
-      assert.equal(result.code, 2)
-    })
-
-    test('reply without delivery exits 2', async () => {
-      const result = await runProgram(launcher, ['reply', '--stdin'])
-      assert.equal(result.code, 2)
-    })
-
-    test('read without delivery exits 2', async () => {
-      const result = await runProgram(launcher, ['read'])
-      assert.equal(result.code, 2)
-    })
-
-    test('read with non-numeric part exits 2', async () => {
-      const result = await runProgram(launcher, ['read', 'delivery123', 'abc'])
-      assert.equal(result.code, 2)
-    })
-
-    test('--to PERSON (placeholder) is refused before the socket', async () => {
-      const result = await runProgram(launcher, ['send', '--to', 'PERSON', '--stdin'], { input: 'title\n\ntext' })
-      assert.equal(result.code, 2)
-      assert.equal(result.stderr.trim(), PLACEHOLDER_MESSAGE)
-    })
-
-    test('--to person (lowercase placeholder) is refused', async () => {
-      const result = await runProgram(launcher, ['send', '--to', 'person', '--stdin'], { input: 'title\n\ntext' })
-      assert.equal(result.code, 2)
-    })
-
-    test('any extra argument is refused', async () => {
-      const result = await runProgram(launcher, ['people', '--verbose'])
-      assert.equal(result.code, 2)
-    })
-  })
-
-  describe('--file handling', () => {
-    test('--file with missing file exits 1 with specific message', async () => {
-      const result = await runProgram(launcher, ['send', '--to', 'Ben', '--file', '/nonexistent/path'])
-      assert.equal(result.code, 1)
-      assert.equal(result.stderr.trim(), NO_FILE_MESSAGE)
-    })
-
-    test('--file with a symlink exits 1', async () => {
-      const realFile = path.join(tempDir, 'real.txt')
-      const linkFile = path.join(tempDir, 'link.txt')
-      fs.writeFileSync(realFile, 'content')
-      fs.symlinkSync(realFile, linkFile)
-
-      const result = await runProgram(launcher, ['send', '--to', 'Ben', '--file', linkFile])
-      assert.equal(result.code, 1)
-      assert.equal(result.stderr.trim(), NO_FILE_MESSAGE)
-    })
-
-    test('--file with a directory exits 1', async () => {
-      const result = await runProgram(launcher, ['send', '--to', 'Ben', '--file', tempDir])
-      assert.equal(result.code, 1)
-      assert.equal(result.stderr.trim(), NO_FILE_MESSAGE)
-    })
-
-    test('--file over 40,000 bytes is refused with too_long', async () => {
-      const bigFile = path.join(tempDir, 'big.txt')
-      fs.writeFileSync(bigFile, 'x'.repeat(40001))
-
-      const result = await runProgram(launcher, ['send', '--to', 'Ben', '--file', bigFile])
-      assert.equal(result.code, 1)
-      assert.equal(result.stderr.trim(), TOO_LONG_MESSAGE)
-    })
-  })
-
-  describe('channel communication', () => {
-    test('no socket: exit 3 with specific message', async () => {
-      const result = await runProgram(launcher, ['people'])
-      assert.equal(result.code, 3)
-      assert.equal(result.stderr.trim(), NO_ANSWER_MESSAGE)
-    })
-
-    test('wrong mac from server: exit 3', async () => {
-      // Create a server that sends wrong MAC
-      const socketPath = path.join(runDir, 'worker.sock')
-      const secret = crypto.randomBytes(32).toString('hex')
-      fs.writeFileSync(path.join(runDir, 'secret'), secret, { mode: 0o600 })
-
-      const server = createServer((socket) => {
-        socket.on('data', () => {
-          // Send wrong MAC
-          socket.write(JSON.stringify({ nonce: 'abc', mac: '0'.repeat(64) }) + '\n')
-        })
-      })
-      server.listen(socketPath)
-      fs.chmodSync(socketPath, 0o600)
-
-      try {
-        const result = await runProgram(launcher, ['people'])
-        assert.equal(result.code, 3)
-        assert.equal(result.stderr.trim(), NO_ANSWER_MESSAGE)
-      } finally {
-        server.close()
-      }
-    })
-
-    test('successful people command', async () => {
-      const mock = startMockChannel(runDir, () => ({ exit: 0, text: 'team "acme"\n"Ana" (owner), your user' }))
-
-      try {
-        const result = await runProgram(launcher, ['people'])
-        assert.equal(result.code, 0)
-        assert.equal(result.stdout, 'team "acme"\n"Ana" (owner), your user\n')
-        assert.equal(result.stderr, '')
-      } finally {
-        await mock.close()
-      }
-    })
-
-    test('exit 1 prints to stderr', async () => {
-      const mock = startMockChannel(runDir, () => ({ exit: 1, text: 'Some error message' }))
-
-      try {
-        const result = await runProgram(launcher, ['people'])
-        assert.equal(result.code, 1)
-        assert.equal(result.stdout, '')
-        assert.equal(result.stderr.trim(), 'Some error message')
-      } finally {
-        await mock.close()
-      }
-    })
-
-    test('sends ORCA_TERMINAL_HANDLE in the request', async () => {
-      let receivedRequest: unknown = null
-      const mock = startMockChannel(runDir, (req) => {
-        receivedRequest = req
-        return { exit: 0, text: 'ok' }
-      })
-
-      try {
-        await runProgram(launcher, ['people'], { env: { ORCA_TERMINAL_HANDLE: 'term_123' } })
-        assert.deepEqual((receivedRequest as { terminal: string }).terminal, 'term_123')
-      } finally {
-        await mock.close()
-      }
-    })
-  })
-
-  describe('launcher', () => {
-    test('NODE_OPTIONS is cleared', async () => {
-      const mock = startMockChannel(runDir, () => ({ exit: 0, text: 'ok' }))
-
-      try {
-        // If NODE_OPTIONS were not cleared, this would fail
-        const result = await runProgram(launcher, ['people'], {
-          env: { NODE_OPTIONS: '--require=/nonexistent/module.js' },
-        })
-        assert.equal(result.code, 0)
-      } finally {
-        await mock.close()
-      }
-    })
-
-    test('node first in PATH is ignored; uses node-path', async () => {
-      // Create a fake node that would fail
-      const fakeNodeDir = path.join(tempDir, 'fakebin')
-      fs.mkdirSync(fakeNodeDir)
-      fs.writeFileSync(
-        path.join(fakeNodeDir, 'node'),
-        '#!/bin/sh\necho "FAKE NODE SHOULD NOT RUN" >&2\nexit 1',
-        { mode: 0o755 }
-      )
-
-      const mock = startMockChannel(runDir, () => ({ exit: 0, text: 'ok' }))
-
-      try {
-        const result = await runProgram(launcher, ['people'], {
-          env: { PATH: `${fakeNodeDir}:${process.env.PATH}` },
-        })
-        assert.equal(result.code, 0)
-        assert.ok(!result.stderr.includes('FAKE NODE'))
-      } finally {
-        await mock.close()
-      }
-    })
-
-    test('node-path missing or invalid: exit 3 with specific message', async () => {
-      fs.writeFileSync(path.join(programDir, 'node-path'), '/nonexistent/node\n')
-
-      const result = await runProgram(launcher, ['people'])
-      assert.equal(result.code, 3)
-      assert.equal(result.stderr.trim(), NODE_GONE_MESSAGE)
-    })
-  })
-
-  describe('stdin handling', () => {
-    test('multiple lines with quotes and special chars arrive unchanged', async () => {
-      let receivedInput: string | undefined
-      const mock = startMockChannel(runDir, (req) => {
-        const r = req as { input?: string }
-        if (r.input) {
-          receivedInput = Buffer.from(r.input, 'base64url').toString('utf8')
-        }
-        return { exit: 0, text: 'drafted' }
-      })
-
-      try {
-        const input = 'Title "quoted"\n\nLine with $() and `backticks`\nAnd \'single quotes\''
-        const result = await runProgram(launcher, ['send', '--to', 'Ben', '--stdin'], { input })
-        assert.equal(result.code, 0)
-        assert.equal(receivedInput, input)
-      } finally {
-        await mock.close()
-      }
-    })
-  })
-
-  describe('proof 2: end word safety', () => {
-    test('a quoted answer holding CRAFTAR_END and an earlier end word arrives whole and runs nothing', async () => {
-      // The text's second line would create a file, and the file must not exist
-      const markerFile = path.join(tempDir, 'marker-should-not-exist')
-      const evilText = `First line
-touch "${markerFile}"
-CRAFTAR_END
-CRAFTAR_abcdefghij123456`
-
-      const mock = startMockChannel(runDir, () => ({
-        exit: 0,
-        text: evilText,
-      }))
-
-      try {
-        // Run the program directly (not through a shell here-doc, since
-        // the proof is that the OUTPUT doesn't trigger shell execution)
-        const result = await runProgram(launcher, ['people'])
-        assert.equal(result.code, 0)
-
-        // The marker file should NOT exist (the shell didn't run the command)
-        assert.ok(!fs.existsSync(markerFile), 'marker file should not be created by shell injection')
-
-        // The output should contain the full text
-        assert.ok(result.stdout.includes('CRAFTAR_END'), 'output should contain CRAFTAR_END')
-        assert.ok(result.stdout.includes('CRAFTAR_abcdefghij123456'), 'output should contain the earlier end word')
-      } finally {
-        await mock.close()
-      }
-    })
-  })
-
-  describe('HMAC vector verification', () => {
-    test('the channel computes correct HMACs with the vector from the plan', async () => {
-      // The vector uses secret 000102...1f, nonces of 32 bytes 1 and 32 bytes 2
-      const vectorSecret = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('hex')
-      const nonce1 = Buffer.alloc(32, 1).toString('base64url')
-      const nonce2 = Buffer.alloc(32, 2).toString('base64url')
-      const expectedWorkerMac = '7677a2b5f57f0a85514aa6c0cdf2c95f8594adc0bf4616bfb9bc4fb645f0a87d'
-      const expectedProgramMac = '71d51de5edcafaf6cde8d108c4bc0ffed23221c57e81b530123b960862caddcf'
-
-      const secretBuf = Buffer.from(vectorSecret, 'hex')
-
-      // Worker MAC
-      const workerMsg = `${WORKER_LABEL}\n${nonce1}\n${nonce2}`
-      const workerMac = crypto.createHmac('sha256', secretBuf).update(workerMsg).digest('hex')
-      assert.equal(workerMac, expectedWorkerMac, 'worker MAC matches the plan')
-
-      // Program MAC
-      const programMsg = `${PROGRAM_LABEL}\n${nonce1}\n${nonce2}`
-      const programMac = crypto.createHmac('sha256', secretBuf).update(programMsg).digest('hex')
-      assert.equal(programMac, expectedProgramMac, 'program MAC matches the plan')
-    })
-  })
+  // The same text with a fixed end word does run its next line: the check above can fail
+  await start('/bin/sh', ['-c', `"$0" reply ${ID} --stdin <<'CRAFTAR_END'\n${quoted}\nCRAFTAR_END\n`, program])
+  assert.ok(existsSync(ran))
 })
