@@ -724,7 +724,11 @@ export class Mail {
     if (!this.waitsForRoom) return
     this.waitsForRoom = false
     // Without a connection, the next one brings them
-    void this.queue.run(() => this.sync()).catch(() => {})
+    void this.queue.run(async () => {
+      // The log may be on its way: after that reading, not without it
+      if (!this.team.following()) await this.team.catchUp()
+      await this.sync()
+    }).catch(() => {})
   }
 
   private today(): number {

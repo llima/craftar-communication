@@ -855,3 +855,14 @@ test('a period that a record says ended in the far future ended when it came', a
   await p.team.catchUp()
   assert.deepEqual(p.team.periods(), [{ days: 30, to: AT }])
 })
+
+test('a later reading with no head of its own does not forget the one that ready gave', async () => {
+  const { t, ana } = await acme()
+  const p = await plugin(t, ana)
+  await p.team.catchUp(t.state.seq)
+  await p.team.catchUp(t.state.seq + 1).catch(() => {})
+  assert.equal(p.team.following(), false)
+  p.team.load()
+  await p.team.catchUp().catch(() => {})
+  assert.equal((p.team as any).head, t.state.seq + 1)
+})

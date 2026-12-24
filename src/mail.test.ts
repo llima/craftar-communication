@@ -1242,3 +1242,23 @@ test('when the numbers of a restored service start lower, a removal counts from 
   await p.mail.event({ ...(s.message(late) as any), event: 2 })
   assert.deepEqual([p.news.length, p.mail.item(late.id)], [known, null])
 })
+
+test('room that comes while the log is read again: the messages that waited still come, and the live ones after', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const real = p.store.messages.put.bind(p.store.messages)
+  let room = 1
+  p.store.messages.put = async (k, pinned) => (room-- > 0 ? real(k, pinned) : false)
+  const [a, b, c] = [await write(t, ben, ana.person), await write(t, ben, ana.person), await write(t, ben, ana.person)]
+  s.message(a)
+  s.message(b)
+  await p.resume()
+  s.before = async (f) => { if (f.type === 'log') await soon(15) }
+  const reading = p.team.catchUp()
+  await soon(2)
+  room = 9
+  await p.mail.aside(a.id)
+  await reading
+  await soon(40)
+  await p.mail.event(s.message(c))
+  assert.deepEqual(p.news.map((i) => i.id), [a.id, b.id, c.id])
+})
