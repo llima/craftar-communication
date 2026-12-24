@@ -1,12 +1,14 @@
 // The plugin of one computer without its worker: everything that receives and sends, over a fake Orca and a fake service.
 
 import * as P from '../protocol/index'
+import { Changes } from '../src/changes'
 import { TeamClock } from '../src/clock'
 import type { Hello } from '../src/connection'
 import { Deliveries, type Delivery } from '../src/deliveries'
 import { Drafts, type Draft } from '../src/drafts'
 import { Mail, type Item } from '../src/mail'
 import { Outbox } from '../src/outbox'
+import { Recovery } from '../src/recovery'
 import { Store } from '../src/store'
 import { Team } from '../src/team'
 import { Vault } from '../src/vault'
@@ -41,6 +43,8 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   mail = new Mail({ team, store, deliveries, drafts, ask: s.ask, clock, arrived: (i) => news.push(i), open: o.open })
   const timers: (() => void)[] = []
   const outbox = new Outbox({ team, mail, vault, store, drafts, ask: s.ask, clock, connected, after: (_, run) => void timers.push(run) })
+  const recovery = new Recovery({ team, store })
+  const changes = new Changes({ team, mail, vault, store, recovery, ask: s.ask, clock, connected, random: P.randomBytes, after: (_, run) => void timers.push(run) })
   const hello = (incarnation = INCARNATION) => {
     const h = helloFrame({ incarnation, time: AT }) as Hello
     clock.hello(h.time)
@@ -50,7 +54,7 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   const again = (over: typeof o = {}) => plugin(m, s, { data, secrets, time, ...over })
   const hand = (message: string, terminal = 't1') => deliveries.make({ message, terminal, agent: 'claude', session: 's', workspace: 'w', tab: 'COORDINATOR', where: 'acme' })
   const reply = (inReplyTo: string) => drafts.add({ to: newId(), conversation: newId(), inReplyTo, title: null, text: 'x', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } })
-  return { mail, outbox, team, store, vault, deliveries, drafts, clock, time, timers, news, said, data, disk: disk.w, secrets, hello, again, hand, reply, resume: () => mail.resume(s.ready()) }
+  return { mail, changes, recovery, outbox, team, store, vault, deliveries, drafts, clock, time, timers, news, said, data, disk: disk.w, secrets, hello, again, hand, reply, resume: () => mail.resume(s.ready()) }
 }
 export type Plugin = Awaited<ReturnType<typeof plugin>>
 

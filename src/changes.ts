@@ -1,0 +1,458 @@
+// What a person changes in a team (Spec 69 section 6.6): records of its log, and a message deleted for both.
+//
+// One at a time, and none is shown as done before it is. What a press signed is sealed here before it leaves, and only those
+// bytes go again, until the service or the log says how it ended.
+
+import {
+  aad, applyRecord, inviteKeys, isCurrent, makeEpoch, openInvites, packKeys, readRecord, RETENTION_MAX, RETENTION_MIN, Refused, seal, signKey,
+  fromB64, signPayload, toB64, writeCode, type Bytes, type ErrorCode, type LogState, type SignedRecord, type Wrap,
+} from '../protocol/index'
+import type { TeamClock } from './clock'
+import { ServiceError, type Connection } from './connection'
+import { Queue, StoreFailed } from './host'
+import type { Mail } from './mail'
+import { newRecovery, type NewRecovery, type Recovery } from './recovery'
+import type { Blob, Store } from './store'
+import { NotSent, type Team } from './team'
+import type { Vault } from './vault'
+
+/** `computer`: a code for one of that person's. `owner` and `member`: their role. `target`: a person, a computer, an invitation or a message. */
+export type Act =
+  | 'invite' | 'computer' | 'cancel' | 'owner' | 'member' | 'remove' | 'turn-off' | 'recovery' | 'repair' | 'retention' | 'delete-team' | 'delete-message'
+/** `seen`: what `view` gave when the button was drawn */
+export type Press = { act: Act; target: string | null; seen: string; days?: number | null }
+/** `busy`: another change is not done yet. `full`: the key store keeps its room for removals. */
+export type No = 'changed' | 'owner' | 'busy' | 'full' | 'no_key'
+export class Stopped extends Error {
+  readonly why: No
+  constructor(why: No) {
+    super(why)
+    this.why = why
+  }
+}
+export type Ended = { act: Act; target: string | null; why: 'changed' | 'owner' | ErrorCode }
+
+/** `record`: `null` for a message. `owner`: only one may do it. */
+type Waiting = { act: Act; target: string | null; owner: boolean; record: SignedRecord | null; wrap: Wrap | null }
+type InviteCode = { invite: string; code: string; expiresAt: string; seq: number }
+type Kept = { waiting: Waiting | null; codes: InviteCode[] }
+type Made = { type: string; fields: object; wrap?: Wrap; code?: Omit<InviteCode, 'seq'>; recovery?: NewRecovery }
+
+const MINUTE = 60_000
+const TWO_DAYS = 48 * 60 * MINUTE
+/** Epochs that only a removal may use */
+const RESERVE = 200
+
+export class Changes {
+  private readonly team: Team
+  private readonly mail: Mail
+  private readonly vault: Vault
+  private readonly recovery: Recovery
+  private readonly ask: Connection['ask']
+  private readonly clock: TeamClock
+  private readonly connected: () => boolean
+  private readonly random: (n: number) => Bytes
+  private readonly after: (ms: number, run: () => void) => void
+  private readonly blob: Blob<Kept>
+  private readonly entering: Blob<unknown>
+  private readonly notices: Blob<number>
+  private readonly writes = new Queue()
+  /** Codes shown since the start */
+  private readonly codes = new Map<string, InviteCode>()
+  private busy = false
+  private due = false
+  private failures = 0
+  private retryAfter = 0
+  private ended: Ended | null = null
+  private previewed: number | null = null
+  /** The record that ended and could not be taken out of the disk */
+  private over: string | null = null
+
+  constructor(p: {
+    team: Team; mail: Mail; vault: Vault; store: Store; recovery: Recovery; ask: Connection['ask']; clock: TeamClock
+    connected(): boolean; random(n: number): Bytes; after(ms: number, run: () => void): void
+  }) {
+    this.team = p.team
+    this.mail = p.mail
+    this.vault = p.vault
+    this.recovery = p.recovery
+    this.ask = p.ask
+    this.clock = p.clock
+    this.connected = p.connected
+    this.random = p.random
+    this.after = p.after
+    this.blob = p.store.blob('change')
+    this.entering = p.store.blob('pending')
+    this.notices = p.store.blob('notices')
+  }
+
+  /** What a press of that button stands on: the entry it touches, or the value it shows and the role of whoever presses */
+  view(act: Act, target: string | null): string {
+    const s = this.team.state()
+    return s ? viewOf(act, target, s, this.team.me().person) : ''
+  }
+
+  /** `done`: the team's log holds it, or the message is gone. Else it is kept, and tried again. What throws was not taken, and is not kept. */
+  async press(p: Press): Promise<{ done: boolean; invite: string | null }> {
+    if (this.busy || this.waiting() || this.entering.get()) throw new Stopped('busy')
+    this.busy = true
+    this.ended = null
+    try {
+      if (p.act === 'delete-message') return { done: await this.pressDelete(p), invite: null }
+      return await this.pressRecord(p)
+    } finally {
+      this.busy = false
+      this.wake()
+    }
+  }
+
+  /** What was kept, once more. Once the log is at its head on a new connection, and by itself while it stays up. */
+  async run(): Promise<void> {
+    const w = this.held()
+    if (this.busy || !w || !this.connected()) return
+    this.busy = true
+    try {
+      await (w.record ? this.again(w, w.record) : this.deleteAgain(w))
+    } finally {
+      this.busy = false
+      this.wake()
+    }
+  }
+
+  waiting(): { act: Act; target: string | null } | null {
+    const w = this.held()
+    return w && { act: w.act, target: w.target }
+  }
+
+  private held(): Waiting | null {
+    const w = this.blob.get()?.waiting ?? null
+    return w && markOf(w) !== this.over ? w : null
+  }
+
+  /** Why the last one that was kept ended with no effect, until dismissed or the next press */
+  stopped(): Ended | null {
+    return this.ended
+  }
+
+  dismiss(): void {
+    this.ended = null
+  }
+
+  /** Once its record is in the log, while the invitation is open. After a restart only one that was never shown. */
+  code(invite: string): { code: string; expiresAt: string } | null {
+    const s = this.team.state()
+    if (!s || !openInvites(s).some((i) => i.id === invite)) return null
+    const c = this.codes.get(invite) ?? this.blob.get()?.codes.find((x) => x.invite === invite)
+    return c ? { code: c.code, expiresAt: c.expiresAt } : null
+  }
+
+  async shown(invite: string): Promise<void> {
+    const c = this.blob.get()?.codes.find((x) => x.invite === invite)
+    if (!c) return
+    this.codes.set(invite, c)
+    await this.change((k) => ({ ...k, codes: k.codes.filter((x) => x.invite !== invite) }))
+  }
+
+  /** Invitations that were open when a change made by this person started an epoch */
+  cancelled(): { kind: 'member' | 'machine'; person: string | null }[] {
+    const [s, me, from] = [this.team.state(), this.team.me().person, this.notices.get() ?? 0]
+    if (!s) return []
+    return s.invites.flatMap(({ state, epoch, expiresAt, kind, person }) => {
+      const next = s.epochs[epoch]
+      if (state !== 'open' || !next || epoch < from) return []
+      const by = this.team.changes().find((c) => c.seq === next.seq)
+      return by && by.by === me && by.at < expiresAt ? [{ kind, person }] : []
+    })
+  }
+
+  dismissCancelled(): Promise<void> {
+    return this.writes.run(async () => this.notices.put(this.team.state()?.epochs.length ?? 0))
+  }
+
+  /** How many messages a period erases. A shorter one is taken only after this. */
+  async preview(days: number): Promise<number> {
+    const { count } = await this.ask({ type: 'retention-preview', days }, 'count')
+    this.previewed = days
+    return count
+  }
+
+  /** By computer, for those that the log holds */
+  async lastSeen(): Promise<Record<string, string | null>> {
+    const { machines } = await this.ask({ type: 'machines' }, 'machines')
+    const known = new Set(this.team.state()?.machines.map((m) => m.id))
+    return Object.fromEntries(machines.filter((m) => known.has(m.id)).map((m) => [m.id, m.lastSeen]))
+  }
+
+  /** The key store holds each epoch's key for ever. Said before it is full. */
+  nearlyFull(): boolean {
+    return this.vault.state() === 'ready' && this.vault.room() < RESERVE
+  }
+
+  // Pressing
+
+  private async pressRecord(p: Press): Promise<{ done: boolean; invite: string | null }> {
+    let kept: Waiting | null = null
+    let invite: string | null = null
+    try {
+      await this.team.append(async (s) => {
+        const me = this.team.me().person
+        const owner = needsOwner(p, s, me)
+        if (owner && !isOwner(s, me)) throw new Stopped('owner')
+        if (viewOf(p.act, p.target, s, me) !== p.seen) throw new Stopped('changed')
+        const { type, fields, wrap = null, code, recovery } = await this.make(p, s, me)
+        const record = await this.signed(type, fields, s)
+        // What the rules refuse never leaves
+        await applyRecord(s, record)
+        return {
+          record, ...(wrap && { wrap }),
+          secret: async () => {
+            if (recovery) await this.recovery.keep(recovery, s.seq + 1)
+            const waiting: Waiting = { act: p.act, target: p.target, owner, record, wrap }
+            await this.keep(waiting, code && { ...code, seq: s.seq + 1 })
+            kept = waiting
+            invite = code?.invite ?? null
+          },
+        }
+      })
+    } catch (e) {
+      // It may be there: only the log knows
+      if (kept && e instanceof ServiceError && !(e instanceof NotSent) && (e.code === 'lost' || e.code === 'internal')) return { done: false, invite }
+      if (kept) await this.drop()
+      throw e instanceof ServiceError && e.code === 'log_conflict' ? new Stopped('changed') : e
+    }
+    await this.drop()
+    return { done: true, invite }
+  }
+
+  private async pressDelete(p: Press): Promise<boolean> {
+    const id = p.target as string
+    if (!this.mail.item(id)?.mine) throw new ServiceError('forbidden')
+    if (!this.connected()) throw new NotSent('lost')
+    await this.keep({ act: p.act, target: id, owner: false, record: null, wrap: null })
+    try {
+      await this.mail.remove(id)
+    } catch (e) {
+      // What the disk refuses comes after the answer
+      if (!(e instanceof ServiceError) || e.code === 'lost' || e.code === 'internal') return false
+      await this.drop()
+      throw e
+    }
+    await this.drop()
+    return true
+  }
+
+  private async make(p: Press, s: LogState, me: string | null): Promise<Made> {
+    const target = p.target ?? ''
+    switch (p.act) {
+      case 'invite':
+        return this.invitation(s, null, TWO_DAYS)
+      case 'computer':
+        return this.invitation(s, target, target === me ? 15 * MINUTE : TWO_DAYS)
+      case 'cancel':
+        return { type: 'invite-revoked', fields: { invite: target } }
+      case 'owner':
+        return { type: 'role', fields: { person: target, role: 'owner' } }
+      case 'member':
+        return this.newEpoch(s, 'role', { person: target, role: 'member' }, true)
+      case 'remove': {
+        const owner = s.persons.some((x) => x.id === target && x.role === 'owner')
+        return this.newEpoch(s, 'remove', { persons: [target], machines: [] }, owner)
+      }
+      case 'turn-off':
+        return this.newEpoch(s, 'remove', { persons: [], machines: [target] }, false)
+      case 'recovery':
+      case 'repair':
+        if (this.nearlyFull()) throw new Stopped('full')
+        return this.newEpoch(s, 'rekey', {}, p.act === 'recovery')
+      case 'retention': {
+        const days = p.days ?? null
+        if (days !== null && (!Number.isInteger(days) || days < RETENTION_MIN || days > RETENTION_MAX)) throw new Refused('invalid', 'retentionDays')
+        const shorter = days !== null && (s.retentionDays === null || days < s.retentionDays)
+        if (shorter && this.previewed !== days) throw new Stopped('changed')
+        return { type: 'settings', fields: { retentionDays: days } }
+      }
+      case 'delete-team':
+        return { type: 'team-deleted', fields: {} }
+      default:
+        throw new Refused('invalid', 'act')
+    }
+  }
+
+  private async invitation(s: LogState, person: string | null, ms: number): Promise<Made> {
+    const number = s.epochs.length
+    // Who enters could neither read nor send
+    if (!this.team.key(number)) throw new Stopped('no_key')
+    const [id, secret, nonce] = [toB64(this.random(16)), this.random(32), this.random(12)]
+    const { sign, wrap: key } = await inviteKeys(secret, s.team)
+    const expiresAt = new Date(Date.parse(this.now()) + ms).toISOString()
+    const ct = await seal(key, nonce, packKeys(this.keys(s)), aad.invite(s.team, id, number))
+    const kind = person === null ? 'member' : 'machine'
+    return {
+      type: 'invite', fields: { invite: id, key: sign.pub, kind, ...(person !== null && { person }), expiresAt },
+      wrap: { nonce: toB64(nonce), ct: toB64(ct) },
+      code: { invite: id, expiresAt, code: await writeCode({ kind: person === null ? 'invite' : 'machine', team: s.team, invite: id, secret }) },
+    }
+  }
+
+  /** For the computers that stay. `recovery`: with a new recovery code, since whoever leaves may know the one in force. */
+  private async newEpoch(s: LogState, type: string, fields: { persons?: string[]; machines?: string[]; person?: string; role?: string }, recovery: boolean): Promise<Made> {
+    const next = recovery ? await newRecovery(this.random(20), s.team) : undefined
+    const { persons = [], machines = [] } = fields
+    const epoch = await makeEpoch({
+      team: s.team, number: s.epochs.length + 1, key: this.random(32), keys: this.keys(s), recoveryBox: next?.pubs.box ?? s.recoveryKeys.box, random: this.random,
+      machines: s.machines.filter((m) => isCurrent(m, s.seq) && !machines.includes(m.id) && !persons.includes(m.person)).map(({ id, box }) => ({ id, box })),
+    })
+    return { type, fields: { ...fields, epoch, ...(next && { recoveryKeys: next.pubs }) }, recovery: next }
+  }
+
+  private keys(s: LogState): (Bytes | null)[] {
+    return s.epochs.map((e) => this.team.key(e.number))
+  }
+
+  private now(): string {
+    const at = this.clock.now()
+    if (!at) throw new NotSent('lost')
+    return at
+  }
+
+  private async signed(type: string, fields: object, s: LogState): Promise<SignedRecord> {
+    const { id, sign } = this.vault.secret().machine
+    return signPayload('log', await signKey(fromB64(sign)), { v: 1, type, team: s.team, seq: s.seq + 1, prev: s.hash, at: this.now(), by: id, ...fields })
+  }
+
+  // Again
+
+  private async again(w: Waiting, record: SignedRecord): Promise<void> {
+    if ((await this.look(w, record, null)) !== 'open') return
+    try {
+      await this.team.again(record, w.wrap ?? undefined)
+      await this.drop()
+    } catch (e) {
+      if (!(e instanceof ServiceError)) throw e
+      if (this.later(e)) return
+      await this.look(w, record, e.code === 'log_conflict' ? 'changed' : (e.code as ErrorCode))
+    }
+  }
+
+  private async deleteAgain(w: Waiting): Promise<void> {
+    try {
+      await this.mail.remove(w.target as string)
+    } catch (e) {
+      if (!(e instanceof ServiceError)) throw e
+      if (this.later(e)) return
+      // It was held when it was pressed, so an earlier try did it
+      if (e.code !== 'not_found') return this.stop(w, e.code as ErrorCode)
+    }
+    await this.drop()
+  }
+
+  /** For what may still take effect */
+  private later(e: ServiceError): boolean {
+    this.retryAfter = (e.retryAfter ?? 0) * 1_000
+    return e instanceof NotSent || ['lost', 'internal', 'restoring', 'rate_limited'].includes(e.code)
+  }
+
+  /** The log, read again. `open`: the place of the record is free, and nothing refused it. */
+  private async look(w: Waiting, record: SignedRecord, refused: 'changed' | ErrorCode | null): Promise<'open' | 'ended'> {
+    await this.team.catchUp()
+    const s = this.team.state()
+    if (!s || (!this.team.following() && !s.deleted && !this.team.gone())) return refused ? this.stop(w, refused).then(() => 'ended') : 'ended'
+    const { record: r, hash } = await readRecord(record)
+    if (s.seq >= r.seq) {
+      if (this.team.hashAt(r.seq) === hash) await this.drop()
+      else await this.stop(w, w.owner && !isOwner(s, this.team.me().person) ? 'owner' : 'changed')
+      return 'ended'
+    }
+    if (!refused) return 'open'
+    await this.stop(w, refused)
+    return 'ended'
+  }
+
+  private async stop({ act, target }: Waiting, why: Ended['why']): Promise<void> {
+    this.ended = { act, target, why }
+    await this.drop()
+  }
+
+  private wake(): void {
+    if (this.due || !this.waiting() || !this.connected()) return
+    this.due = true
+    const ms = Math.max(Math.min(1_000 * 2 ** this.failures++, MINUTE), Math.min(this.retryAfter, 24 * 60 * MINUTE))
+    this.after(ms, () => {
+      this.due = false
+      void this.run().catch(() => {})
+    })
+  }
+
+  // The disk
+
+  private keep(waiting: Waiting, code?: InviteCode): Promise<void> {
+    return this.change((k) => ({ waiting, codes: code ? [...k.codes, code] : k.codes }))
+  }
+
+  /** It ended. A write that fails is no second try of it: this run knows, and the next one asks the log first. */
+  private async drop(): Promise<void> {
+    const w = this.blob.get()?.waiting
+    this.failures = this.retryAfter = 0
+    if (!w) return
+    this.over = markOf(w)
+    await this.change((k) => ({ ...k, waiting: null })).then(() => (this.over = null), (e) => {
+      if (!(e instanceof StoreFailed)) throw e
+    })
+  }
+
+  private change(to: (k: Kept) => Kept): Promise<void> {
+    return this.writes.run(async () => {
+      const s = this.team.state()
+      const next = to(this.blob.get() ?? { waiting: null, codes: [] })
+      // One whose place another record took opens nothing, nor one that is closed
+      const open = new Set(s && openInvites(s).map((i) => i.id))
+      const codes = next.codes.filter((c) => !s || s.seq < c.seq || open.has(c.invite))
+      await this.blob.put(next.waiting || codes.length ? { waiting: next.waiting, codes } : null)
+    })
+  }
+}
+
+const markOf = (w: Waiting) => w.record?.payload ?? 'message ' + w.target
+
+function isOwner(s: LogState, person: string | null): boolean {
+  return s.persons.some((p) => p.id === person && p.role === 'owner' && isCurrent(p, s.seq))
+}
+
+function needsOwner(p: Press, s: LogState, me: string | null): boolean {
+  if (p.act === 'computer') return p.target !== me
+  if (p.act === 'turn-off') return s.machines.find((m) => m.id === p.target)?.person !== me
+  if (p.act === 'cancel') return s.invites.find((i) => i.id === p.target)?.by !== me
+  return true
+}
+
+function viewOf(act: Act, target: string | null, s: LogState, me: string | null): string {
+  const entry = (person: string | undefined) => {
+    const p = s.persons.find((x) => x.id === person)
+    return p ? [p.id, p.name, p.role, p.to, ...s.machines.filter((m) => m.person === p.id && isCurrent(m, s.seq)).map((m) => m.id)] : null
+  }
+  const role = isOwner(s, me)
+  const shown = () => {
+    switch (act) {
+      case 'computer':
+      case 'owner':
+      case 'member':
+      case 'remove':
+        return entry(target ?? undefined)
+      case 'turn-off':
+        return entry(s.machines.find((m) => m.id === target)?.person)
+      case 'cancel':
+        return openInvites(s).some((i) => i.id === target)
+      case 'retention':
+        return [role, s.retentionDays]
+      case 'recovery':
+        return [role, s.recoveryKeys.sign]
+      case 'repair':
+        return [role, s.epochs.length]
+      case 'delete-team':
+        return [role, s.teamName]
+      default:
+        return [role]
+    }
+  }
+  return JSON.stringify([act, target, shown()])
+}

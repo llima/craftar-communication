@@ -12,7 +12,7 @@ import type { Recorded } from './setup'
 import type { Vault } from './vault'
 
 const TABLES = ['drafts', 'deliveries', 'outbox', 'aside', 'origins', 'returned'] as const
-const BLOBS = ['log', 'records', 'cursor', 'ids', 'refusals', 'clock', 'pending', 'recovery', 'notices', 'cards'] as const
+const BLOBS = ['log', 'records', 'cursor', 'ids', 'refusals', 'clock', 'pending', 'change', 'recovery', 'notices', 'cards'] as const
 export type TableName = (typeof TABLES)[number]
 export type BlobName = Exclude<(typeof BLOBS)[number], 'cards'>
 

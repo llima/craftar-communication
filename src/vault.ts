@@ -112,6 +112,11 @@ export class Vault {
     return !this.host.settled()
   }
 
+  /** How many more keys of the team fit */
+  room(): number {
+    return Math.max(0, Math.floor((MOST - JSON.stringify(this.secret()).length) / 46))
+  }
+
   secret(): Secret {
     if (this.now !== 'ready' || !this.held) throw new StoreFailed()
     return this.held
