@@ -19,7 +19,8 @@ type Machine = { id: string; label: string }
 type Pending = { machine: Machine; tried: boolean } & (
   | { kind: 'create'; code: string; record: SignedRecord }
   | { kind: 'join'; code: string; person: { id: string; name: string } | null; record: SignedRecord | null }
-  | { kind: 'recover'; code: string; recovery: string; person: string | null; record: SignedRecord | null }
+  /** `touches`: what the first record stood on. In another place in the log it is signed again only while that is the same. */
+  | { kind: 'recover'; code: string; recovery: string; person: string | null; record: SignedRecord | null; touches: string | null }
 )
 export type Entry = 'in' | 'waiting'
 
@@ -29,6 +30,13 @@ export class WhichOwner extends Error {
   constructor(owners: { id: string; name: string }[]) {
     super('which_owner')
     this.owners = owners
+  }
+}
+
+/** What a coming back touches is not what it was when the person pressed */
+class Moved extends ServiceError {
+  constructor() {
+    super('log_conflict')
   }
 }
 
@@ -52,6 +60,8 @@ export class Entering {
   private press: Press | null = null
   /** Why the code's own connection was refused, after its record may have left: this computer's key is tried once more */
   private refusal: ErrorCode | null = null
+  /** Why an entry ended while nobody waited for its press */
+  private why: ServiceError['code'] | null = null
   private role: Login['role'] = 'machine'
   private failures = 0
   private keysMissing = false
@@ -98,6 +108,11 @@ export class Entering {
     return this.keysMissing
   }
 
+  /** Why one that had been waiting ended out of the team, until the next press */
+  stopped(): ServiceError['code'] | null {
+    return this.why
+  }
+
   /** What a pasted code is for. It asks nobody. */
   async whatIs(code: string): Promise<Code['kind'] | null> {
     return readCode(code).then((c) => c.kind, () => null)
@@ -142,7 +157,7 @@ export class Entering {
     if (!matchesTeam(teamStart, team)) throw new Refused('code_invalid', 'recovery')
     const m = await this.newMachine()
     const pending: Pending = {
-      kind: 'recover', code: p.code.trim(), recovery: p.recovery, person: p.person ?? null, record: null, machine: { id: m.id, label: p.label }, tried: false,
+      kind: 'recover', code: p.code.trim(), recovery: p.recovery, person: p.person ?? null, touches: null, record: null, machine: { id: m.id, label: p.label }, tried: false,
     }
     return this.begin(m, team, [], pending, () => this.byCode(pending))
   }
@@ -234,6 +249,7 @@ export class Entering {
     ended.catch(() => {})
     this.refusal = null
     this.keysMissing = false
+    this.why = null
     this.failures = 0
     try {
       const mine = { team, machine: { id: m.id, ...m.seeds }, keys: keys.map(toB64) }
@@ -260,6 +276,7 @@ export class Entering {
   private async undo(e: unknown): Promise<void> {
     this.connection.as(null)
     this.over = true
+    if (!this.press && e instanceof ServiceError) this.why = e.code
     await this.clear()
     this.press?.reject(e)
   }
@@ -380,6 +397,8 @@ export class Entering {
         })
       }
     } catch (e) {
+      // Another record is in the place of the first one, which can never land
+      if (e instanceof Moved) return this.undo(e)
       const code = e instanceof ServiceError && !(e instanceof NotSent) ? e.code : null
       if (!before && (!sent || code === null || code === 'restoring' || code === 'rate_limited')) return this.undo(e)
       // The connection ends, and waits before the next
@@ -402,9 +421,13 @@ export class Entering {
     const { sign } = await recoveryKeys(readRecovery(p.recovery).first20)
     if (sign.pub !== s.recoveryKeys.sign) throw new ServiceError('code_invalid')
     const owners = s.persons.filter((x) => x.role === 'owner' && isCurrent(x, s.seq))
+    // Whoever the first record brought back is an owner no more
+    if (p.touches !== null && !owners.some((x) => x.id === p.person)) throw new Moved()
     const owner = p.person === null ? (owners.length === 1 ? owners[0] : null) : owners.find((x) => x.id === p.person)
     if (!owner) throw new WhichOwner(owners.map(({ id, name }) => ({ id, name })))
     const here = s.machines.filter((m) => isCurrent(m, s.seq))
+    const touches = JSON.stringify([owner.id, s.recoveryKeys.sign, here.filter((m) => m.person === owner.id).map((m) => m.id)])
+    if (p.touches !== null && p.touches !== touches) throw new Moved()
     const machine = await this.machineRef(p.machine)
     const next = await newRecovery(this.random(20), s.team)
     const [key, number] = [this.random(32), s.epochs.length + 1]
@@ -415,7 +438,7 @@ export class Entering {
     })
     const machines = here.filter((m) => m.person === owner.id).map((m) => m.id)
     const record = await this.signedTwice(sign, { ...this.next('recover', s), person: owner.id, machine, machines, recoveryKeys: next.pubs, epoch })
-    p.person = owner.id
+    Object.assign(p, { person: owner.id, touches })
     return {
       record,
       prepare: async () => {

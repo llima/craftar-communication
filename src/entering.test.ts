@@ -661,3 +661,40 @@ test('every press ends: removed at once, no address, or a log without this compu
   await three.c.run()
   assert.deepEqual([hidden.how, three.c.entering.waiting()], ['waiting', 'join'])
 })
+
+test('coming back is signed again in a new place only while all that it touches is as at the first try', async () => {
+  const changes = {
+    'the period': async (t: AcmeTeam, ana: any) => t.add('settings', ana, { retentionDays: 50 }),
+    'her computers': async (t: AcmeTeam, ana: any) => t.join(ana, 'Ana', await newMachine(ana.person)),
+    'her role': async (t: AcmeTeam, ana: any, ben: any) => {
+      await t.add('role', ana, { person: ben.person, role: 'owner' })
+      const { epoch } = await t.epoch()
+      // A new recovery code comes with it, always
+      const { pubs } = await newRecovery(P.randomBytes(20), t.state.team)
+      await t.keep(await t.signed('role', ben, { person: ana.person, role: 'member', epoch, recoveryKeys: pubs }))
+    },
+  }
+  for (const [what, change] of Object.entries(changes)) for (const restart of [false, true]) {
+    const { t, ana, ben, g, c } = await acme()
+    const [code, recovery] = [await operator('owner'), P.writeRecovery(t.recovery.first20, t.state.team)]
+    g.codes.set(code, null)
+    const sent: string[] = []
+    g.before = async (f: any) => { if (f.type === 'append') { sent.push(f.record.payload); if (sent.length === 1) throw new ServiceError('internal') } }
+    const back = ended(c.entering.recover({ code, recovery, label: 'x' }))
+    await c.run(1)
+    assert.equal(back.how, 'waiting')
+    await change(t, ana, ben)
+    const x = restart ? await c.again() : c
+    if (restart) await x.entering.resume()
+    await x.run(20)
+    const name = what + ' ' + restart
+    if (what === 'the period') {
+      assert.equal(sent.length, 2, name)
+      isIn(x, t)
+    } else {
+      assert.equal(sent.length, 1, name)
+      assert.equal(x.entering.stopped(), what === 'her role' ? 'unauthenticated' : 'log_conflict', name)
+      isOut(x)
+    }
+  }
+})
