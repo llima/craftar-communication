@@ -1,7 +1,7 @@
 // Messages with real keys, and the service's events over an `AcmeTeam`: numbered, in order, with no rule of its own.
 
 import * as P from '../protocol/index'
-import type { Ask } from '../src/connection'
+import { ServiceError, type Ask } from '../src/connection'
 import { AT, newId, service, type AcmeTeam, type Machine } from './acme-team'
 
 type Event = P.TeamEvent
@@ -57,7 +57,25 @@ export function mailService(team: AcmeTeam, page = 50) {
     }
     if (f.type === 'ack') w.acks.push(...f.ids)
     if (f.type === 'delete') drop(f.id)
+    if (f.type === 'send') return stored(f.message)
     return { type: 'ok', n: 1 }
+  }
+  /** The id before any other check, then the protocol's */
+  const stored = async (wire: P.Signed) => {
+    const id = idOf(wire, 'id')
+    const had = w.events.find((e) => e.kind === 'message' && idOf(e.message, 'id') === id)
+    if (had?.kind === 'message') {
+      if (had.message.payload !== wire.payload) throw new ServiceError('id_conflict')
+      return { type: 'ok', n: 1, event: had.event, receivedAt: had.receivedAt }
+    }
+    try {
+      const hashes = await Promise.all(w.team.records.map(async (r) => (await P.readRecord(r)).hash))
+      await P.checkSent(w.team.state, wire, (seq) => hashes[seq - 1])
+    } catch (e) {
+      throw new ServiceError(e instanceof P.Refused ? (e.reason as 'invalid') : 'internal')
+    }
+    const e = add({ kind: 'message', message: wire, receivedAt: AT } as Event)
+    return { type: 'ok', n: 1, event: e.event, receivedAt: AT }
   }
   const drop = (id: string) => {
     w.events = w.events.filter((e) => e.kind !== 'message' || idOf(e.message, 'id') !== id)

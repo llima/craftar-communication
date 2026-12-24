@@ -1,0 +1,499 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { write } from '../test-support/acme-mail'
+import { acme, soon, type Plugin, type Service } from '../test-support/acme-plugin'
+import { AT, newId, type Machine } from '../test-support/acme-team'
+import { HostSays } from '../test-support/fake-host'
+import * as P from '../protocol/index'
+import { ServiceError, type Ask } from './connection'
+import type { Origin } from './deliveries'
+import type { Draft } from './drafts'
+import { StoreFailed } from './host'
+
+const from = (tab: string): Origin => ({ terminal: 't1', agent: 'claude', session: 's', tab, workspace: { id: 'w', name: 'acme' } })
+async function draft(p: Plugin, to: string, over: Partial<Draft> = {}): Promise<Draft> {
+  const d = await p.drafts.add({ to, conversation: null, inReplyTo: null, title: 'Hello', text: 'Hi', origin: from('COORDINATOR'), ...over })
+  assert.ok(d !== 'full')
+  return d
+}
+async function press(p: Plugin, to: string, text = 'Hi', over: Partial<Draft> = {}): Promise<Draft> {
+  const d = await draft(p, to, over)
+  await p.outbox.press(d, text)
+  return d
+}
+const sends = (s: Service) => s.asked.filter((f): f is Extract<Ask, { type: 'send' }> => f.type === 'send').map((f) => f.message)
+const ids = (list: { id: string }[]) => list.map((l) => l.id)
+/** As the recipient reads it */
+async function read(s: Service, m: Machine, wire: P.Signed) {
+  const hashes = await Promise.all(s.team.records.map(async (r) => (await P.readRecord(r)).hash))
+  const got = await P.checkReceived(s.team.state, m.person, wire, (seq) => hashes[seq - 1])
+  return { ...got, ...(await P.openMessage(got, s.team.keys[got.epoch - 1])) }
+}
+const refuse = (s: Service, code: ServiceError['code'] | null, retryAfter?: number, after = false) => {
+  s.before = async (f) => { if (f.type === 'send' && code && !after) throw new ServiceError(code, retryAfter) }
+}
+
+test('a pressed message leaves once, signed under the epoch in force, and the draft is gone', async () => {
+  const { ben, s, p } = await acme()
+  const d = await press(p, ben.person, 'As it was edited')
+  await p.outbox.run()
+  const [wire, ...more] = sends(s)
+  assert.deepEqual(more, [])
+  const got = await read(s, ben, wire)
+  assert.deepEqual([got.id, got.title, got.text, got.to, got.at, got.inReplyTo], [d.id, 'Hello', 'As it was edited', ben.person, AT, undefined])
+  assert.deepEqual([p.drafts.all(), p.outbox.waiting(), p.outbox.back()], [[], [], []])
+  assert.deepEqual([p.mail.item(d.id)?.sent, (await p.mail.content(d.id))?.text], ['sent', 'As it was edited'])
+  assert.deepEqual(p.outbox.origin(got.conversation), from('COORDINATOR'))
+  // Its own event comes too
+  await p.mail.event(s.events.at(-1)!)
+  assert.equal(p.mail.all().length, 1)
+  // An answer in the same conversation, from another coordinator
+  const r = await press(p, ben.person, 'More', { conversation: got.conversation, inReplyTo: d.id, title: null, origin: from('OTHER') })
+  await p.outbox.run()
+  const second = await read(s, ben, sends(s)[1])
+  assert.deepEqual([second.id, second.conversation, second.inReplyTo, second.title], [r.id, got.conversation, d.id, undefined])
+  assert.deepEqual([p.outbox.origin(got.conversation)?.tab, p.outbox.origin(newId())], ['OTHER', null])
+})
+
+test('nothing but a press makes a send: not a draft, an event, a reconnection or a run', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const d = await draft(p, ben.person)
+  const m = await write(t, ben, ana.person)
+  await p.mail.event(s.message(m))
+  await draft(p, ben.person, { conversation: m.conversation, inReplyTo: m.id, title: null })
+  await p.mail.event(s.record(await t.add('settings', ana, { retentionDays: 40 })))
+  for (let i = 0; i < 2; i++) {
+    p.hello()
+    await p.resume()
+    await p.outbox.run()
+    await p.mail.sweep()
+  }
+  const q = await p.again()
+  await q.outbox.restart()
+  await q.resume()
+  await q.outbox.run()
+  // Nor a draft that is not one any more
+  await q.drafts.discard(d.id)
+  await q.outbox.press(d, 'x')
+  await q.outbox.run()
+  assert.equal(sends(s).length, 0)
+})
+
+test('offline it waits, and leaves in the order pressed once the log is at its head, encrypted then', async () => {
+  const { t, ana, ben, cat, s, p } = await acme()
+  p.time.connected = false
+  const [a, b, c] = [await press(p, ben.person, 'one'), await press(p, cat.person, 'two'), await press(p, ben.person, 'three')]
+  await p.outbox.run()
+  assert.deepEqual([ids(p.outbox.waiting()), sends(s)], [ids([a, b, c]), []])
+  assert.deepEqual(p.outbox.waiting()[0], { id: a.id, to: ben.person, conversation: p.outbox.waiting()[0].conversation, inReplyTo: null, title: 'Hello', text: 'one', origin: from('COORDINATOR'), pressedAt: a.at + 1, tried: false })
+  assert.ok(![...p.data.values()].join().includes('one'), 'sealed')
+  assert.equal(await p.outbox.cancel(b.id), true)
+  assert.equal(p.drafts.get(b.id)?.text, 'two')
+  // A removal and a new epoch come meanwhile
+  await t.remove(ana, { persons: [cat.person] })
+  const q = await p.again({ time: { ms: 0 } })
+  await q.outbox.restart()
+  await q.outbox.run()
+  assert.deepEqual(sends(s), [], 'before the log is read nothing leaves')
+  await q.resume()
+  await q.outbox.run()
+  const got = await Promise.all(sends(s).map((w) => read(s, ben, w)))
+  assert.deepEqual(got.map((m) => [m.id, m.text, m.epoch]), [[a.id, 'one', 2], [c.id, 'three', 2]])
+  assert.equal(q.drafts.get(b.id)?.text, 'two')
+})
+
+test('one to a person who was removed comes back, and nothing is sent', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  p.time.connected = false
+  const d = await press(p, ben.person, 'mine')
+  s.record(await t.remove(ana, { persons: [ben.person] }))
+  p.time.connected = true
+  await p.resume()
+  await p.outbox.run()
+  assert.deepEqual([sends(s), p.outbox.waiting()], [[], []])
+  assert.deepEqual(p.outbox.back().map((b) => [b.draft.id, b.draft.text, b.why, b.code, b.until]), [[d.id, 'mine', 'recipient_left', null, null]])
+  assert.deepEqual((await p.again()).outbox.back().map((b) => b.why), ['recipient_left'])
+  await p.drafts.discard(d.id)
+  assert.deepEqual(p.outbox.back(), [])
+  const q = await p.again()
+  await q.outbox.restart()
+  assert.deepEqual(q.store.table('returned').all(), [])
+})
+
+test('an answer that is lost: the same bytes go again, whatever changed, and it is stored once', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const ask = s.before
+  let cut = true
+  s.before = async (f) => {
+    if (f.type !== 'send' || !cut) return
+    cut = false
+    s.before = ask
+    await s.ask(f)
+    throw new ServiceError('lost')
+  }
+  // The press tries once by itself, so it is made while offline: one try only
+  p.time.connected = false
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  p.time.connected = true
+  await p.outbox.run()
+  assert.equal(await p.outbox.cancel(d.id), false, 'it may have left')
+  assert.equal(p.outbox.waiting()[0].tried, true)
+  s.record(await t.remove(ana, { persons: [ben.person] }))
+  const q = await p.again()
+  await q.outbox.restart()
+  await q.resume()
+  await q.outbox.run()
+  const all = sends(s)
+  assert.ok(all.length >= 2)
+  assert.equal(new Set(all.map((w) => w.payload + w.sig)).size, 1)
+  assert.deepEqual([s.events.filter((e) => e.kind === 'message').length, q.outbox.waiting(), q.outbox.back(), q.mail.item(d.id)?.sent], [1, [], [], 'sent'])
+})
+
+test('stopped at any write of a press, a send or a cancel: the text is in one place, and it is stored once at most', async () => {
+  const { ben, s, p } = await acme()
+  const start = new Map(p.data)
+  const before = [...s.events]
+  for (const how of ['send', 'cancel'] as const) for (let left = 0; ; left++) {
+    s.events = [...before]
+    const x = await p.again({ data: new Map(start), time: { ms: 0, connected: how === 'send' } })
+    await x.resume()
+    const d = await draft(x, ben.person)
+    x.disk.left = left
+    const done = await Promise.race([(async () => {
+      await x.outbox.press(d, 'pressed')
+      if (how === 'cancel') await x.outbox.cancel(d.id)
+      await x.outbox.run()
+      return true
+    })(), soon(30).then(() => false)])
+    x.disk.left = 0
+    const y = await p.again({ data: x.data, time: { ms: 0, connected: true } })
+    await y.outbox.restart()
+    const places = [ids(y.drafts.all()), ids(y.outbox.waiting())].flat()
+    await y.resume()
+    await y.outbox.run()
+    const stored = s.events.length - before.length
+    assert.ok(places.length === 1 || stored === 1, `${how} ${left}: nowhere`)
+    assert.ok(places.length <= 1 && stored <= 1, `${how} ${left}: twice`)
+    assert.ok(!(y.drafts.all().length && stored), `${how} ${left}: sent, and still a draft`)
+    if (done) break
+    assert.ok(left < 40)
+  }
+})
+
+test('a new epoch while it leaves, or a clock that is off: made again with the same id, once', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  let first = true
+  s.before = async (f) => { if (f.type === 'send' && first) { first = false; await t.rekey(ana) } }
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  const all = await Promise.all(sends(s).map((w) => read(s, ben, w).catch(() => null)))
+  assert.deepEqual([all.length, all.at(-1)?.id, all.at(-1)?.epoch, p.outbox.waiting()], [2, d.id, 2, []])
+
+  refuse(s, 'clock')
+  s.asked.length = 0
+  let n = 0
+  const real = s.before
+  s.before = async (f) => { if (f.type === 'send') n++; return real(f) }
+  const e = await press(p, ben.person)
+  await p.outbox.run()
+  assert.ok(n === 2 || n === 4, String(n))
+  assert.deepEqual([ids(p.outbox.waiting()), p.outbox.waiting()[0].tried, p.outbox.back()], [[e.id], false, []])
+  refuse(s, null)
+  await p.outbox.run()
+  assert.deepEqual(p.outbox.waiting(), [])
+})
+
+test('what the service refuses comes back with its reason, and only a new press sends it', async () => {
+  const { ben, s, p } = await acme()
+  for (const [code, why] of [['not_a_member', 'recipient_left'], ['forbidden', 'refused'], ['too_large', 'refused'], ['invalid', 'refused']] as const) {
+    refuse(s, code)
+    const d = await press(p, ben.person, code)
+    await p.outbox.run()
+    assert.deepEqual(p.outbox.back().map((b) => [b.draft.id, b.draft.text, b.why, b.code]), [[d.id, code, why, code]])
+    refuse(s, null)
+    const n = s.count('send')
+    await p.outbox.run()
+    assert.equal(s.count('send'), n)
+    await p.outbox.press(p.outbox.back()[0].draft, 'again')
+    assert.deepEqual(p.outbox.back(), [])
+    await p.outbox.run()
+    assert.equal((await p.mail.content(d.id))?.text, 'again')
+  }
+})
+
+test('rate limited: it comes back with a time, no press is taken before it, and the next ones wait', async () => {
+  const { ben, s, p } = await acme()
+  p.time.connected = false
+  const [a, b] = [await press(p, ben.person, 'one'), await press(p, ben.person, 'two')]
+  await p.outbox.run()
+  p.time.connected = true
+  refuse(s, 'rate_limited', 90)
+  await p.outbox.run()
+  const [back] = p.outbox.back()
+  assert.deepEqual([back.draft.id, back.why, back.code, back.until, ids(p.outbox.waiting())], [a.id, 'refused', 'rate_limited', '2026-01-01T00:01:30.000Z', [b.id]])
+  refuse(s, null)
+  await assert.rejects(p.outbox.press(back.draft, 'one'), { code: 'rate_limited' })
+  assert.deepEqual(ids(p.drafts.all()), [a.id])
+  p.time.ms = 90_000
+  await p.outbox.press(back.draft, 'one')
+  await p.outbox.run()
+  assert.deepEqual([p.outbox.waiting(), p.outbox.back(), sends(s).length], [[], [], 2])
+})
+
+test('a conversation that is gone gives the draft of a new one, with the old title while it is held', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const m = await write(t, ben, ana.person, { title: 'The old title' })
+  await p.mail.event(s.message(m))
+  for (const [held, title] of [[true, 'The old title'], [false, null]] as const) {
+    if (!held) await p.mail.event(s.event({ kind: 'deleted', id: m.id }) as P.TeamEvent)
+    refuse(s, 'conversation_gone')
+    await press(p, ben.person, 'reply', { conversation: m.conversation, inReplyTo: m.id, title: null })
+    await p.outbox.run()
+    const [{ draft: d, why }] = p.outbox.back()
+    assert.deepEqual([why, d.conversation, d.inReplyTo, d.title, d.text], ['conversation_gone', null, null, title, 'reply'])
+    refuse(s, null)
+    const n = s.count('send')
+    await p.outbox.run()
+    assert.equal(s.count('send'), n, 'never by itself')
+    if (title === null) await assert.rejects(p.outbox.press(d, 'reply'), P.Refused)
+    else {
+      await p.outbox.press(d, 'reply')
+      await p.outbox.run()
+      const got = await read(s, ben, sends(s).at(-1)!)
+      assert.deepEqual([got.title, got.inReplyTo, got.conversation === m.conversation], [title, undefined, false])
+    }
+  }
+})
+
+test('after an id conflict nothing is sent again, also after a restart, and it is not a draft', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  p.time.connected = false
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  p.time.connected = true
+  s.message(await write(t, ana, ben.person, { id: d.id }))
+  await p.outbox.run()
+  for (let i = 0, x = p; i < 2; i++, x = await p.again()) {
+    await x.outbox.restart()
+    await x.resume()
+    await x.outbox.run()
+    assert.equal(s.count('send'), 1)
+    assert.deepEqual(x.outbox.back().map((b) => [b.draft.id, b.draft.text, b.why]), [[d.id, 'Hi', 'unconfirmed']])
+    assert.deepEqual([x.outbox.waiting(), x.drafts.all(), await x.outbox.cancel(d.id)], [[], [], false])
+  }
+})
+
+test('while the service is restored, answers internal, or this computer is out: it waits, and nothing is lost', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  for (const code of ['internal', 'restoring', 'removed'] as const) {
+    refuse(s, code)
+    const d = await press(p, ben.person, code)
+    await p.outbox.run()
+    assert.deepEqual([ids(p.outbox.waiting()), p.outbox.back()], [[d.id], []])
+    refuse(s, null)
+    await p.outbox.run()
+    assert.deepEqual(p.outbox.waiting(), [])
+  }
+  const n = s.count('send')
+  p.hello(newId())
+  await p.resume()
+  await press(p, ben.person)
+  await p.outbox.run()
+  assert.deepEqual([s.count('send'), p.outbox.waiting().length, p.outbox.waiting()[0].tried], [n, 1, false])
+})
+
+test('with no key of the epoch in force, or no time to sign with, it waits and is not tried', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  await p.mail.event(s.record(await t.rekey(ana, ana.id)))
+  await press(p, ben.person)
+  await p.outbox.run()
+  assert.deepEqual([sends(s), p.outbox.waiting()[0].tried], [[], false])
+  await p.mail.event(s.record(await t.rekey(ana)))
+  await p.outbox.run()
+  assert.equal(sends(s).length, 1)
+})
+
+test('a cancel and a send at the same time: one of them, never both', async () => {
+  const { ben, s, p } = await acme()
+  for (let wait = 0; wait < 12; wait++) {
+    s.asked.length = 0
+    p.time.connected = false
+    const d = await press(p, ben.person)
+    await p.outbox.run()
+    p.time.connected = true
+    const going = p.outbox.run()
+    for (let i = 0; i < wait; i++) await Promise.resolve().then(() => soon(0))
+    const [cancelled] = await Promise.all([p.outbox.cancel(d.id), going])
+    await p.outbox.run()
+    assert.deepEqual([sends(s).length, p.drafts.all().length], cancelled ? [0, 1] : [1, 0], String(wait))
+    if (cancelled) await p.drafts.discard(d.id)
+  }
+})
+
+test('a disk that refuses: a press is not taken, a try is not made, and a cancel or an answer is ended later', async () => {
+  const { ben, s, p } = await acme()
+  const d = await draft(p, ben.person)
+  const fails = (table: string | null) => (p.disk.instead = (method: string, key: string) => (table && method === 'set' && key.startsWith(table) ? new HostSays('action_failed') : null))
+  // The api reads it from the same object
+  fails('outbox/')
+  await assert.rejects(p.outbox.press(d, 'Hi'), StoreFailed)
+  assert.deepEqual([ids(p.drafts.all()), p.outbox.waiting(), sends(s)], [[d.id], [], []])
+  fails(null)
+  p.time.connected = false
+  await p.outbox.press(d, 'Hi')
+  await p.outbox.run()
+  fails('drafts/')
+  await assert.rejects(p.outbox.cancel(d.id), StoreFailed)
+  assert.deepEqual(ids(p.outbox.waiting()), [d.id])
+  p.time.connected = true
+  fails('outbox/')
+  await assert.rejects(p.outbox.run(), StoreFailed)
+  assert.deepEqual(sends(s), [])
+  fails(null)
+  // Stored by the service, and not kept here yet
+  const real = p.store.messages.put
+  p.store.messages.put = async () => { throw new StoreFailed() }
+  await assert.rejects(p.outbox.run(), StoreFailed)
+  p.store.messages.put = real
+  await p.outbox.run()
+  assert.deepEqual([p.outbox.waiting(), ids(p.mail.all()), s.events.filter((e) => e.kind === 'message').length], [[], [d.id], 1])
+})
+
+test('two presses of one draft are one message, a text that breaks the rules is no press, and one that came back needs no room', async () => {
+  const { ben, s, p } = await acme()
+  const d = await draft(p, ben.person)
+  await assert.rejects(p.outbox.press(d, ''), P.Refused)
+  await assert.rejects(p.outbox.press(d, 'x'.repeat(32_769)), P.Refused)
+  assert.deepEqual(ids(p.drafts.all()), [d.id])
+  await Promise.all([p.outbox.press(d, 'one'), p.outbox.press(d, 'two')])
+  await p.outbox.run()
+  assert.deepEqual((await Promise.all(sends(s).map((w) => read(s, ben, w)))).map((m) => m.text), ['one'])
+  refuse(s, 'forbidden')
+  const e = await press(p, ben.person, 'back')
+  for (let i = 0; i < 20; i++) await p.drafts.add({ to: ben.person, conversation: null, inReplyTo: null, title: 'x', text: 'x', origin: from('A') })
+  await p.outbox.run()
+  assert.equal(p.outbox.back()[0]?.draft.id, e.id)
+})
+
+test('an answer that does not say its event: the message is brought by its own', async () => {
+  const { ben, s, p } = await acme()
+  const ask = (p.outbox as any).ask
+  ;(p.outbox as any).ask = async (f: Ask, a: string) => (await ask(f, a), { type: 'ok', n: 1 })
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  assert.deepEqual([p.outbox.waiting(), p.mail.all()], [[], []])
+  await p.mail.event(s.events.at(-1)!)
+  assert.equal(p.mail.item(d.id)?.sent, 'sent')
+})
+
+test('the coordinators of the last 500 conversations are remembered', async () => {
+  const { ben, p } = await acme()
+  p.time.connected = false
+  const table = p.store.table<{ conversation: string; origin: Origin; at: number }>('origins')
+  for (let i = 0; i < 500; i++) await table.put('c' + i, { conversation: 'c' + i, origin: from('X'), at: i })
+  await press(p, ben.person)
+  await soon()
+  assert.deepEqual([p.outbox.origin('c0'), p.outbox.origin('c1')?.tab, table.all().length], [null, 'X', 500])
+})
+
+test('tried with no answer and not stored, then a new epoch: made again, not the old bytes for ever', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  p.time.connected = false
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  p.time.connected = true
+  refuse(s, 'lost')
+  await p.outbox.run()
+  assert.equal(p.outbox.waiting()[0].tried, true)
+  refuse(s, null)
+  s.record(await t.rekey(ana))
+  await p.resume()
+  await p.outbox.run()
+  assert.deepEqual([p.outbox.waiting(), s.events.filter((e) => e.kind === 'message').length], [[], 1])
+  assert.deepEqual(await read(s, ben, sends(s).at(-1)!).then((m) => [m.id, m.epoch]), [d.id, 2])
+})
+
+test('the order pressed holds after a restart, for presses at the same time', async () => {
+  const { ben, p } = await acme()
+  p.time.connected = false
+  const all: string[] = []
+  const drafts: Draft[] = []
+  for (let i = 0; i < 8; i++) drafts.push(await draft(p, ben.person))
+  // Not in the order they were written
+  for (const d of drafts.reverse()) {
+    await p.outbox.press(d, 'Hi')
+    all.push(d.id)
+  }
+  assert.deepEqual(ids((await p.again()).outbox.waiting()), all)
+})
+
+test('a cancel that stopped halfway is a cancel, and a reason goes with the press that answers it', async () => {
+  const { ben, s, p } = await acme()
+  p.time.connected = false
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  const put = new Map(p.data)
+  assert.equal(await p.outbox.cancel(d.id), true)
+  // The draft is back, and the message was not taken out yet
+  const half = new Map(p.data)
+  for (const [k, v] of put) if (k.startsWith('outbox/')) half.set(k, v)
+  const q = await p.again({ data: half, time: { ms: 0, connected: true } })
+  assert.deepEqual([q.drafts.all().length, q.outbox.waiting().length], [1, 1], 'both are there')
+  await q.outbox.restart()
+  assert.deepEqual([ids(q.drafts.all()), q.outbox.waiting()], [[d.id], []])
+  await q.resume()
+  await q.outbox.run()
+  assert.equal(sends(s).length, 0)
+
+  refuse(s, 'forbidden')
+  await q.outbox.press(q.drafts.get(d.id)!, 'Hi')
+  await q.outbox.run()
+  assert.equal(q.outbox.back().length, 1)
+  q.time.connected = false
+  await q.outbox.press(q.outbox.back()[0].draft, 'Hi')
+  await q.outbox.run()
+  await q.outbox.cancel(d.id)
+  assert.deepEqual([ids(q.drafts.all()), q.outbox.back()], [[d.id], []])
+})
+
+test('one refused is never a draft without its reason, whatever write fails', async () => {
+  const { ben, s, p } = await acme()
+  p.time.connected = false
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  p.time.connected = true
+  refuse(s, 'forbidden')
+  p.disk.instead = (method: string, key: string) => (method === 'set' && key.startsWith('returned/') ? new HostSays('action_failed') : null)
+  await assert.rejects(p.outbox.run(), StoreFailed)
+  assert.deepEqual([p.drafts.all(), ids(p.outbox.waiting())], [[], [d.id]])
+  p.disk.instead = () => null
+  await p.outbox.run()
+  assert.deepEqual(p.outbox.back().map((b) => [b.draft.id, b.why]), [[d.id, 'refused']])
+})
+
+test('a computer that the log says is out makes no send', async () => {
+  const { t, ana, ben, cat, s, p } = await acme()
+  await t.add('role', ana, { person: ben.person, role: 'owner' })
+  s.record(t.records.at(-1)!)
+  p.time.connected = false
+  await press(p, cat.person)
+  await p.outbox.run()
+  p.time.connected = true
+  s.record(await t.remove(ben, { persons: [ana.person] }))
+  await p.resume()
+  assert.equal(p.team.gone()?.how, 'removed')
+  await p.outbox.run()
+  assert.deepEqual([sends(s).length, p.outbox.waiting().length, p.outbox.waiting()[0].tried], [0, 1, false])
+  // Nor one whose team was deleted, with every key at hand
+  const x = await acme()
+  x.p.time.connected = false
+  await press(x.p, x.cat.person)
+  await x.p.outbox.run()
+  x.p.time.connected = true
+  x.s.record(await x.t.add('team-deleted', x.ana))
+  await x.p.resume()
+  assert.equal(x.p.team.gone()?.how, 'deleted')
+  await x.p.outbox.run()
+  assert.deepEqual([sends(x.s).length, x.p.outbox.waiting()[0].tried], [0, false])
+})
