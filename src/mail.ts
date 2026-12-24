@@ -265,8 +265,26 @@ export class Mail {
     }
     // What is left is of the history that was read: messages that were deleted, and are there
     const { repeat: there } = cursor.redo as Redo
+    // Before it is said to be done: what fails here is done again
+    for (const id of this.ownPinned()) await this.unpin(id)
     await done(there.length ? { repeat: there, from: null, to: redo.to, lost: [], only: true } : null)
-    for (const k of this.store.messages.newest()) if (k.from === this.team.me().person && this.store.messages.pinned(k.id)) await this.unpin(k.id)
+  }
+
+  /** This person's, which stay until the history says whether the service has them. The oldest first. */
+  private ownPinned(): string[] {
+    const { messages } = this.store
+    return messages.newest().filter((k) => k.from === this.team.me().person && messages.pinned(k.id)).map((k) => k.id).reverse()
+  }
+
+  /** One that arrives. This person's own give way to it. */
+  private async arrives(...one: Parameters<Mail['asKept']>): Promise<boolean> {
+    const own = this.ownPinned()
+    while (!(await this.keep(...one, true))) {
+      const id = own.shift()
+      if (id === undefined) return false
+      await this.store.messages.unpin(id)
+    }
+    return true
   }
 
   /** The service has it, whoever sent it there */
@@ -299,6 +317,7 @@ export class Mail {
       if (typeof its === 'string' || typeof own === 'string' || its.text !== own.text || its.title !== own.title) return false
     }
     this.found(m.id)
+    if (this.store.messages.pinned(m.id)) await this.unpin(m.id)
     return true
   }
 
@@ -385,7 +404,7 @@ export class Mail {
   /** Received, and not yet read by an agent, set aside, or waiting for one to read it */
   toHand(): Item[] {
     return this.items(this.held().filter((k) => {
-      if (!this.store.messages.pinned(k.id) || this.isAside(k.id) || this.deliveries.waiting(k.id)) return false
+      if (k.from === this.team.me().person || !this.store.messages.pinned(k.id) || this.isAside(k.id) || this.deliveries.waiting(k.id)) return false
       return (this.deliveries.of(k.id)?.readAt ?? null) === null
     }))
   }
@@ -738,7 +757,8 @@ export class Mail {
     if (typeof content === 'string' && content !== 'no_key') return this.refuse(event, content, wire)
     if (!this.expired(receivedAt)) {
       const news = !mine && this.isRecent(m)
-      if (!(await this.keep(m, wire, event, receivedAt, null, news))) return !(this.waitsForRoom = true)
+      const kept = news ? await this.arrives(m, wire, event, receivedAt, null) : await this.keep(m, wire, event, receivedAt, null, false)
+      if (!kept) return !(this.waitsForRoom = true)
     }
     // The writer is not told that one arrived which is not here
     if (content !== 'no_key') this.received(m.id, !mine && this.store.messages.get(m.id) !== null)
@@ -936,9 +956,13 @@ export class Mail {
     // Not when its computer left the team: a service that was tampered with could bring in what that one signs now.
     const mine = m.from.person === this.team.me().person
     const news = !!this.cursor?.redo && !this.cursor.redo.only && !mine && i.deliveredAt === null && !this.isKnown(m.id) && this.isRecent(m) && this.isIn(m.from.machine)
-    if (!(await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, news)) && news) return void (this.waitsForRoom = true)
-    const kept = this.store.messages.get(m.id)
-    if (!kept) return this.remember(m, i)
+    if (!news) await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, false)
+    else if (!(await this.arrives(m, i.message, i.event, i.receivedAt, i.deliveredAt))) return void (this.waitsForRoom = true)
+    if (!this.store.messages.get(m.id)) {
+      // Shown here, though not kept: it is not new later
+      if (!mine && this.isRecent(m)) this.received(m.id, false)
+      return this.remember(m, i)
+    }
     if (content !== 'no_key') this.received(m.id, !mine && i.deliveredAt === null)
   }
 

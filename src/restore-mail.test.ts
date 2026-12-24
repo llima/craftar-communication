@@ -727,8 +727,10 @@ test('while the log is read, what follows a restore waits, and then goes on', as
   await soon(20)
   assert.ok(read !== null && redo(p) !== null)
   given()
-  await soon(20)
-  p.timers.splice(0).forEach((run) => run())
+  for (let n = 0; n < 400 && redo(p) !== null; n++) {
+    p.timers.splice(0).forEach((run) => run())
+    await soon(2)
+  }
   await over(p)
   assert.deepEqual(back(p).map(([x]) => x), [id])
 })
@@ -1085,4 +1087,69 @@ test('a message that was not delivered and left the disk ends with the retention
   p.time.ms += 31 * 24 * 60 * 60_000
   await p.mail.sweep()
   assert.deepEqual([back(p), p.store.table('outbox').all(), p.mail.isLost(id)], [[], [], false])
+})
+
+test('what this person sent gives way to what arrives, and is never something to hand over', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  await p.connect()
+  for (let n = 0; n < 60; n++) await sends(a, p, ben.person, String(n).padEnd(32_000, 'x'))
+  const m = await write(t, ben, ana.person)
+  s.message(m)
+  const r = await restored(a, s.next() - 1)
+  let broken = true
+  s.before = async (f) => { if (f.type === 'history' && broken) throw new ServiceError('internal') }
+  await p.connect(r.incarnation)
+  await soon(20)
+  assert.deepEqual(p.mail.toHand(), [])
+  // One that arrives now has its room
+  const live = await write(t, ben, ana.person, { text: 'y'.repeat(32_000) })
+  await p.mail.event(s.message(live) as never)
+  assert.deepEqual(p.mail.toHand().map((i) => i.id), [live.id])
+  broken = false
+  p.timers.splice(0).forEach((run) => run())
+  await over(p)
+  assert.deepEqual(new Set(p.mail.toHand().map((i) => i.id)), new Set([m.id, live.id]))
+  assert.deepEqual(p.store.messages.newest().filter((k) => k.from === ana.person && p.store.messages.pinned(k.id)), [])
+})
+
+test('a disk that fails as the reading ends leaves no message of this person kept for ever', async () => {
+  const a = await acme()
+  const { p, s, ana, ben } = a
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  const r = await restored(a, event)
+  const real = p.store.messages.unpin.bind(p.store.messages)
+  let failed = 0
+  p.store.messages.unpin = async (x) => { if (failed++ === 0) throw new StoreFailed(); return real(x) }
+  await p.connect(r.incarnation)
+  for (let n = 0; n < 400 && redo(p) !== null; n++) {
+    p.timers.splice(0).forEach((run) => run())
+    await soon(2)
+  }
+  await over(p)
+  assert.ok(failed > 1)
+  assert.deepEqual([back(p).map(([x]) => x), p.store.messages.newest().filter((k) => k.from === ana.person && p.store.messages.pinned(k.id))], [[id], []])
+})
+
+test('what the history showed here once is not new after a restore, though the disk had no room for it', async () => {
+  const a = await acme()
+  const { s, t, ana, ben } = a
+  for (let n = 0; n < 120; n++) {
+    const m = await write(t, ben, ana.person, { text: 'x'.repeat(32_000) })
+    s.message(m)
+    s.delivered.set(m.id, '2026-01-01T00:00:00.000Z')
+  }
+  // They are this computer's past
+  await a.p.store.blob('cursor').put(null)
+  const p = await a.p.again()
+  await p.connect()
+  while ((await p.mail.older(null)).more);
+  assert.ok(p.mail.all().length > p.store.messages.newest().length)
+  const r = await restored(a, s.next() - 1)
+  s.delivered.clear()
+  const q = await p.again()
+  await q.connect(r.incarnation)
+  await over(q)
+  assert.deepEqual([p.news.length, q.news.length, q.mail.toHand().length], [0, 0, 0])
 })
