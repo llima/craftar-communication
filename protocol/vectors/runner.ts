@@ -24,6 +24,17 @@ import {
   readRecovery,
   matchesTeam
 } from '../codes'
+import {
+  applyRecord,
+  openInvites,
+  type LogState
+} from '../log'
+import {
+  makeEpoch,
+  openEpoch,
+  openRecovery
+} from '../epoch'
+import { FRAME_BYTES } from '../limits'
 
 export type Case = { file: string; name: string; run(): Promise<void> }
 
@@ -67,7 +78,7 @@ function expandValue(v: unknown): unknown {
   return result
 }
 
-function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
+async function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
   switch (op) {
     case 'b64': {
       const text = input['text'] as string
@@ -271,6 +282,63 @@ function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
       const team = input['team'] as string
       return Promise.resolve({ matches: matchesTeam(teamStart, team) })
     }
+    case 'chain': {
+      const records = input['records'] as unknown[]
+      let state: LogState | null = null
+      for (const r of records) {
+        const result = await applyRecord(state, r)
+        state = result.state
+      }
+      return Promise.resolve({ state })
+    }
+    case 'makeEpoch': {
+      const team = input['team'] as string
+      const number = input['number'] as number
+      const key = fromB64(input['key'] as string)
+      const keys = (input['keys'] as (string | null)[]).map(k => k ? fromB64(k) : null)
+      const machines = input['machines'] as { id: string; box: string }[]
+      const recoveryBox = input['recoveryBox'] as string
+      const randomBytes = fromB64(input['random'] as string)
+      let offset = 0
+      const random = (n: number) => {
+        const result = randomBytes.slice(offset, offset + n)
+        offset += n
+        return result
+      }
+      const epoch = await makeEpoch({ team, number, key, keys, machines, recoveryBox, random })
+      return Promise.resolve({ epoch })
+    }
+    case 'openEpoch': {
+      const boxSecret = fromB64(input['box'] as string)
+      const machine = input['machine'] as string
+      const team = input['team'] as string
+      const epoch = input['epoch'] as Parameters<typeof openEpoch>[3]
+      const own = await boxKey(boxSecret)
+      const result = await openEpoch(own, machine, team, epoch)
+      return Promise.resolve({ key: result ? toB64(result) : null })
+    }
+    case 'openRecovery': {
+      const first20 = fromB64(input['first20'] as string)
+      const team = input['team'] as string
+      const epoch = input['epoch'] as Parameters<typeof openRecovery>[2]
+      const checks = input['checks'] as string[]
+      const keys = await openRecovery(first20, team, epoch, checks)
+      return Promise.resolve({ keys: keys.map(k => k ? toB64(k) : null) })
+    }
+    case 'openInvites': {
+      const state = input['state'] as LogState
+      const invites = openInvites(state)
+      return Promise.resolve({ invites })
+    }
+    case 'largeEpoch': {
+      const persons = input['persons'] as number
+      const machines = input['machines'] as number
+      // Build a plain LogState with the specified number of persons and machines
+      // Then apply a rekey and check it fits in a frame
+      // This is handled specially in the runner since we need to build the state
+      // and then sign a rekey record
+      throw new Error('largeEpoch not implemented in runner')
+    }
     default:
       throw new Error(`unknown op: ${op}`)
   }
@@ -279,7 +347,7 @@ function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
 export function cases(load: (file: string) => unknown): Case[] {
   const result: Case[] = []
 
-  const files = ['encoding.json', 'keys.json', 'codes.json']
+  const files = ['encoding.json', 'keys.json', 'codes.json', 'log.json']
   for (const file of files) {
     const data = load(file) as VectorFile
     for (const c of data.cases) {

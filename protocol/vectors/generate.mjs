@@ -791,6 +791,421 @@ function generateCodesJson() {
   return { actors: {}, cases }
 }
 
+// Generate log.json with chain test cases
+function generateLogJson() {
+  const cases = []
+  
+  // Create actors with proper ids and keys
+  const actors = {}
+  const names = ['acme', 'alice', 'bob', 'carol', 'mallory']
+  for (const name of names) {
+    const id = toB64(sha256(Buffer.from('acme ' + name)).slice(0, 16))
+    const signSeed = sha256(Buffer.from('acme ' + name + ' sign'))
+    const boxSecret = sha256(Buffer.from('acme ' + name + ' box'))
+    const { pub: signPub } = ed25519FromSeed(signSeed)
+    const { pub: boxPub } = x25519FromSecret(boxSecret)
+    actors[name] = { id, sign: toB64(signSeed), box: toB64(boxSecret), signPub, boxPub }
+  }
+  
+  // Helper to create a time string based on seq
+  function timeAt(seq) {
+    const base = new Date('2026-01-05T10:00:00Z')
+    base.setMinutes(base.getMinutes() + seq)
+    return base.toISOString().replace('.000Z', 'Z')
+  }
+  
+  // Helper to sign a payload
+  function signRecord(kind, seed, payload) {
+    const payloadBytes = Buffer.from(JSON.stringify(payload))
+    const payloadB64 = toB64(payloadBytes)
+    const data = Buffer.from(`${PREFIX}${kind}\n${payloadBytes}`)
+    const { privateKey } = ed25519FromSeed(fromB64(seed))
+    const sig = ed25519Sign(privateKey, data)
+    return { payload: payloadB64, sig: toB64(sig) }
+  }
+  
+  // Create key derivations for epochs
+  function makeKeyCheck(key, epochNum) {
+    const salt = Buffer.from(String(epochNum))
+    return toB64(hkdf(key, salt, 'key-check'))
+  }
+  
+  // Create a wrap for a machine
+  function makeMachineWrap(teamOrGenesis, epochNum, machineId, machineBoxPub, teamKey, random) {
+    const aad = `${PREFIX}machine-wrap\n${teamOrGenesis}\n${epochNum}\n${machineId}`
+    const eph = random(32)
+    const nonce = random(12)
+    const ephKey = x25519FromSecret(eph)
+    const shared = x25519Agree(ephKey.privateKey, machineBoxPub)
+    const salt = Buffer.concat([fromB64(ephKey.pub), fromB64(machineBoxPub)])
+    const wrapKey = hkdf(shared, salt, 'box-wrap')
+    const ct = seal(wrapKey, nonce, teamKey, aad)
+    return { machine: machineId, eph: ephKey.pub, nonce: toB64(nonce), ct: toB64(ct) }
+  }
+  
+  // Create a recovery wrap
+  function makeRecoveryWrap(teamOrGenesis, epochNum, recoveryBoxPub, keys, random) {
+    const aad = `${PREFIX}recovery-wrap\n${teamOrGenesis}\n${epochNum}`
+    const keyList = packKeys(keys)
+    const eph = random(32)
+    const nonce = random(12)
+    const ephKey = x25519FromSecret(eph)
+    const shared = x25519Agree(ephKey.privateKey, recoveryBoxPub)
+    const salt = Buffer.concat([fromB64(ephKey.pub), fromB64(recoveryBoxPub)])
+    const wrapKey = hkdf(shared, salt, 'box-wrap')
+    const ct = seal(wrapKey, nonce, keyList, aad)
+    return { eph: ephKey.pub, nonce: toB64(nonce), ct: toB64(ct) }
+  }
+  
+  // Create a deterministic random function from a seed
+  function makeRandom(label) {
+    let counter = 0
+    return (n) => {
+      const result = sha256(Buffer.from(`acme ${label} random ${counter}`)).slice(0, n)
+      counter++
+      return result
+    }
+  }
+  
+  // === ACCEPTED CHAIN: Genesis alone ===
+  const chain1Random = makeRandom('chain1')
+  const chain1TeamKey = sha256(Buffer.from('acme chain1 key 1'))
+  const chain1RecoveryFirst20 = sha256(Buffer.from('acme chain1 recovery')).slice(0, 20)
+  const chain1RecoverySignSeed = hkdf(chain1RecoveryFirst20, Buffer.alloc(0), 'recovery-sign')
+  const chain1RecoveryBoxSecret = hkdf(chain1RecoveryFirst20, Buffer.alloc(0), 'recovery-box')
+  const { pub: chain1RecoverySignPub } = ed25519FromSeed(chain1RecoverySignSeed)
+  const { pub: chain1RecoveryBoxPub } = x25519FromSecret(chain1RecoveryBoxSecret)
+  
+  const chain1Epoch1 = {
+    number: 1,
+    check: makeKeyCheck(chain1TeamKey, 1),
+    wraps: [makeMachineWrap('genesis', 1, actors.alice.id, actors.alice.boxPub, chain1TeamKey, chain1Random)],
+    recoveryWrap: makeRecoveryWrap('genesis', 1, chain1RecoveryBoxPub, [chain1TeamKey], chain1Random)
+  }
+  
+  const chain1GenesisPayload = {
+    v: 1,
+    type: 'genesis',
+    seq: 1,
+    at: timeAt(1),
+    by: actors.alice.id,
+    teamName: 'Acme Team',
+    person: { id: actors.acme.id, name: 'Acme Owner' },
+    machine: { id: actors.alice.id, sign: actors.alice.signPub, box: actors.alice.boxPub, label: 'Computer 1' },
+    retentionDays: 365,
+    recoveryKeys: { sign: chain1RecoverySignPub, box: chain1RecoveryBoxPub },
+    epoch: chain1Epoch1
+  }
+  
+  const chain1GenesisSigned = signRecord('log', actors.alice.sign, chain1GenesisPayload)
+  const chain1GenesisHash = toB64(sha256(fromB64(chain1GenesisSigned.payload)))
+  
+  // Calculate expected state after genesis
+  const chain1FinalState = {
+    team: chain1GenesisHash,
+    teamName: 'Acme Team',
+    seq: 1,
+    hash: chain1GenesisHash,
+    retentionDays: 365,
+    deleted: false,
+    recoveryKeys: { sign: chain1RecoverySignPub, box: chain1RecoveryBoxPub },
+    epochs: [{ number: 1, seq: 1, check: chain1Epoch1.check }],
+    persons: [{ id: actors.acme.id, name: 'Acme Owner', role: 'owner', from: 1, to: null }],
+    machines: [{ id: actors.alice.id, person: actors.acme.id, label: 'Computer 1', sign: actors.alice.signPub, box: actors.alice.boxPub, invite: null, from: 1, to: null }],
+    invites: [],
+    usedKeys: [actors.alice.signPub, actors.alice.boxPub, chain1RecoverySignPub, chain1RecoveryBoxPub],
+    usedIds: [actors.acme.id, actors.alice.id]
+  }
+  
+  cases.push({
+    name: 'genesis alone',
+    op: 'chain',
+    in: { records: [chain1GenesisSigned] },
+    out: { state: chain1FinalState }
+  })
+  
+  // === REFUSED: v 2 ===
+  const badVersionPayload = { ...chain1GenesisPayload, v: 2 }
+  const badVersionSigned = signRecord('log', actors.alice.sign, badVersionPayload)
+  cases.push({
+    name: 'unknown version v 2',
+    op: 'chain',
+    in: { records: [badVersionSigned] },
+    refuse: 'unknown_version',
+    at: 1
+  })
+  
+  // === REFUSED: unknown type ===
+  const unknownTypePayload = { ...chain1GenesisPayload, type: 'unknown' }
+  const unknownTypeSigned = signRecord('log', actors.alice.sign, unknownTypePayload)
+  cases.push({
+    name: 'unknown type',
+    op: 'chain',
+    in: { records: [unknownTypeSigned] },
+    refuse: 'unknown_type',
+    at: 1
+  })
+  
+  // === REFUSED: seq skipped ===
+  const seqSkippedPayload = { ...chain1GenesisPayload, seq: 2 }
+  const seqSkippedSigned = signRecord('log', actors.alice.sign, seqSkippedPayload)
+  cases.push({
+    name: 'seq skipped',
+    op: 'chain',
+    in: { records: [seqSkippedSigned] },
+    refuse: 'log_conflict',
+    at: 1
+  })
+  
+  // === REFUSED: not genesis on null state ===
+  const notGenesisPayload = {
+    v: 1,
+    type: 'settings',
+    team: chain1GenesisHash,
+    seq: 1,
+    prev: chain1GenesisHash,
+    at: timeAt(1),
+    by: actors.alice.id,
+    retentionDays: 30
+  }
+  const notGenesisSigned = signRecord('log', actors.alice.sign, notGenesisPayload)
+  cases.push({
+    name: 'not genesis on null state',
+    op: 'chain',
+    in: { records: [notGenesisSigned] },
+    refuse: 'log_conflict',
+    at: 1
+  })
+  
+  // === REFUSED: genesis retentionDays not 365 ===
+  const badRetentionPayload = { ...chain1GenesisPayload, retentionDays: 30 }
+  const badRetentionSigned = signRecord('log', actors.alice.sign, badRetentionPayload)
+  cases.push({
+    name: 'genesis retentionDays not 365',
+    op: 'chain',
+    in: { records: [badRetentionSigned] },
+    refuse: 'invalid',
+    at: 1
+  })
+  
+  // === REFUSED: genesis bad signature ===
+  const badSigGenesis = { ...chain1GenesisSigned, sig: toB64(Buffer.alloc(64)) }
+  cases.push({
+    name: 'genesis bad signature',
+    op: 'chain',
+    in: { records: [badSigGenesis] },
+    refuse: 'unauthenticated',
+    at: 1
+  })
+  
+  // === REFUSED: genesis signed by wrong key ===
+  const wrongKeySigned = signRecord('log', actors.bob.sign, chain1GenesisPayload)
+  cases.push({
+    name: 'genesis signed by wrong key',
+    op: 'chain',
+    in: { records: [wrongKeySigned] },
+    refuse: 'unauthenticated',
+    at: 1
+  })
+  
+  // === REFUSED: genesis epoch number != 1 ===
+  const badEpochNumberPayload = {
+    ...chain1GenesisPayload,
+    epoch: { ...chain1Epoch1, number: 2 }
+  }
+  const badEpochNumberSigned = signRecord('log', actors.alice.sign, badEpochNumberPayload)
+  cases.push({
+    name: 'genesis epoch number not 1',
+    op: 'chain',
+    in: { records: [badEpochNumberSigned] },
+    refuse: 'invalid',
+    at: 1
+  })
+  
+  // === REFUSED: genesis person.id == machine.id ===
+  const duplicateIdPayload = {
+    ...chain1GenesisPayload,
+    person: { id: actors.alice.id, name: 'Acme Owner' }
+  }
+  const duplicateIdSigned = signRecord('log', actors.alice.sign, duplicateIdPayload)
+  cases.push({
+    name: 'genesis person id equals machine id',
+    op: 'chain',
+    in: { records: [duplicateIdSigned] },
+    refuse: 'invalid',
+    at: 1
+  })
+  
+  // === ACCEPTED: genesis then settings ===
+  const chain2SettingsPayload = {
+    v: 1,
+    type: 'settings',
+    team: chain1GenesisHash,
+    seq: 2,
+    prev: chain1GenesisHash,
+    at: timeAt(2),
+    by: actors.alice.id,
+    retentionDays: 30
+  }
+  const chain2SettingsSigned = signRecord('log', actors.alice.sign, chain2SettingsPayload)
+  const chain2SettingsHash = toB64(sha256(fromB64(chain2SettingsSigned.payload)))
+  
+  const chain2FinalState = {
+    ...chain1FinalState,
+    seq: 2,
+    hash: chain2SettingsHash,
+    retentionDays: 30
+  }
+  
+  cases.push({
+    name: 'genesis then settings',
+    op: 'chain',
+    in: { records: [chain1GenesisSigned, chain2SettingsSigned] },
+    out: { state: chain2FinalState }
+  })
+  
+  // === REFUSED: settings wrong prev ===
+  const wrongPrevPayload = {
+    v: 1,
+    type: 'settings',
+    team: chain1GenesisHash,
+    seq: 2,
+    prev: toB64(Buffer.alloc(32)),  // Wrong prev
+    at: timeAt(2),
+    by: actors.alice.id,
+    retentionDays: 30
+  }
+  const wrongPrevSigned = signRecord('log', actors.alice.sign, wrongPrevPayload)
+  cases.push({
+    name: 'settings wrong prev',
+    op: 'chain',
+    in: { records: [chain1GenesisSigned, wrongPrevSigned] },
+    refuse: 'log_conflict',
+    at: 2
+  })
+  
+  // === REFUSED: genesis on existing state ===
+  cases.push({
+    name: 'genesis on existing state',
+    op: 'chain',
+    in: { records: [chain1GenesisSigned, chain1GenesisSigned] },
+    refuse: 'log_conflict',
+    at: 2
+  })
+  
+  // === makeEpoch test ===
+  const makeEpochRandom = makeRandom('makeEpoch')
+  const makeEpochKey = sha256(Buffer.from('acme makeEpoch key'))
+  const makeEpochTeam = 'genesis'
+  const makeEpochNumber = 1
+  const makeEpochMachines = [{ id: actors.alice.id, box: actors.alice.boxPub }]
+  const makeEpochRecoveryBox = chain1RecoveryBoxPub
+  
+  // We need to collect random bytes to pass to the test
+  const makeEpochRandomBytes = []
+  // 32 for machine eph, 12 for machine nonce, 32 for recovery eph, 12 for recovery nonce = 88 total
+  for (let i = 0; i < 88; i++) {
+    makeEpochRandomBytes.push(sha256(Buffer.from(`acme makeEpoch random ${Math.floor(i / 32)}`)).slice(i % 32, (i % 32) + 1)[0])
+  }
+  const makeEpochRandomBuf = Buffer.from(makeEpochRandomBytes.slice(0, 88))
+  
+  // Build expected epoch manually
+  const meRandom = makeRandom('makeEpoch')
+  const meCheck = makeKeyCheck(makeEpochKey, 1)
+  const meMachineWrap = makeMachineWrap('genesis', 1, actors.alice.id, actors.alice.boxPub, makeEpochKey, meRandom)
+  const meRecoveryWrap = makeRecoveryWrap('genesis', 1, chain1RecoveryBoxPub, [makeEpochKey], meRandom)
+  
+  cases.push({
+    name: 'makeEpoch',
+    op: 'makeEpoch',
+    in: {
+      team: makeEpochTeam,
+      number: makeEpochNumber,
+      key: toB64(makeEpochKey),
+      keys: [toB64(makeEpochKey)],
+      machines: makeEpochMachines,
+      recoveryBox: makeEpochRecoveryBox,
+      random: toB64(Buffer.concat([
+        sha256(Buffer.from('acme makeEpoch random 0')).slice(0, 32),
+        sha256(Buffer.from('acme makeEpoch random 1')).slice(0, 12),
+        sha256(Buffer.from('acme makeEpoch random 2')).slice(0, 32),
+        sha256(Buffer.from('acme makeEpoch random 3')).slice(0, 12)
+      ]))
+    },
+    out: {
+      epoch: {
+        number: 1,
+        check: meCheck,
+        wraps: [meMachineWrap],
+        recoveryWrap: meRecoveryWrap
+      }
+    }
+  })
+  
+  // === openEpoch test ===
+  cases.push({
+    name: 'openEpoch',
+    op: 'openEpoch',
+    in: {
+      box: actors.alice.box,
+      machine: actors.alice.id,
+      team: 'genesis',
+      epoch: chain1Epoch1
+    },
+    out: { key: toB64(chain1TeamKey) }
+  })
+  
+  // === openEpoch for wrong machine (returns null) ===
+  cases.push({
+    name: 'openEpoch wrong machine',
+    op: 'openEpoch',
+    in: {
+      box: actors.bob.box,
+      machine: actors.bob.id,
+      team: 'genesis',
+      epoch: chain1Epoch1
+    },
+    out: { key: null }
+  })
+  
+  // === openRecovery test ===
+  cases.push({
+    name: 'openRecovery',
+    op: 'openRecovery',
+    in: {
+      first20: toB64(chain1RecoveryFirst20),
+      team: 'genesis',
+      epoch: chain1Epoch1,
+      checks: [chain1Epoch1.check]
+    },
+    out: { keys: [toB64(chain1TeamKey)] }
+  })
+  
+  // === openRecovery with wrong first20 (returns nulls) ===
+  const wrongFirst20 = sha256(Buffer.from('acme wrong recovery')).slice(0, 20)
+  cases.push({
+    name: 'openRecovery wrong key',
+    op: 'openRecovery',
+    in: {
+      first20: toB64(wrongFirst20),
+      team: 'genesis',
+      epoch: chain1Epoch1,
+      checks: [chain1Epoch1.check]
+    },
+    out: { keys: [null] }
+  })
+  
+  // === openInvites on state with no invites ===
+  cases.push({
+    name: 'openInvites empty',
+    op: 'openInvites',
+    in: { state: chain1FinalState },
+    out: { invites: [] }
+  })
+
+  return { actors, cases }
+}
+
 // Write a file, checking in --check mode
 function writeFile(name, content) {
   const path = join(thisDir, name)
@@ -813,3 +1228,4 @@ function writeFile(name, content) {
 // Main
 writeFile('keys.json', generateKeysJson())
 writeFile('codes.json', generateCodesJson())
+writeFile('log.json', generateLogJson())

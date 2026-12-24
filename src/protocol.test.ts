@@ -16,7 +16,7 @@ function load(file: string): unknown {
 const allCases = cases(load)
 
 // Count the total cases in each JSON file to verify we loaded them all
-const files = ['encoding.json', 'keys.json', 'codes.json']
+const files = ['encoding.json', 'keys.json', 'codes.json', 'log.json']
 let expectedCount = 0
 for (const file of files) {
   const data = load(file) as { cases: unknown[] }
