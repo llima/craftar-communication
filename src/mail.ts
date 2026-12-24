@@ -39,6 +39,8 @@ type Cursor = { at: number; start: number; passed: Record<string, number>; acks:
  * the ones that this computer missed were read, up to `to`. `lost`: the person's messages that nobody was known to have, and that
  * the history did not show yet. */
 type Redo = { repeat: string[]; from: number | null; to: number; lost: string[]; only?: boolean }
+/** What the outbox keeps of one that the service lost */
+type Again = { to: string; conversation: string | null; title: string | null; text: string }
 /** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. `own`: this person's, deleted
  * here or on another computer of theirs. `lost`: sent by this person, and gone from the service. */
 type Ids = { seen: Record<string, number>; gone: Record<string, number>; own?: Record<string, number>; lost?: Record<string, number>; floor: number }
@@ -306,15 +308,19 @@ export class Mail {
 
   /** Whether what the service has under the id of a lost one is that message: an id alone proves nothing */
   private async isThere(m: MessagePayload, wire: Signed): Promise<boolean> {
-    const k = this.local(m.id)
-    if (!k || !(this.isLost(m.id) || this.cursor?.redo?.lost.includes(m.id))) return true
-    if (k.wire.payload !== wire.payload || k.wire.sig !== wire.sig) {
-      if (m.from.person !== k.from || m.to !== k.to || m.conversation !== k.conversation) return false
+    if (!(this.isLost(m.id) || this.cursor?.redo?.lost.includes(m.id))) return true
+    // One that left the disk to make room is known by its text, which waits to be sent again
+    const held = this.local(m.id)
+    const k = held ?? this.store.table<Again>('outbox').get(m.id)
+    if (!k) return true
+    if (held?.wire.payload !== wire.payload || held.wire.sig !== wire.sig) {
+      const from = held ? held.from : this.team.me().person
+      if (m.from.person !== from || m.to !== k.to || m.conversation !== k.conversation) return false
       const why = await this.judge(m, wire)
       if (why === 'wait') throw new ServiceError('internal')
       if (why) return false
-      const [its, own] = [await this.open(m), await this.open(readMessage(k.wire))]
-      if (typeof its === 'string' || typeof own === 'string' || its.text !== own.text || its.title !== own.title) return false
+      const [its, own] = [await this.open(m), held ? await this.open(readMessage(held.wire)) : (k as Again)]
+      if (typeof its === 'string' || typeof own === 'string' || its.text !== own.text || (its.title ?? null) !== (own.title ?? null)) return false
     }
     this.found(m.id)
     if (this.store.messages.pinned(m.id)) await this.unpin(m.id)

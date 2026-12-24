@@ -1153,3 +1153,37 @@ test('what the history showed here once is not new after a restore, though the d
   await over(q)
   assert.deepEqual([p.news.length, q.news.length, q.mail.toHand().length], [0, 0, 0])
 })
+
+for (const how of ['event', 'history'] as const) for (const left of [false, true]) test(`one that the service has again is no longer said to be not delivered: by ${how}, ${left ? 'not on this disk' : 'held here'}`, async () => {
+  const a = await acme()
+  const { p, s } = a
+  const { id, r } = await lostOne(a)
+  const wire = p.store.messages.get(id)!.wire
+  if (left) await p.store.messages.remove(id)
+  const e = s.message({ id, wire } as never)
+  if (how === 'event') await p.mail.event(e as never)
+  else { const n = await restored(a, s.next() - 1); await p.connect(n.incarnation); await over(p) }
+  assert.deepEqual([back(p), p.mail.isLost(id)], [[], false])
+})
+
+test('one under the same id with another text is not the message that was lost, though the disk let go of it', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const { id } = await lostOne(a)
+  const { conversation } = p.mail.item(id)!
+  await p.store.messages.remove(id)
+  await p.mail.event(s.message(await write(t, ana, ben.person, { id, conversation, title: 'T', text: 'other' })) as never)
+  assert.deepEqual([back(p).length, p.mail.isLost(id)], [1, true])
+})
+
+test('one too old for this computer to know whether it saw it is history only after a restore', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  await p.connect()
+  const old = await write(t, ben, ana.person, { at: '2024-01-01T00:00:00.000Z' })
+  s.message(old)
+  const r = await restored(a, s.next() - 1)
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual([p.mail.item(old.id)?.id, p.news, p.mail.toHand()], [old.id, [], []])
+})

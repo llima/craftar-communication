@@ -890,3 +890,19 @@ test('handed over again with no room for it: nothing goes to the agent, and it i
   assert.deepEqual(await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press }), { ok: false, say: NOTICE.full, marked: null })
   assert.equal(w.plugin.deliveries.waiting(m.id), null)
 })
+
+test('handed over as the retention ends it: it changed, and no disk is said to be full', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  const m = await sends(a, w, { title: 'q', text: 'which?' })
+  await until(() => w.plugin.mail.toHand().some((x) => x.id === m.id))
+  const { rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
+  const hold = w.plugin.mail.hold.bind(w.plugin.mail)
+  w.plugin.mail.hold = async (id) => {
+    w.plugin.mail.over = () => true
+    return (await hold(id)) && false
+  }
+  assert.deepEqual(await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press }), { ok: false, say: SAY.changed, marked: null })
+  assert.equal(w.plugin.deliveries.waiting(m.id), null)
+})
