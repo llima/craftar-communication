@@ -1,7 +1,7 @@
 // Team log records and rules
 
 import { Refused } from './refused'
-import { toB64, fromB64, readJson, type Bytes } from './bytes'
+import { toB64, fromB64, fromUtf8, parseJson, readJson, type Bytes } from './bytes'
 import { checkName, checkTime, checkFields } from './text'
 import { sha256, checkSignPub, checkBoxPub } from './crypto'
 import { verifyPayload, type Signed } from './signed'
@@ -191,8 +191,7 @@ export async function readRecord(r: unknown): Promise<{ record: LogRecord; hash:
   if (bytes.length > RECORD_BYTES) throw new Refused('too_large', 'payload')
 
   if (bytes.length > SMALL_RECORD_BYTES) {
-    let parsed: unknown
-    try { parsed = JSON.parse(new TextDecoder().decode(bytes)) } catch { throw new Refused('invalid', 'payload') }
+    const parsed = parseJson(fromUtf8(bytes))
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Refused('invalid', 'payload')
     const type = (parsed as Record<string, unknown>)['type']
     if (typeof type === 'string' && TYPES_WITHOUT_EPOCH.has(type)) throw new Refused('too_large', 'payload')

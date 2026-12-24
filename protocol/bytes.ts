@@ -1,6 +1,7 @@
 // Binary and UTF-8 encoding
 
 import { Refused } from './refused'
+import { LEVELS } from './limits'
 
 export type Bytes = Uint8Array<ArrayBuffer>
 
@@ -132,18 +133,39 @@ export function same(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0
 }
 
-export function readJson(b: Uint8Array): unknown {
-  const text = fromUtf8(b)
-  // A BOM at the start is not allowed
-  if (text.charCodeAt(0) === 0xfeff) throw new Refused('invalid', 'json')
-  let value: unknown
+// Counted in the text, before anything walks the value: each runtime gives up at a depth of its own
+function checkDepth(text: string): void {
+  let depth = 0
+  let quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quoted) {
+      if (c === '\\') i++   // what follows a backslash never ends the string
+      else if (c === '"') quoted = false
+    } else if (c === '"') {
+      quoted = true
+    } else if (c === '{' || c === '[') {
+      if (++depth > LEVELS) throw new Refused('invalid', 'depth')
+    } else if (c === '}' || c === ']') {
+      depth--
+    }
+  }
+}
+
+// The one place that parses. In any written form: a frame's, or the body of a request
+export function parseJson(text: string): unknown {
+  checkDepth(text)
   try {
-    value = JSON.parse(text)
-    // "one written form": parsing and writing again must give the same text
-    if (JSON.stringify(value) !== text) throw new Refused('invalid', 'json')
-  } catch (e) {
-    if (e instanceof Refused) throw e
+    return JSON.parse(text)
+  } catch {
     throw new Refused('invalid', 'json')
   }
+}
+
+// In the one written form of a payload: parsing and writing again gives the same text
+export function readJson(b: Uint8Array): unknown {
+  const text = fromUtf8(b)
+  const value = parseJson(text)
+  if (JSON.stringify(value) !== text) throw new Refused('invalid', 'json')
   return value
 }

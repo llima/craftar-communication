@@ -582,6 +582,99 @@
       "refuse": "invalid"
     },
     {
+      "name": "json 16 lists",
+      "op": "json",
+      "in": {
+        "text": "[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]"
+      },
+      "out": {}
+    },
+    {
+      "name": "json 16 objects",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}}"
+      },
+      "out": {}
+    },
+    {
+      "name": "json 17 lists invalid",
+      "op": "json",
+      "in": {
+        "text": "[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json 17 objects invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}}}"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json a list in 16 objects invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":[]}}}}}}}}}}}}}}}}"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json 17 levels after a short list invalid",
+      "op": "json",
+      "in": {
+        "text": "[[],[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json brackets in a string",
+      "op": "json",
+      "in": {
+        "text": "[\"[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{\"]"
+      },
+      "out": {}
+    },
+    {
+      "name": "json brackets after an escaped quote",
+      "op": "json",
+      "in": {
+        "text": "[\"\\\"[[[[[[[[[[[[[[[[[[[[\"]"
+      },
+      "out": {}
+    },
+    {
+      "name": "json brackets after a backslash and a quote",
+      "op": "json",
+      "in": {
+        "text": "[\"\\\\\\\"{{{{{{{{{{{{{{{{{{{{\"]"
+      },
+      "out": {}
+    },
+    {
+      "name": "json 17 levels after a string that ends in a backslash invalid",
+      "op": "json",
+      "in": {
+        "text": "[\"\\\\\",[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json 40 lists side by side",
+      "op": "json",
+      "in": {
+        "text": "[[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]]"
+      },
+      "out": {}
+    },
+    {
       "name": "b64 AI (one spare bit set) invalid",
       "op": "b64",
       "in": {

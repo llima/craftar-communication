@@ -1351,7 +1351,7 @@ function generateLogJson() {
 
   // deeply nested epoch in a rekey record
   const nestedEpochRecord = { payload: { $b64: { $concat: ['{"v":1,"type":"rekey","team":"', two.st.team, '","seq":3,"prev":"', two.st.hash, '","at":"2026-01-05T10:03:00Z","by":"', machine('alice1').id, '","epoch":', { $repeat: ['[', 100000] }, { $repeat: [']', 100000] }, '}'] } }, sig: toB64(Buffer.alloc(64)) }
-  addCase({ name: 'readRecord rekey with epoch nested 100000', op: 'readRecord', in: { record: nestedEpochRecord }, refuse: 'invalid' })
+  addCase({ name: 'readRecord rekey with epoch nested 100000', op: 'readRecord', in: { record: nestedEpochRecord }, refuse: 'invalid', where: 'depth' })
 
   for (const type of ['invite', 'invite-revoked', 'join', 'team-deleted']) {
     const payload = { $b64: { $concat: [`{"v":1,"type":"${type}","x":"`, { $repeat: ['a', 4096] }, '"}'] } }
@@ -1681,6 +1681,10 @@ function generateFramesJson({ actors, machine, four }) {
   for (const [name, value] of Object.entries(wrong)) refuse(C, name, { n: 7, ...value }, 7)
   const wrapHead = `{"type":"append","n":7,"record":${JSON.stringify(signedText)},"wrap":{"nonce":"${wrap.nonce}","ct":"`
   cases.push({ name: `${C}: a wrap of 524289 bytes`, op: C, in: { text: { $concat: [wrapHead, { $repeat: ['A', 699052] }, '"}}'] } }, refuse: 'too_large', n: 7 })
+  const nested = '{"a":'.repeat(16) + '1' + '}'.repeat(16)
+  for (const [side, head] of [[C, '{"type":"log","n":7,"after":0,"extra":'], [V, '{"type":"ok","n":7,"extra":']]) {
+    cases.push({ name: `${side}: 17 levels, and no n in the refusal`, op: side, in: { text: `${head}${nested}}` }, refuse: 'invalid', where: 'depth' })
+  }
   // two bytes each in UTF-8, so the text has fewer characters than bytes
   const wide = size => {
     const [head, tail] = ['{"type":"log","n":7,"after":0,"extra":"', '"}']
@@ -1941,6 +1945,23 @@ function generateEncodingJson() {
   cases.push({ name: 'time non-leap year 2026-02-29 invalid', op: 'time', in: { value: '2026-02-29T10:00:00Z' }, refuse: 'invalid' })
   cases.push({ name: 'time leap second 23:59:60 invalid', op: 'time', in: { value: '2026-12-24T23:59:60Z' }, refuse: 'invalid' })
   cases.push({ name: 'time hour 24 invalid', op: 'time', in: { value: '2026-12-24T24:00:00Z' }, refuse: 'invalid' })
+
+  // ---- at most 16 levels of objects and lists, counted in the text
+  const lists = n => '['.repeat(n) + ']'.repeat(n)
+  const objects = n => '{"a":'.repeat(n - 1) + '{}' + '}'.repeat(n - 1)
+  const reads = (name, text) => cases.push({ name: `json ${name}`, op: 'json', in: { text }, out: {} })
+  const deeper = (name, text) => cases.push({ name: `json ${name} invalid`, op: 'json', in: { text }, refuse: 'invalid', where: 'depth' })
+  reads('16 lists', lists(16))
+  reads('16 objects', objects(16))
+  deeper('17 lists', lists(17))
+  deeper('17 objects', objects(17))
+  deeper('a list in 16 objects', '{"a":'.repeat(16) + '[]' + '}'.repeat(16))
+  deeper('17 levels after a short list', `[[],${lists(16)}]`)
+  for (const [name, value] of [['brackets in a string', '[{'.repeat(20)], ['brackets after an escaped quote', '"' + '['.repeat(20)], ['brackets after a backslash and a quote', '\\"' + '{'.repeat(20)]]) {
+    reads(name, JSON.stringify([value]))
+  }
+  deeper('17 levels after a string that ends in a backslash', '["\\\\",' + lists(16) + ']')
+  reads('40 lists side by side', JSON.stringify(Array.from({ length: 40 }, () => [])))
 
   for (const text of ['AI', 'AAC']) cases.push({ name: `b64 ${text} (one spare bit set) invalid`, op: 'b64', in: { text }, refuse: 'invalid' })
   for (const [name, one, other, same] of [['equal', 'AQID', 'AQID', true], ['one byte differs', 'AQID', 'AQIE', false], ['a shorter one', 'AQID', 'AQI', false], ['a longer one', 'AQI', 'AQID', false]]) {

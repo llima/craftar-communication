@@ -757,6 +757,24 @@
       "n": 7
     },
     {
+      "name": "readClientFrame: 17 levels, and no n in the refusal",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":7,\"after\":0,\"extra\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "readServerFrame: 17 levels, and no n in the refusal",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ok\",\"n\":7,\"extra\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
       "name": "readClientFrame: a frame of 1048576 bytes",
       "op": "readClientFrame",
       "in": {

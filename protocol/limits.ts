@@ -1,5 +1,6 @@
 // Size and count limits
 
+export const LEVELS = 16
 export const TEXT_BYTES = 32768
 export const TITLE_CHARS = 200
 export const NAME_CHARS = 60

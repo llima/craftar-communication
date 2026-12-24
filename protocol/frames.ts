@@ -1,7 +1,7 @@
 // Frames: what travels on the connection, each known field checked and each unknown one dropped
 
 import { Refused } from './refused'
-import { fromB64, utf8 } from './bytes'
+import { fromB64, utf8, parseJson } from './bytes'
 import { checkTime, checkName } from './text'
 import { type SignedRecord } from './log'
 import { type Signed } from './signed'
@@ -146,9 +146,7 @@ const number = (value: unknown) => whole(value, 'n', 1)
 // The one place where a refusal gets the frame's `n`, when the frame has a valid one
 function readFrame<T>(source: string, read: (f: Fields) => T): T {
   if (utf8(source).length > FRAME_BYTES) throw new Refused('too_large', 'frame')
-  let value: unknown
-  try { value = JSON.parse(source) } catch { throw new Refused('invalid', 'frame') }
-  const f = fields(value, 'frame')
+  const f = fields(parseJson(source), 'frame')
   try {
     return read(f)
   } catch (e) {
