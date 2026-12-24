@@ -5,7 +5,7 @@ import { asks, changesOnly, notices } from './panel-cards'
 import { agents, forget, hold, textOf } from './panel-hand'
 import type { Did, Talk } from './requests'
 import { KINDS, day, hour, line, note, quiet, row, sec, state, turn, who, type Ui } from './ui'
-import type { Sent } from './view'
+import type { Sent, FoundView } from './view'
 
 /** After the last key */
 const TYPED = 300
@@ -19,7 +19,7 @@ const NEAR = 200
 const PAGES = 5
 const PAUSE = 1_000
 
-type Found = { items: Sent[]; before: number | null; say: string | null }
+type Found = { items: FoundView[]; before: number | null; say: string | null }
 /** What was found for `words`. Other words are another list, and an answer to the one before finds it gone. */
 type List = Found & { words: string; pages: number; readAt: number; asking: boolean }
 const listOf = (words: string): List => ({ words, items: [], before: null, say: null, pages: 0, readAt: -Infinity, asking: false })
@@ -86,7 +86,16 @@ async function find(ui: Ui, first: boolean): Promise<void> {
   if (first) l.readAt = Date.now()
   // What was here stays, and is asked for again
   if (failed !== undefined) l.say = failed?.say ?? null
-  else Object.assign(l, { items: [...all.values()].sort((a, b) => (a.at < b.at ? 1 : -1)), before, pages, say: null })
+  else {
+    if (first && before !== null) {
+      const from = before
+      const lost = l.items.some((s) => s.event >= from && !all.has(s.conversation))
+      for (const s of l.items) if (s.event < from && !all.has(s.conversation)) all.set(s.conversation, s)
+      // Further down nothing changed, and the walk goes on. One that is gone may have an earlier message there.
+      if (!lost && l.pages > pages) [before, pages] = [l.before, l.pages]
+    }
+    Object.assign(l, { items: [...all.values()].sort((a, b) => (a.at < b.at ? 1 : -1)), before, pages, say: null })
+  }
   if (open !== null || ui.tab !== 'History') return
   ui.redraw()
   if (failed === undefined) historyScroll(ui)
@@ -119,7 +128,7 @@ export function historyScroll(ui: Ui, byHand = false): void {
 }
 
 function drawList(ui: Ui): Kid[] {
-  const months = new Map<string, Sent[]>()
+  const months = new Map<string, FoundView[]>()
   const year = new Date().getFullYear()
   for (const s of list.items) {
     const d = new Date(s.at)
@@ -176,15 +185,18 @@ async function readTalk(ui: Ui, older: 0 | 1): Promise<void> {
     list.items = list.items.filter((s) => s.conversation !== o.id)
     return leave(ui)
   }
-  if (talk !== null) {
+  if (talk?.items.length === 0) {
+    // It could not be read: what is on the page stays
+    o.say = talk.say
+    ui.redraw()
+  } else if (talk !== null) {
     const { items, say, more } = talk
     if (!items.some((i) => i.id === o.handing)) o.handing = null
     // The texts first: what is on the page moves once
     await hold(ui, 'history', { drafts: [], messages: items.filter((i) => i.closed === null).map((i) => i.id), hand: o.handing === null ? [] : [o.handing] })
     if (open !== o) return
     const show = () => {
-      if (items.length > 0) Object.assign(o, { talk, pages })
-      Object.assign(o, { say, ended: o.ended || (older === 1 && !more) })
+      Object.assign(o, { talk, pages, say, ended: o.ended || (older === 1 && !more) })
       if (!items.some((i) => i.id === o.deleting)) o.deleting = null
       ui.redraw()
     }

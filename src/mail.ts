@@ -325,6 +325,11 @@ export class Mail {
 
   // What is held
 
+  /** Its place in the order of the service, which a page of the history ends by */
+  eventOf(id: string): number {
+    return this.local(id)?.event ?? 0
+  }
+
   private local(id: string): Kept | null {
     return this.isGone(id) ? null : (this.store.messages.get(id) ?? this.fetched.get(id) ?? null)
   }

@@ -31,6 +31,8 @@ let again = false
 /** Whether anything of a team may be in what the tabs hold */
 let held = false
 const says = new Map<string, string>()
+/** One stay in a team: what a press of the one before says is dropped */
+let stay = {}
 
 /** One reading at a time. A change that comes meanwhile asks for one more. */
 async function read(): Promise<void> {
@@ -70,6 +72,7 @@ function readTab(): Promise<void> {
       teamLeft()
       handLeft()
       says.clear()
+      stay = {}
       show()
     }
     return inboxRead(ui)
@@ -85,13 +88,14 @@ const ui: Ui = {
   ask: (name, input = {}) => orca.plugin.request(name, input) as Promise<never>,
   async act(at, name, input, whole) {
     says.delete(at)
+    const mine = stay
     let did: Did = { ok: false, say: 'The service did not answer. Try again when you are connected.', marked: null }
     try {
       const said = (await orca.plugin.request(name, input)) as Did | { did: Did }
       whole?.(said)
       did = 'did' in said ? said.did : said
     } finally {
-      if (!did.ok && did.say !== null) says.set(at, did.say)
+      if (!did.ok && did.say !== null && stay === mine) says.set(at, did.say)
       await read()
       show()
     }

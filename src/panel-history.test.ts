@@ -322,3 +322,64 @@ test('a conversation opens at its start, and a new message does not move the pag
   w.says('Fine')
   assert.equal(c.scrollTop, 50)
 })
+
+test('read again, what is far down stays, and the walk goes on from where it was', async () => {
+  // One conversation in each page of ten events, the newest first
+  let top = 200
+  let without = 0
+  history((i) => {
+    const from = Math.max(0, (i.before ?? top) - 10)
+    return { items: from === without ? [] : [sent({ conversation: 'c' + from, title: `<${from}>`, at: new Date(1e12 + from * 1e6).toISOString(), event: from + 1 } as object)], before: from || null, say: null }
+  })
+  await w.tab('History')
+  const down = async () => {
+    const c = w.place()
+    c.scrollHeight = 9000
+    c.scrollTop = 8900
+    c.dispatch('scroll', true)
+    await settle()
+    c.scrollTop = 0
+  }
+  for (let i = 0; i < 8; i++) await down()
+  const last = w.of('cc.history').at(-1).before
+  assert.ok(last <= 120, String(last))
+  await w.tab('Team')
+  await w.tab('History')
+  await settle(20)
+  w.says('<190>', `<${last - 10}>`)
+  await down()
+  assert.equal(w.of('cc.history').at(-1).before, last - 10)
+  // One that is gone from what was read again: what is below is looked at once more, and stays meanwhile
+  without = 180
+  await w.tab('Team')
+  await w.tab('History')
+  await settle(20)
+  w.not('<180>')
+  w.says('<190>', `<${last - 20}>`)
+  await down()
+  assert.equal(w.of('cc.history').at(-1).before, 150)
+})
+
+test('a conversation that cannot be read stays whole', async () => {
+  list = { ...nothing, items: [sent()] }
+  talks = () => talk([item()])
+  await w.tab('History')
+  await w.click('one')
+  await w.click('Delete for both')
+  talks = (i) => talk([], i.older === 1 ? { say: 'The service did not answer. Try again when you are connected.' } : {})
+  await w.show()
+  w.says('Delete this message for both?', 'Ask')
+  await w.click('Keep it')
+  w.says('Ask', 'The service did not answer.')
+})
+
+test('a text that comes after the team was left is not kept', async () => {
+  const { hold, handLeft, texts } = await import('./panel-hand')
+  let late: (v: unknown) => void = () => {}
+  const ui = { view: w.view, ask: () => new Promise((r) => { late = r }), redraw() {} } as any
+  const held = hold(ui, 'history', { drafts: [], messages: ['late'], hand: [] })
+  handLeft()
+  late({ body: 'x' })
+  await held
+  assert.ok(!texts.has('late'))
+})

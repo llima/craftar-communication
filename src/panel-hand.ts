@@ -15,6 +15,8 @@ const rows = new Map<string, Rows>()
 const choosing = new Set<string>()
 export const long = new Set<string>()
 let settingUp: string | null = null
+/** One stay in a team: an answer to the one before is dropped */
+let stay = {}
 
 /** `hand`: the messages whose agents are listed */
 type Wants = { drafts: string[]; messages: string[]; hand: string[] }
@@ -30,9 +32,10 @@ export async function hold(ui: Ui, place: keyof typeof wants, w: Wants = NONE): 
   for (const held of [rows, choosing]) for (const id of held.keys()) if (!hand.has(id)) held.delete(id)
   if (settingUp !== null && (!hand.has(settingUp) || ui.view.setup.hand)) settingUp = null
 
+  const mine = stay
   const got = async <T>(name: string, input: Record<string, string>, put: (t: T) => void) => {
     const t = await ui.ask<T | null>(name, input).catch(() => null)
-    if (t !== null) put(t)
+    if (t !== null && stay === mine) put(t)
   }
   const missing = [...w.drafts.map((id) => ['draft', id]), ...w.messages.map((id) => ['message', id])].filter(([, id]) => !texts.has(id))
   if (missing.length > 0) {
@@ -72,6 +75,7 @@ export function handLeft(): void {
   Object.assign(wants, { inbox: NONE, history: NONE })
   for (const held of [texts, rows, choosing, long]) held.clear()
   settingUp = null
+  stay = {}
 }
 
 /** The agents that message `id` may go to. `at`: where a press says what failed. `done`: it was handed over. */

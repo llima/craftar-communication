@@ -12,7 +12,7 @@ import type { Plugin } from './plugin'
 import { NOTICE, SAY, changeWords, why, type During } from './sentences'
 import { markCharacters, shown } from './shown-text'
 import {
-  LIST, called, countsOf, gonePress, limitOf, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type Counts, type Press, type Sent, type SentState, type View, type Who,
+  LIST, called, countsOf, gonePress, limitOf, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type Counts, type Press, type FoundView, type SentState, type View, type Who,
 } from './view'
 
 /** `say`: `null` when its sentence is not approved yet. `marked`: the field's text with its hidden characters as codes. */
@@ -206,7 +206,7 @@ export class Requests {
     })
   }
 
-  async history({ words, before }: { words: string; before: number | null }): Promise<{ items: Sent[]; before: number | null; say: string | null }> {
+  async history({ words, before }: { words: string; before: number | null }): Promise<{ items: FoundView[]; before: number | null; say: string | null }> {
     let found: Awaited<ReturnType<Plugin['mail']['search']>>
     try {
       found = await this.p.mail.search(words, before)
@@ -216,8 +216,8 @@ export class Requests {
     const who = names(this.p.team.state())
     const newest = new Map<string, Item>()
     for (const i of found.items) if ((newest.get(i.conversation)?.at ?? '') < i.at) newest.set(i.conversation, i)
-    const items = await Promise.all([...newest.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).map(async (i): Promise<Sent> => {
-      return { conversation: i.conversation, person: who(i.mine ? i.to : i.from), title: shownOr(await this.p.mail.title(i.conversation)), state: this.stateIn(i), at: i.at }
+    const items = await Promise.all([...newest.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).map(async (i): Promise<FoundView> => {
+      return { conversation: i.conversation, person: who(i.mine ? i.to : i.from), title: shownOr(await this.p.mail.title(i.conversation)), state: this.stateIn(i), at: i.at, event: this.p.mail.eventOf(i.id) }
     }))
     return { items, before: found.before, say: null }
   }

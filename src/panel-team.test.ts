@@ -343,3 +343,38 @@ test('an answer to one question does not close the next', async () => {
   await settle()
   w.says('Change the recovery code?')
 })
+
+test('a code that Ben made for a second computer lives 15 minutes', async () => {
+  await w.show({ people: [someone('Ana', { me: true, role: 'owner' }), someone('Ben')], invites: [invite({ kind: 'machine' as const, person: person('Ben'), until: hours(0.2) })] })
+  w.says('Created today', 'Ben \u00b7 ends in 12 minutes')
+})
+
+test('a count that failed is made again once there is a connection, and says so once', async () => {
+  const say = 'The service did not answer. Try again when you are connected.'
+  let n: number | null = 41
+  more['cc.preview'] = () => ({ count: n, say: n === null ? say : null })
+  more['cc.act'] = () => ({ ok: false, say, marked: null })
+  await w.click('Change')
+  await w.types('60', 330)
+  n = null
+  await w.click('Change and delete')
+  await settle(330)
+  assert.equal(w.words().split(say).length, 2)
+  n = 41
+  await w.show()
+  await settle(330)
+  await w.show()
+  await w.click('Change and delete')
+  assert.equal(acts().length, 2)
+})
+
+test('a press that fails after the team was left says nothing in the next', async () => {
+  let done: (v: unknown) => void = () => {}
+  more['cc.act'] = () => new Promise((r) => { done = r })
+  await w.click('Invite someone')
+  await w.show({}, { screen: 'enter', team: null, inbox: null })
+  done({ ok: false, say: 'Only an owner can do this now.', marked: null })
+  await settle()
+  await w.show()
+  w.not('Only an owner can do this now.')
+})

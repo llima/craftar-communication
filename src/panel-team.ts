@@ -65,6 +65,8 @@ export const teamRead = oneAtATime(async (ui: Ui): Promise<void> => {
   if (all) changes = all
   ui.redraw()
   teamScroll(ui)
+  // There may be a connection now
+  if (question?.act === 'retention' && counted !== null && counted.count === null) count(ui, team, field)
   if (Date.now() - seenAt >= SEEN) {
     seenAt = Date.now()
     const now = await ui.ask<typeof seen>('cc.seen').catch(() => ({}))
@@ -75,7 +77,7 @@ export const teamRead = oneAtATime(async (ui: Ui): Promise<void> => {
   tell(ui)
   clearTimeout(later)
   // The time that is left of each one
-  if (team.invites.length > 0) later = setTimeout(() => { if (ui.tab === 'Team') void teamRead(ui) }, SEEN)
+  if (team.invites.length > 0) later = setTimeout(() => { if (ui.tab === 'Team' && document.visibilityState === 'visible') void ui.read() }, SEEN)
 })
 
 /** Once a code was on the screen, only this run keeps it */
@@ -187,8 +189,8 @@ function personRow(ui: Ui, t: TeamView, x: Person): Node_ {
 }
 
 function invitation(ui: Ui, t: TeamView, i: TeamView['invites'][number]): Node_ {
-  // One for a computer of one's own is short (Spec 68 section 6.1)
-  const lives = i.kind === 'machine' && t.people.some((x) => x.me && x.who.id === i.person?.id) ? HOUR / 4 : 48 * HOUR
+  // One that a person makes for another computer of theirs is short. An owner makes one only for who has none (Spec 68 section 6.1).
+  const lives = i.kind === 'machine' && t.people.some((x) => x.who.id === i.person?.id && x.computers.length > 0) ? HOUR / 4 : 48 * HOUR
   const left = Math.max(0, Date.parse(i.until) - Date.now())
   const ends = left > HOUR ? plus(Math.round(left / HOUR), 'hour') : plus(Math.ceil(left / 60_000), 'minute')
   return h('div', { class: 'row', key: i.id },
@@ -307,7 +309,7 @@ function retention(ui: Ui, t: TeamView, q: Question): Node_ {
     h('b', {}, days ? `Keep messages for ${kept(days)}?` : 'Keep messages'),
     h('label', { key: 'days' }, 'Days, from 30, or empty for no limit', h('input', { value: field, input: (v) => count(ui, t, v) })),
     n > 0 && note(`This deletes ${plus(n, 'message')} now, for the whole team.`, true, 'count'),
-    counted !== null && counted.say !== null && note(counted.say, true, 'why'), saidOf(ui, 'retention'),
+    counted !== null && counted.say !== null && note(counted.say, true, 'why'), ui.said('retention ', counted?.say),
     line(change(ui, t, n > 0 ? 'Change and delete' : 'Change', 'retention', null, t.press.retention, {
       // How many it deletes is part of what is pressed
       kind: 'b go', days: days ?? null, target: `${t.press.retention} ${days} ${n}`, off: days === undefined || days === t.retentionDays || !known,
@@ -330,7 +332,7 @@ function count(ui: Ui, t: TeamView, value: string): void {
       if (question?.act !== 'retention' || daysOf(field) !== days) return
       counted = { days, ...c }
       ui.redraw()
-    }, () => {}), TYPED)
+    }, () => { if (daysOf(field) === days) counted = { days, count: null, say: null } }), TYPED)
   }
   ui.redraw()
 }
