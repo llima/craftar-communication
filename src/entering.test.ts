@@ -1170,6 +1170,16 @@ test('a creation told to wait keeps its time through a restart', async () => {
   assert.equal(e.entering.inTeam(), true)
 })
 
+test('an entry refused at its first sign in says the time that the service asked for', async () => {
+  const { g, ana, c } = await acme(2)
+  const { code } = await invitation(g, ana)
+  g.before = async (f) => { if (f.type === 'auth') throw new ServiceError('rate_limited', 300) }
+  const joined = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  await c.run(2)
+  assert.equal(joined.how, 'rate_limited')
+  assert.ok(joined.wait !== null && joined.wait > 290 && joined.wait <= 300, String(joined.wait))
+})
+
 test('each time that a long entry is told to wait has its own two minutes', async () => {
   const { t, ana, g, c } = await acme(2)
   for (let i = 0; i < 14; i++) await t.rekey(ana)

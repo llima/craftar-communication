@@ -46,6 +46,8 @@ const LATER: readonly (ServiceError['code'] | 'garbage')[] = ['lost', 'garbage',
 const MINUTE = 60_000
 type Press = { resolve(e: Entry): void; reject(e: unknown): void }
 
+const secondsTo = (until: number | null) => (until === null ? null : Math.max(1, Math.ceil((until - Date.now()) / 1_000)))
+
 export class Entering {
   private readonly vault: Vault
   private readonly store: Store
@@ -254,7 +256,7 @@ export class Entering {
       // Before the next one brings anything it is told to wait: what was read stays, for a while
       if (!p.tried && why === 'rate_limited' && this.passed && this.press) return this.bear(this.press, l.until ?? null)
       // Nothing left: the press ends here, and is made again
-      if (!p.tried && this.press) await this.undo(new ServiceError(why === 'garbage' ? 'lost' : (why as ErrorCode)))
+      if (!p.tried && this.press) await this.undo(new ServiceError(why === 'garbage' ? 'lost' : (why as ErrorCode), secondsTo(l.until ?? null)))
       else this.press?.resolve('waiting')
       return
     }
@@ -282,8 +284,7 @@ export class Entering {
     const mine = (this.patient = { press, until })
     this.after(2 * MINUTE, () => {
       if (this.patient !== mine || this.press !== press) return
-      const left = mine.until === null ? null : Math.max(1, Math.ceil((mine.until - Date.now()) / 1_000))
-      void this.undo(new ServiceError('rate_limited', left)).catch(() => {})
+      void this.undo(new ServiceError('rate_limited', secondsTo(mine.until))).catch(() => {})
     })
   }
 
