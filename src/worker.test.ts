@@ -181,6 +181,27 @@ test('once connected: the log to its head, then what was missed, then what waits
   await until(() => p.changes.waiting() === null && p.outbox.waiting().length === 0)
 })
 
+test('a message pressed while the log is read leaves when it was read, with no timer', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const p = w.plugin
+  let [given, asked] = [() => {}, false]
+  const held = new Promise<void>((r) => (given = r))
+  a.g.before = async (f) => { if (f.type === 'log') await ((asked = true), held) }
+  // The second one shows that the first is missing
+  await a.t.rekey(a.ana)
+  ;(a.g.service() as any).record(await a.t.rekey(a.ana))
+  a.s.flush()
+  await until(() => asked)
+  const d = await drafted(p, a.ana.person, 'one', 'x')
+  await p.outbox.press(d, 'x')
+  await quiet()
+  assert.equal(p.outbox.waiting().length, 1)
+  given()
+  await until(() => p.outbox.waiting().length === 0)
+  assert.equal(a.s.count('send'), 1)
+})
+
 test('a terminal that closed gives its unread message back within one timer', async () => {
   const a = await acme()
   const w = await member(a)

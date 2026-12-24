@@ -112,7 +112,8 @@ export class Plugin {
       ready: (r) => this.guarded(() => this.ready(r)),
       event: (e) => this.guarded(async () => {
         await this.mail.event(e)
-        this.settle()
+        // What was pressed while the log was behind waits for this
+        if (!this.settle() && e.kind === 'record') void this.quietly(() => this.outbox.run())
       }),
       line: (l) => this.line(l),
     }, this.clock)
