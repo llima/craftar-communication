@@ -1,0 +1,485 @@
+// How this computer enters a team (Spec 68 sections 6.2, 6.3 and 6.6): it makes one, joins by an invitation, or brings an owner
+// back. What leaves is sealed here first, so that a stop, or an answer that is lost, ends in the team once or not at all.
+
+import {
+  aad, applyRecord, checkName, fromB64, inviteKeys, isCurrent, makeEpoch, matchesTeam, open, openRecovery,
+  readCode, readRecord, readRecovery, recoveryKeys, Refused, signKey, boxKey, signPayload, toB64, unpackKeys,
+  type Bytes, type Code, type Epoch, type ErrorCode, type LogState, type SignedRecord, type Wrap,
+} from '../protocol/index'
+import type { TeamClock } from './clock'
+import { ServiceError, type Connection, type Line, type Login, type post, type Ready } from './connection'
+import { newRecovery, type Recovery } from './recovery'
+import type { Blob, Store } from './store'
+import { NotSent, type Team } from './team'
+import type { Secret, Vault } from './vault'
+
+type Machine = { id: string; label: string }
+/** `tried`: its record may have reached the service */
+type Pending = { machine: Machine; tried: boolean } & (
+  | { kind: 'create'; code: string; record: SignedRecord }
+  | { kind: 'join'; code: string; person: { id: string; name: string } | null; record: SignedRecord | null }
+  | { kind: 'recover'; code: string; recovery: string; person: string | null; record: SignedRecord | null }
+)
+export type Entry = 'in' | 'waiting'
+
+/** More than one owner could be the one who comes back: the person says which they are */
+export class WhichOwner extends Error {
+  readonly owners: { id: string; name: string }[]
+  constructor(owners: { id: string; name: string }[]) {
+    super('which_owner')
+    this.owners = owners
+  }
+}
+
+/** Not a refusal of what was sent */
+const LATER: readonly (ServiceError['code'] | 'garbage')[] = ['lost', 'garbage', 'internal', 'restoring', 'rate_limited']
+const MINUTE = 60_000
+type Press = { resolve(e: Entry): void; reject(e: unknown): void }
+
+export class Entering {
+  private readonly vault: Vault
+  private readonly store: Store
+  private readonly team: Team
+  private readonly recovery: Recovery
+  private readonly clock: TeamClock
+  private readonly connection: Pick<Connection, 'as' | 'ask'>
+  private readonly post: typeof post
+  private readonly random: (n: number) => Bytes
+  private readonly after: (ms: number, run: () => void) => void
+  private readonly blob: Blob<Pending>
+  /** While the panel waits for what the person pressed */
+  private press: Press | null = null
+  /** Why the code's own connection was refused, after its record may have left: this computer's key is tried once more */
+  private refusal: ErrorCode | null = null
+  private role: Login['role'] = 'machine'
+  /** After an answer that did not come, this computer's own key says whether it was stored */
+  private ownNext = false
+  private failures = 0
+  private keysMissing = false
+
+  constructor(p: {
+    vault: Vault; store: Store; team: Team; recovery: Recovery; clock: TeamClock; connection: Pick<Connection, 'as' | 'ask'>
+    post: typeof post; random(n: number): Bytes; after(ms: number, run: () => void): void
+  }) {
+    this.vault = p.vault
+    this.store = p.store
+    this.team = p.team
+    this.recovery = p.recovery
+    this.clock = p.clock
+    this.connection = p.connection
+    this.post = p.post
+    this.random = p.random
+    this.after = p.after
+    this.blob = p.store.blob('pending')
+  }
+
+  /** At a start, once the store is open */
+  async resume(): Promise<void> {
+    const p = this.blob.get()
+    if (p && this.vault.secret().team === null) return this.forget()
+    if (p?.kind === 'create') return void this.postTeam(p)
+    if (this.inTeam()) await this.asMachine()
+  }
+
+  inTeam(): boolean {
+    return this.vault.state() === 'ready' && this.vault.secret().team !== null
+  }
+
+  waiting(): Pending['kind'] | null {
+    return this.keysMissing ? null : (this.blob.get()?.kind ?? null)
+  }
+
+  /** This computer is in the log and got no key: an owner removes it and invites it again */
+  noKeys(): boolean {
+    return this.keysMissing
+  }
+
+  /** What a pasted code is for. It asks nobody. */
+  async whatIs(code: string): Promise<Code['kind'] | null> {
+    return readCode(code).then((c) => c.kind, () => null)
+  }
+
+  async create(p: { code: string; teamName: string; name: string; label: string }): Promise<Entry> {
+    await this.codeOf(p.code, ['team'])
+    for (const s of [p.teamName, p.name, p.label]) checkName(s)
+    const m = await this.newMachine()
+    const [key, first20, person] = [this.random(32), this.random(20), this.id()]
+    const { pubs } = await newRecovery(first20, toB64(new Uint8Array(32)))
+    const epoch = await makeEpoch({ team: 'genesis', number: 1, key, keys: [], machines: [{ id: m.id, box: m.pub.box }], recoveryBox: pubs.box, random: this.random })
+    // The one record made before any `hello`: the service does not check its time
+    const at = new Date().toISOString()
+    const record = await signPayload('log', m.sign, {
+      v: 1, type: 'genesis', seq: 1, at, by: m.id, teamName: p.teamName, person: { id: person, name: p.name },
+      machine: { id: m.id, ...m.pub, label: p.label }, retentionDays: 365, recoveryKeys: pubs, epoch,
+    })
+    const { state } = await applyRecord(null, record)
+    const pending: Pending = { kind: 'create', code: p.code.trim(), record, machine: { id: m.id, label: p.label }, tried: false }
+    return this.begin(m, state.team, [key], pending, async () => {
+      await this.recovery.keep(await newRecovery(first20, state.team), 1)
+      this.postTeam(pending)
+    })
+  }
+
+  async join(p: { code: string; name: string | null; label: string }): Promise<Entry> {
+    const c = (await this.codeOf(p.code, ['invite', 'machine'])) as Extract<Code, { team: string }>
+    checkName(p.label)
+    if ((c.kind === 'invite') !== (p.name !== null)) throw new Refused('invalid', 'name')
+    const person = p.name === null ? null : { id: this.id(), name: checkName(p.name) }
+    const m = await this.newMachine()
+    const pending: Pending = { kind: 'join', code: p.code.trim(), person, record: null, machine: { id: m.id, label: p.label }, tried: false }
+    return this.begin(m, c.team, [], pending, () => this.byCode(pending))
+  }
+
+  /** `person`: after `WhichOwner` */
+  async recover(p: { code: string; recovery: string; label: string; person?: string }): Promise<Entry> {
+    await this.codeOf(p.code, ['owner'])
+    checkName(p.label)
+    const { teamStart } = readRecovery(p.recovery)
+    await this.free()
+    const { team } = await this.post('/v1/owner-codes', { code: p.code.trim() })
+    // The service's word is a hint: the code that the person holds names the team
+    if (!matchesTeam(teamStart, team)) throw new Refused('code_invalid', 'recovery')
+    const m = await this.newMachine()
+    const pending: Pending = {
+      kind: 'recover', code: p.code.trim(), recovery: p.recovery, person: p.person ?? null, record: null, machine: { id: m.id, label: p.label }, tried: false,
+    }
+    return this.begin(m, team, [], pending, () => this.byCode(pending))
+  }
+
+  /** After `ready`, before anything else. `false`: it was not this computer's own connection, and nothing else is asked there. */
+  async ready(r: Ready): Promise<boolean> {
+    await this.team.catchUp(r.seq)
+    const p = this.blob.get()
+    if (this.role === 'machine') {
+      await this.took(p, r.wrap)
+      return true
+    }
+    if (p && p.kind !== 'create') await this.enter(p)
+    return false
+  }
+
+  /** What the connection says of itself */
+  async line(l: Line): Promise<void> {
+    const p = this.blob.get()
+    if (!p || this.keysMissing || l.state !== 'offline' || l.why === null) return
+    const why = l.why
+    if (LATER.includes(why)) {
+      // Nothing left: the press ends here, and is made again
+      if (!p.tried && this.press) await this.undo(new ServiceError(why === 'garbage' ? 'lost' : (why as ErrorCode)))
+      else this.press?.resolve('waiting')
+      if (this.ownNext) await this.asMachine()
+      return
+    }
+    if (this.role !== 'machine') return this.codeRefused(p, why as ErrorCode)
+    // The record is not in the log: the code is tried again, and when that was refused too, this is the end
+    if (why !== 'unauthenticated' && why !== 'not_found') return
+    if (this.refusal) return this.undo(new ServiceError(this.refusal))
+    this.press?.resolve('waiting')
+    if (p.kind === 'create') this.postTeam(p)
+    else await this.byCode(p)
+  }
+
+  // Beginning and ending
+
+  private async codeOf(code: string, kinds: Code['kind'][]): Promise<Code> {
+    const c = await readCode(code)
+    if (!kinds.includes(c.kind)) throw new Refused('code_invalid', 'code')
+    return c
+  }
+
+  /** Not in a team, and with a key store */
+  private async free(): Promise<void> {
+    if (this.press || this.blob.get()) throw new ServiceError('forbidden')
+    if (this.vault.state() === 'missing') await this.vault.open((await this.store.look()) !== 'nothing')
+    const state = this.vault.state()
+    if (state !== 'none' && (state !== 'ready' || this.vault.secret().team !== null)) throw new ServiceError('forbidden')
+  }
+
+  private id(): string {
+    return toB64(this.random(16))
+  }
+
+  private async newMachine() {
+    const seeds = { sign: toB64(this.random(32)), box: toB64(this.random(32)) }
+    const [sign, box] = [await signKey(fromB64(seeds.sign)), await boxKey(fromB64(seeds.box))]
+    return { id: this.id(), seeds, sign, pub: { sign: sign.pub, box: box.pub } }
+  }
+
+  /** The keys, read back, then what waits, then the first try */
+  private async begin(m: Awaited<ReturnType<Entering['newMachine']>>, team: string, keys: Bytes[], pending: Pending, go: () => Promise<void>): Promise<Entry> {
+    await this.free()
+    // Two presses at a time
+    if (this.press) throw new ServiceError('forbidden')
+    const ended = new Promise<Entry>((resolve, reject) => {
+      this.press = { resolve: (e) => this.settle(() => resolve(e)), reject: (e) => this.settle(() => reject(e)) }
+    })
+    ended.catch(() => {})
+    this.refusal = null
+    this.keysMissing = false
+    this.failures = 0
+    try {
+      const mine = { team, machine: { id: m.id, ...m.seeds }, keys: keys.map(toB64) }
+      if (this.vault.state() === 'none') {
+        await this.vault.create({ v: 1, storage: toB64(this.random(32)), ...mine })
+        await this.store.open()
+        this.team.load()
+      } else await this.vault.keep((s) => ({ ...s, ...mine }))
+      await this.blob.put(pending)
+      await go()
+    } catch (e) {
+      await this.undo(e)
+    }
+    return ended
+  }
+
+  private settle(tell: () => void): void {
+    this.press = null
+    tell()
+  }
+
+  private async undo(e: unknown): Promise<void> {
+    this.connection.as(null)
+    try {
+      await this.forget()
+    } finally {
+      this.press?.reject(e)
+    }
+  }
+
+  /** This computer is in no team, and another code may be tried. What waited goes last: a stop before it ends here again. */
+  private async forget(): Promise<void> {
+    if (this.vault.state() !== 'ready') return
+    await this.vault.keep((s) => ({ ...s, team: null, keys: [] }))
+    for (const name of ['log', 'records', 'recovery', 'pending'] as const) await this.store.blob(name).put(null)
+    this.refusal = null
+    this.team.load()
+  }
+
+  // Creating
+
+  private postTeam(p: Extract<Pending, { kind: 'create' }>): void {
+    void this.posted(p).catch(() => {})
+  }
+
+  private async posted(p: Extract<Pending, { kind: 'create' }>): Promise<void> {
+    const first = !p.tried
+    const tried: Pending = { ...p, tried: true }
+    try {
+      await this.blob.put(tried)
+    } catch (e) {
+      if (first) return this.undo(e)
+      return this.later(p)
+    }
+    try {
+      await this.post('/v1/teams', { code: p.code, record: p.record })
+    } catch (e) {
+      const code = e instanceof ServiceError ? e.code : 'lost'
+      if (first && (code === 'restoring' || code === 'rate_limited')) return this.undo(e)
+      if (LATER.includes(code)) {
+        this.press?.resolve('waiting')
+        return this.later(tried)
+      }
+      if (first) return this.undo(e)
+      // An earlier try may have made it
+      this.refusal = code as ErrorCode
+    }
+    await this.asMachine()
+  }
+
+  private later(p: Extract<Pending, { kind: 'create' }>): void {
+    this.after(Math.min(1_000 * 2 ** this.failures++, MINUTE), () => {
+      if (this.blob.get()?.kind === 'create') this.postTeam(p)
+    })
+  }
+
+  // Joining, and bringing an owner back
+
+  private async asMachine(): Promise<void> {
+    const { team, machine } = this.vault.secret()
+    if (team) this.connect({ team, role: 'machine', id: machine.id, key: await signKey(fromB64(machine.sign)) })
+  }
+
+  private async byCode(p: Pending): Promise<void> {
+    const { team } = this.vault.secret()
+    if (!team) return
+    if (p.kind === 'join') {
+      const c = (await readCode(p.code)) as Extract<Code, { team: string }>
+      this.connect({ team, role: 'invite', id: c.invite, key: (await inviteKeys(c.secret, team)).sign })
+    } else if (p.kind === 'recover') {
+      this.connect({ team, role: 'recovery', code: p.code, key: (await recoveryKeys(readRecovery(p.recovery).first20)).sign })
+    }
+  }
+
+  private connect(who: Login): void {
+    this.ownNext = false
+    this.role = who.role
+    this.connection.as(who)
+  }
+
+  private async codeRefused(p: Pending, why: ErrorCode): Promise<void> {
+    if (!p.tried) return this.undo(new ServiceError(why))
+    this.refusal = why
+    await this.asMachine()
+  }
+
+  private async enter(p: Exclude<Pending, { kind: 'create' }>): Promise<void> {
+    const before = p.tried
+    let sent = false
+    const state = this.team.state()
+    const place = p.record && (await readRecord(p.record)).record.seq
+    try {
+      // While its place in the log is free the same bytes go: an earlier try could still land beside a new record
+      if (p.record && state && place === state.seq + 1) {
+        sent = true
+        await this.team.again(p.record)
+      } else {
+        const old = p.kind === 'recover' ? await this.oldKeys(p.recovery) : []
+        await this.team.append(async (s) => {
+          const { record, prepare } = p.kind === 'join' ? await this.makeJoin(p, s) : await this.makeRecover(p, s, old)
+          return {
+            record,
+            secret: async () => {
+              await prepare()
+              await this.blob.put({ ...p, record, tried: true })
+              sent = true
+            },
+          }
+        })
+      }
+    } catch (e) {
+      const code = e instanceof ServiceError && !(e instanceof NotSent) ? e.code : null
+      if (!before && (!sent || code === null || code === 'restoring' || code === 'rate_limited')) return this.undo(e)
+      // The connection ends, and waits before the next
+      if (code === null) throw e
+      if (code !== 'log_conflict' && !LATER.includes(code)) return before ? this.codeRefused(p, code as ErrorCode) : this.undo(e)
+      this.press?.resolve('waiting')
+      this.ownNext = true
+      throw e
+    }
+    await this.asMachine()
+  }
+
+  private async makeJoin(p: Extract<Pending, { kind: 'join' }>, s: LogState) {
+    const c = (await readCode(p.code)) as Extract<Code, { team: string }>
+    const { sign } = await inviteKeys(c.secret, s.team)
+    const payload = { ...this.next('join', s), invite: c.invite, machine: await this.machineRef(p.machine), ...(p.person && { person: p.person }) }
+    return { record: await this.signedTwice(sign, payload), prepare: async () => {} }
+  }
+
+  private async makeRecover(p: Extract<Pending, { kind: 'recover' }>, s: LogState, old: (Bytes | null)[]) {
+    const { sign } = await recoveryKeys(readRecovery(p.recovery).first20)
+    if (sign.pub !== s.recoveryKeys.sign) throw new ServiceError('code_invalid')
+    const owners = s.persons.filter((x) => x.role === 'owner' && isCurrent(x, s.seq))
+    const owner = p.person === null ? (owners.length === 1 ? owners[0] : null) : owners.find((x) => x.id === p.person)
+    if (!owner) throw new WhichOwner(owners.map(({ id, name }) => ({ id, name })))
+    const here = s.machines.filter((m) => isCurrent(m, s.seq))
+    const machine = await this.machineRef(p.machine)
+    const next = await newRecovery(this.random(20), s.team)
+    const [key, number] = [this.random(32), s.epochs.length + 1]
+    const keys = s.epochs.map((_, i) => old[i] ?? null)
+    const epoch = await makeEpoch({
+      team: s.team, number, key, keys, recoveryBox: next.pubs.box, random: this.random,
+      machines: [...here.filter((m) => m.person !== owner.id), machine].map(({ id, box }) => ({ id, box })),
+    })
+    const machines = here.filter((m) => m.person === owner.id).map((m) => m.id)
+    const record = await this.signedTwice(sign, { ...this.next('recover', s), person: owner.id, machine, machines, recoveryKeys: next.pubs, epoch })
+    p.person = owner.id
+    return {
+      record,
+      prepare: async () => {
+        await this.keepKeys(keys)
+        await this.recovery.keep(next, s.seq + 1)
+      },
+    }
+  }
+
+  private next(type: string, s: LogState) {
+    const at = this.clock.now()
+    if (!at) throw new NotSent('lost')
+    return { v: 1, type, team: s.team, seq: s.seq + 1, prev: s.hash, at, by: this.vault.secret().machine.id }
+  }
+
+  private async machineRef(m: Machine) {
+    const own = this.vault.secret().machine
+    return { id: m.id, sign: (await signKey(fromB64(own.sign))).pub, box: (await boxKey(fromB64(own.box))).pub, label: m.label }
+  }
+
+  /** By the code's key, and by the new computer's */
+  private async signedTwice(code: Awaited<ReturnType<typeof signKey>>, payload: object): Promise<SignedRecord> {
+    const own = await signKey(fromB64(this.vault.secret().machine.sign))
+    const [a, b] = [await signPayload('log', code, payload as Record<string, unknown>), await signPayload('log', own, payload as Record<string, unknown>)]
+    return { ...a, machineSig: b.sig }
+  }
+
+  /** Every key that the recovery code opens. The newest epoch's comes first, and each earlier one fills what it lacks. */
+  private async oldKeys(recovery: string): Promise<(Bytes | null)[]> {
+    const { first20 } = readRecovery(recovery)
+    const { team, epochs, seq } = this.team.state() as LogState
+    const found: Epoch[] = []
+    for (let after = 0; after < seq; ) {
+      const { records } = await this.connection.ask({ type: 'log', after }, 'records')
+      let last = after
+      for (const r of records) {
+        const { record, hash } = await readRecord(r)
+        if (record.seq > seq) break
+        // The very ones that were verified
+        if (record.seq !== last + 1 || hash !== this.team.hashAt(record.seq)) throw new ServiceError('lost')
+        last = record.seq
+        if ('epoch' in record && record.epoch) found.push({ ...record.epoch, wraps: [] })
+      }
+      if (last === after) throw new ServiceError('lost')
+      after = last
+    }
+    const checks = epochs.map((e) => e.check)
+    const keys: (Bytes | null)[] = checks.map(() => null)
+    for (const e of found.reverse()) {
+      if (!keys.slice(0, e.number).includes(null)) continue
+      for (const [i, k] of (await openRecovery(first20, team, e, checks)).entries()) keys[i] ??= k
+    }
+    return keys
+  }
+
+  // The keys of a team that was entered
+
+  private async took(p: Pending | null, wrap: Wrap | null): Promise<void> {
+    const { machine } = this.vault.secret()
+    const state = this.team.state()
+    const me = state?.machines.find((m) => m.id === machine.id)
+    // The log is not whole, or does not have this computer: nothing is over
+    if (!state || !me) return
+    const invite = state.invites.find((i) => i.id === me.invite)
+    if (wrap && invite && p?.kind === 'join') {
+      const c = (await readCode(p.code)) as Extract<Code, { team: string }>
+      const keys = await this.opened(c, wrap, state, invite.epoch)
+      if (keys) await this.keepKeys(keys)
+    }
+    const held = this.vault.secret().keys
+    // The epoch it entered in came by the invitation alone
+    this.keysMissing = invite !== undefined && !held.slice(0, invite.epoch).some((k) => k !== null)
+    if (this.keysMissing) return void this.press?.resolve('in')
+    if (wrap) await this.connection.ask({ type: 'keys-stored' }, 'ok')
+    if (p) await this.blob.put(null)
+    this.refusal = null
+    this.press?.resolve('in')
+  }
+
+  private async opened(c: Extract<Code, { team: string }>, wrap: Wrap, s: LogState, epoch: number): Promise<(Bytes | null)[] | null> {
+    try {
+      const key = (await inviteKeys(c.secret, s.team)).wrap
+      const plain = await open(key, fromB64(wrap.nonce, 12), fromB64(wrap.ct), aad.invite(s.team, c.invite, epoch))
+      return await unpackKeys(plain, s.epochs.slice(0, epoch).map((e) => e.check))
+    } catch (e) {
+      if (e instanceof Refused) return null
+      throw e
+    }
+  }
+
+  /** Each was tested against its epoch's check */
+  private async keepKeys(keys: (Bytes | null)[]): Promise<void> {
+    const mine = this.vault.secret().keys
+    if (keys.every((k, i) => !k || mine[i])) return
+    await this.vault.keep((s: Secret) => ({
+      ...s, keys: Array.from({ length: Math.max(s.keys.length, keys.length) }, (_, i) => s.keys[i] ?? (keys[i] ? toB64(keys[i] as Bytes) : null)),
+    }))
+  }
+}
