@@ -43,9 +43,13 @@ export const w = {
     w.view = {
       screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, inbox: EMPTY, team: { ...TEAM, ...team }, gone: null, setup: READY, ...o,
     }
+    await w.read()
+    clock += WAIT
+  },
+  /** The view again, with no time gone by */
+  async read() {
     posted.get('cc.changed')?.()
     await settle()
-    clock += WAIT
   },
   place: () => page.body.all.find((e) => e.className === 'c')!,
   words: () => w.place().textContent,

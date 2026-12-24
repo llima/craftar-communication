@@ -5,7 +5,7 @@
 import { draw, h, type Kid, type Node_ } from './dom'
 import { PANEL_CSS } from './panel-styles'
 import type { Did } from './requests'
-import { entry, entryLeft, gone, gonePlace, locked, noStore, readsGone } from './panel-entry'
+import { entry, entryLeft, entryRead, gone, gonePlace, locked, noStore, readsGone } from './panel-entry'
 import { handLeft, measure } from './panel-hand'
 import { notices } from './panel-cards'
 import { history, historyLeft, historyPlace, historyRead, historyScroll, historyHidden } from './panel-history'
@@ -59,15 +59,14 @@ async function read(): Promise<void> {
 /** What the tab on the screen asks for by itself */
 function readTab(): Promise<void> {
   const { screen } = view as View
-  const was = readsGone()
   entryLeft(screen)
-  // The next team starts at its first tab
-  if (was && !readsGone()) tab = 'Inbox'
   const old = screen === 'gone' && readsGone()
   if (screen !== 'team' && !old) {
     // Not for a moment without an answer of the key store
     if (held && screen !== 'loading' && screen !== 'locked') {
       held = false
+      // The next team starts at its first tab
+      tab = 'Inbox'
       historyLeft()
       teamLeft()
       handLeft()
@@ -75,6 +74,7 @@ function readTab(): Promise<void> {
       stay = {}
       show()
     }
+    if (screen === 'enter') entryRead(ui)
     return inboxRead(ui)
   }
   held = true

@@ -255,6 +255,7 @@ test('the agents\u2019 files: Remove, what stays, and the rule that is the perso
   w.says('Your agentsThe skill and the program were removed. If you copied the permission rule, delete it from your settings too:' + RULE + 'Copy rule')
   await w.show({}, { screen: 'closed', team: null, inbox: null })
   await w.show()
+  await w.tab('Team')
   more['cc.setup'] = () => {
     w.view!.setup = { ...READY, state: 'none', hand: false, rule: null }
     return { did: { ok: true }, ruleToDelete: RULE, kept: ['~/b/craftar-message'] }

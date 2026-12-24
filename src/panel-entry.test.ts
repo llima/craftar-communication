@@ -30,6 +30,7 @@ beforeEach(async () => {
   w.answer = async (name, i) => {
     if (name === 'cc.code') { await slow[i.code]; return { kind: known[i.code] ?? null, label: 'Computer 1' } satisfies Known }
     if (name === 'cc.enter') return did(i)
+    if (name === 'cc.changes') return { items: [], before: null }
     return name === 'cc.history' ? { items: [sent()], before: null, say: null } : { ok: true }
   }
   await import('./panel')
@@ -77,7 +78,43 @@ test('the fields follow the code, and the field of the code stays', async () => 
   assert.equal(input('Code from the operator'), field)
   await write('Recovery code of your team', 'r1')
   await w.click('Recover')
-  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c4', teamName: null, name: null, label: 'Laptop', recovery: 'r1' })
+  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c4', teamName: null, name: null, label: 'Computer 1', recovery: 'r1' })
+})
+
+test('a name that was typed for the computer leaves only while its field is on the page', async () => {
+  await write(CODE, 'c2')
+  await write(HERE, 'Laptop of Ana')
+  await write(CODE, 'c1')
+  await write(NAME, 'Ben')
+  await w.click('Join')
+  assert.deepEqual(w.of('cc.enter'), [{ code: 'c1', teamName: null, name: 'Ben', label: 'Computer 1', recovery: null }])
+  await write(CODE, 'c2')
+  assert.equal(input(HERE).value, 'Laptop of Ana')
+})
+
+test('a code that nobody answered about is asked about again at the next view', async () => {
+  const asks = w.answer
+  await write(NAME, 'Ben')
+  w.answer = (name, i) => (name === 'cc.code' ? Promise.reject(new Error('gone')) : asks(name, i))
+  await write(CODE, 'c1')
+  assert.deepEqual(w.buttons(), ['-Join'])
+  w.answer = asks
+  await enter()
+  await settle()
+  assert.deepEqual(w.buttons(), ['Join'])
+  const n = w.of('cc.code').length
+  await enter()
+  assert.equal(w.of('cc.code').length, n, 'once it is known, no more')
+})
+
+test('another kind of code makes another button: the press waits again', async () => {
+  await write(NAME, 'Ben')
+  await write(CODE, 'c2')
+  type(input(CODE), 'c1')
+  await settle()
+  press(button(w.place(), 'Join'))
+  await settle()
+  assert.deepEqual(w.of('cc.enter'), [])
 })
 
 test('nothing leaves while what the code is for is not known, and a late answer about another says nothing', async () => {
@@ -105,18 +142,27 @@ test('a code that is not right, or was refused, says so and what was typed stays
   w.not('This code is not right.')
   await enter({ stopped: 'This code no longer works. Ask for a new one.' })
   w.says('This code no longer works. Ask for a new one.')
+  // One reason at a time, the newest
+  did = () => ({ ok: false, say: 'This code is not right. Copy it again, whole.', marked: null })
+  await write(CODE, 'no')
+  await w.click('Join')
+  w.says('This code is not right.')
+  w.not('This code no longer works.')
 })
 
 test('while it waits, nothing is pressed or typed again, a restart of the page included', async () => {
   for (const [code, waiting, title] of [['c1', 'join', 'Join your team'], ['c3', 'create', 'Create your team'], ['c4', 'recover', 'Recover your team']] as const) {
     await w.show()
     await enter()
-    if (code !== 'c4') { await write(CODE, code); await write(NAME, 'Ben') }
+    await write(CODE, code)
+    if (code !== 'c4') await write(NAME, 'Ben')
+    else await write('Recovery code of your team', 'r1')
     await enter({ waiting, text: notDone(waiting) })
     w.says(title, notDone(waiting))
     assert.ok(w.buttons().every((b) => b.startsWith('-')) && w.buttons().length === 1)
     assert.ok(w.place().all.filter((e) => e.tagName === 'INPUT').every((e) => e.disabled))
     assert.equal(labels().length > 0, code !== 'c4')
+    w.not('r1')
     await w.show()
     await enter({ waiting, text: notDone(waiting) })
     assert.deepEqual(labels(), [], 'nothing is held here')
@@ -129,6 +175,26 @@ test('once in the team, no code typed here is kept', async () => {
   await w.show()
   await enter()
   assert.deepEqual([labels(), input(CODE).value], [[CODE, NAME], ''])
+  await write(CODE, 'c1')
+  await gone()
+  await enter()
+  assert.equal(input(CODE).value, '', 'nor over the page of one that is gone')
+})
+
+test('the next team opens at its first tab', async () => {
+  for (const last of ['Team', 'History'] as const) {
+    await w.show()
+    await w.tab(last)
+    await enter()
+    await w.show()
+    assert.equal(w.page.body.all.find((e) => e.getAttribute('aria-pressed') === 'true')?.textContent, 'Inbox', last)
+    await w.tab(last)
+    await gone()
+    await w.click('Read the history')
+    await enter()
+    await w.show()
+    assert.equal(w.page.body.all.find((e) => e.getAttribute('aria-pressed') === 'true')?.textContent, 'Inbox', last + ', its history read')
+  }
 })
 
 test('no key store, one that is locked, and a service that is not open: no field for a code', async () => {
@@ -192,6 +258,32 @@ test('this computer left: who did it, its history to read, and the copy deleted 
   w.not('one')
 })
 
+test('what is erased changed: its button is another one, and the press waits again', async () => {
+  await gone()
+  await w.click('Delete this copy')
+  w.view!.gone!.press = 'other'
+  await w.read()
+  press(button(w.place(), 'Delete this copy'))
+  await settle()
+  assert.deepEqual(w.of('cc.erase'), [])
+  w.wait()
+  await w.click('Delete this copy')
+  assert.deepEqual(w.of('cc.erase'), [{ press: 'other' }])
+})
+
+test('a recovery code that was not saved is over the copy that goes, and over its question', async () => {
+  const code = notice({ kind: 'recovery_code', id: 'recovery_code', text: NOTICE.created, act: 'saved', code: 'R-1' })
+  const show = () => out({ screen: 'gone', teamName: 'acme', notices: [code], gone: { how: 'unknown', by: null, at: null, erased: false, press: 'gone' } })
+  await show()
+  w.says('acme no longer exists on the server', NOTICE.created, 'R-1', 'I saved it')
+  await w.click('Delete this copy')
+  w.says('Delete the copy on this computer?', 'R-1')
+  await w.click('Copy code')
+  assert.equal(w.copied.at(-1), 'R-1')
+  await w.click('I saved it')
+  assert.deepEqual(w.of('cc.saved'), [{ code: 'R-1' }])
+})
+
 test('nothing of a history that is left can be changed or handed over, or asked of the service', async () => {
   await gone()
   const asks = w.answer
@@ -205,6 +297,12 @@ test('nothing of a history that is left can be changed or handed over, or asked 
   await settle(20)
   w.says('Hi', 'Fine')
   assert.deepEqual(w.buttons(), ['Delete this copy', 'Back to History'])
+  assert.deepEqual(w.of('cc.conversation').filter((i) => i.older === 1), [])
+  // Nor when nothing of it is held
+  await w.click('Back to History')
+  w.answer = (name, i) => (name === 'cc.conversation' ? { title: 'one', person: null, state: 'answered', more: true, say: null, items: [] } : asks(name, i))
+  await w.click('one')
+  await settle(20)
   assert.deepEqual(w.of('cc.conversation').filter((i) => i.older === 1), [])
 })
 

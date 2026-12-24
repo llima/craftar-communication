@@ -174,6 +174,7 @@ test('nothing of a conversation stays once this computer is out of the team', as
   w.not('Ask', 'one')
   list = nothing
   await w.show()
+  await w.tab('History')
   w.not('Ask', 'one')
 })
 
