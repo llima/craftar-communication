@@ -53,6 +53,8 @@ const LONGEST = 24 * 60 * MINUTE
 const WAITING_BYTES = 32 * FRAME_BYTES
 /** What holding one costs beside its text */
 const EACH = 256
+/** What only reads, and goes on by itself after the wait that the service asks for. A person waits for the others. */
+const READS: readonly Ask['type'][] = ['log', 'sync']
 /** Sockets that were closed here and not yet by the service. Node can not cut one, so past this number none is added. */
 const CLOSING = 16
 
@@ -205,6 +207,7 @@ class Socket {
   private n = 0
   private readonly waiters = new Map<number, Waiter>()
   private readonly stops = new Set<() => void>()
+  private readonly pauses = new Set<() => void>()
   /** The service took the join, or the recover, of this connection */
   private entered = false
   private state: 'reading' | 'ready' = 'reading'
@@ -245,7 +248,30 @@ class Socket {
   }
   private signedIn = () => {}
 
-  ask(frame: Ask, answer: ServerFrame['type']): Promise<ServerFrame> {
+  async ask(frame: Ask, answer: ServerFrame['type']): Promise<ServerFrame> {
+    for (;;) {
+      try {
+        return await this.once(frame, answer)
+      } catch (e) {
+        if (!READS.includes(frame.type) || !(e instanceof ServiceError) || e.code !== 'rate_limited') throw e
+        await this.pause(Math.min(Math.max(e.retryAfter ?? 1, 1) * 1_000, MINUTE))
+      }
+    }
+  }
+
+  private pause(ms: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const cut = () => reject(new ServiceError('lost'))
+      if (!this.live) return cut()
+      this.pauses.add(cut)
+      this.after(ms, () => {
+        this.pauses.delete(cut)
+        resolve()
+      })
+    })
+  }
+
+  private once(frame: Ask, answer: ServerFrame['type']): Promise<ServerFrame> {
     if (!this.live || this.phase !== 'open' || !this.ws) return Promise.reject(new ServiceError('lost'))
     const n = ++this.n
     const text = writeFrame({ ...frame, n } as ClientFrame)
@@ -269,6 +295,8 @@ class Socket {
     for (const stop of this.stops) stop()
     for (const w of this.waiters.values()) w.reject(new ServiceError('lost'))
     this.waiters.clear()
+    for (const cut of this.pauses) cut()
+    this.pauses.clear()
     try {
       this.ws?.close()
     } catch {

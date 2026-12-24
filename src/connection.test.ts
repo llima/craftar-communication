@@ -766,3 +766,44 @@ test('a close with 1012, for one that received too much in a minute, is a loss l
   await until(() => asked.length === 2)
   assert.deepEqual(asked, [0, 1])
 })
+
+test('a reading that is asked to wait goes on by itself on the same connection, and nothing else does', async () => {
+  const time = handTimers()
+  const asked: any[] = []
+  const { server, c } = await setup([async (p) => {
+    await welcome(p)
+    for (;;) {
+      const f = await p.next()
+      asked.push([f.type, f.after ?? null])
+      if (asked.length > 2 && f.type !== 'history') p.send({ type: 'events', n: f.n, events: [], upTo: 9, more: false })
+      else p.send({ type: 'error', n: f.n, code: 'rate_limited', retryAfter: 7 })
+    }
+  }])
+  await until(() => c.line().state === 'ready')
+  const read = c.ask({ type: 'sync', after: 4 }, 'events')
+  await until(() => asked.length === 1 && time.w.set.some((t) => t.ms === 7_000))
+  time.pass(6_999)
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(asked.length, 1)
+  time.pass(1)
+  await until(() => asked.length === 2 && time.w.set.some((t) => t.ms === 7_000))
+  time.pass(7_000)
+  assert.equal((await read).upTo, 9)
+  assert.deepEqual([asked, server.w.connections], [[['sync', 4], ['sync', 4], ['sync', 4]], 1])
+  await assert.rejects(c.ask({ type: 'history' }, 'messages'), (e) => e instanceof ServiceError && e.code === 'rate_limited' && e.retryAfter === 7)
+})
+
+test('cut while a reading waits: it is told at once', async () => {
+  const time = handTimers()
+  const { c } = await setup([async (p) => {
+    await welcome(p)
+    const f = await p.next()
+    p.send({ type: 'error', n: f.n, code: 'rate_limited', retryAfter: 7 })
+  }])
+  await until(() => c.line().state === 'ready')
+  const read = c.ask({ type: 'log', after: 0 }, 'records').then(() => 'read', (e) => e.code)
+  await until(() => time.w.set.some((t) => t.ms === 7_000))
+  c.stop()
+  assert.equal(await read, 'lost')
+  assert.ok(!time.w.set.some((t) => t.ms === 7_000))
+})
