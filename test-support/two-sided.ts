@@ -32,6 +32,12 @@ async function wire(port: number) {
   return Object.assign(w, { url: `ws://127.0.0.1:${(door.address() as { port: number }).port}`, close: () => { for (const s of w.all) s.destroy(); door.close() } })
 }
 
+/** What tells whether that plugin lost its connection since */
+function falls(w: Orca): () => boolean {
+  let fell = false
+  w.plugin.onChange(() => { if (w.plugin.connection.line().state !== 'ready') fell = true })
+  return () => fell
+}
 const ready = (w: Orca) => until(() => w.plugin.connection.line().state === 'ready' && !w.plugin.entering.waiting(), 'ready')
 const press = (w: Orca, act: Act, target: string | null = null, more = {}) => w.plugin.changes.press({ act, target, seen: w.plugin.changes.view(act, target), ...more })
 const person = (w: Orca, name: string) => w.plugin.team.state()!.persons.find((p) => p.name === name && p.to === null)!.id
@@ -39,7 +45,7 @@ async function code(w: Orca, act: 'invite' | 'computer', target: string | null =
   const { invite } = await press(w, act, target)
   return w.plugin.changes.code(invite!)!.code
 }
-const joins = (w: Orca, code: string, name: string | null, label: string) => w.plugin.entering.join({ code, name, label })
+const joins = (w: Orca, code: string, name: string | null, label: string) => w.plugin.join({ code, name, label })
 async function writes(w: Orca, to: string, title: string, text: string): Promise<string> {
   const d = await drafted(w.plugin, person(w, to), title, text)
   assert.equal(await w.plugin.outbox.press(d, text), true)
@@ -64,7 +70,7 @@ test('two sides', async () => {
     setServiceForTests(net.url)
     let ana = await orca()
     let ben = await orca()
-    assert.equal(await ana.plugin.entering.create({ code: ACME_CODE, teamName: 'acme', name: 'Ana', label: 'Computer 1' }), 'in')
+    assert.equal(await ana.plugin.create({ code: ACME_CODE, teamName: 'acme', name: 'Ana', label: 'Computer 1' }), 'in')
     await ready(ana)
     const recovery = ana.plugin.recovery.pending()!
     await ana.plugin.recovery.saved(recovery)
@@ -88,20 +94,23 @@ test('two sides', async () => {
     agreed('a question and its answer, through the agent’s program')
 
     for (const cut of ['before', 'after'] as const) {
+      const fell = falls(ana)
       net.cut = cut
       await writes(ana, 'Ben', 'cut ' + cut, 'once')
       await has(ben, 'cut ' + cut, 'once')
       await until(() => ana.plugin.outbox.waiting().length === 0 && ana.plugin.connection.line().state === 'ready')
-      assert.equal(net.cut, null, 'it was cut')
+      assert.ok(net.cut === null && fell(), 'it was cut')
       assert.equal(ana.plugin.outbox.back().length, 0)
       const seen = await Promise.all(ben.plugin.mail.all().map(async (i) => (await ben.plugin.mail.content(i.id))?.title))
       assert.equal(seen.filter((t) => t === 'cut ' + cut).length, 1)
       agreed(`a message whose connection is cut ${cut} the server has it arrives once`)
     }
     await ready(ben)
+    const fell = falls(ana)
     net.cut = 'after'
     await press(ana, 'owner', person(ana, 'Ben'))
     await until(() => ana.plugin.changes.waiting() === null && ben.plugin.team.state()!.persons.find((p) => p.name === 'Ben')!.role === 'owner')
+    assert.ok(net.cut === null && fell(), 'it was cut')
     agreed('a change cut after the server has it is made once')
 
     const cat = await orca()
@@ -136,7 +145,7 @@ test('two sides', async () => {
     const back = await orca()
     const { code: owner } = (await (await fetch(ACME_DESK + encodeURIComponent('owner ' + ana.plugin.vault.secret().team!))).json()) as { code: string }
     const latest = ana.plugin.recovery.pending() ?? recovery
-    assert.equal(await back.plugin.entering.recover({ code: owner, recovery: latest, label: 'Computer 3', person: person(ana, 'Ana') }), 'in')
+    assert.equal(await back.plugin.recover({ code: owner, recovery: latest, label: 'Computer 3', person: person(ana, 'Ana') }), 'in')
     await ready(back)
     while ((await back.plugin.mail.older(null)).more);
     await has(back, 'missed', 'while you were away')
