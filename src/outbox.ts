@@ -114,7 +114,7 @@ export class Outbox {
       if (d.conversation === null) checkTitle(title)
       this.mayGo(from?.id ?? d.id)
       // Only now: one that cannot go stays the message it was
-      if (from) await this.asDraft(from)
+      if (from) await this.asDraft(from, d)
       const { id, to, inReplyTo, origin } = d
       const pressedAt = Math.max(this.now(), d.at + 1, ...this.table.all().map((l) => l.pressedAt + 1))
       // The row that it came back from. One of the same id is replaced.
@@ -182,8 +182,7 @@ export class Outbox {
   }
 
   /** From here on its text is a draft with a new id, and still says why it came back */
-  private async asDraft(l: Kept): Promise<void> {
-    const d = this.draftOf(l)
+  private async asDraft(l: Kept, d: Draft): Promise<void> {
     await this.returned.put(d.id, { id: d.id, ...(l.lost ? this.said(l.id) : UNCONFIRMED) })
     await this.drafts.back(d)
     await this.leave(l)
@@ -406,7 +405,7 @@ export class Outbox {
       // Without them it waits for its own event: until then its text is only here
       if (event === undefined || receivedAt === undefined) return 'busy'
       // Deleted while it was on its way: there too
-      if (this.mail.isDeleted(l.id)) await this.mail.remove(l.id)
+      if (this.mail.isDeleted(l.id)) await this.mail.removeAgain(l.id)
       else await this.mail.sent(wire, event, receivedAt)
       await this.table.remove(l.id)
       return 'done'

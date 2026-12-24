@@ -215,7 +215,8 @@ export class Mail {
     } catch (e) {
       if (e instanceof ServiceError && e.code === 'lost') return
       const wait = e instanceof ServiceError && e.code === 'rate_limited' ? (e.retryAfter ?? 60) * 1_000 : MINUTE
-      this.after(wait, () => { if (goes()) void this.again() })
+      // Whether it still goes on is looked at in its turn: an event may be being taken now
+      this.after(wait, () => { if (mine === this.redoing) void this.again() })
     }
   }
 
@@ -484,6 +485,18 @@ export class Mail {
       }
       await this.deleted(id)
       await this.commit()
+    })
+  }
+
+  /** What was deleted while it was on its way: the service took it after the deletion, which is made until it is answered */
+  removeAgain(id: string): Promise<void> {
+    return this.queue.run(async () => {
+      const cursor = this.cursor as Cursor
+      const redo = cursor.redo ?? { repeat: [], from: null, to: cursor.at, lost: [] }
+      cursor.redo = { ...redo, repeat: [...redo.repeat, id] }
+      this.dirty.add('cursor')
+      await this.commit()
+      void this.again()
     })
   }
 

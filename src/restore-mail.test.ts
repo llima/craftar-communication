@@ -787,3 +787,65 @@ test('a refusal is told once, also when a restore gives it another number, and a
   await over(p)
   assert.equal(p.mail.refusals().length, 1)
 })
+
+test('an edited text is kept, whatever time passes while it is taken over', async () => {
+  const a = await acme()
+  const { p, s, ben } = a
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  const r = await restored(a, event)
+  await p.connect(r.incarnation)
+  await over(p)
+  const real = p.clock.atLeast.bind(p.clock)
+  let n = 0
+  p.clock.atLeast = () => new Date(Date.parse(real() as string) + 1_000 + (n++ > 0 ? 1 : 0)).toISOString()
+  s.before = async (f) => { if (f.type === 'send') throw new ServiceError('lost') }
+  assert.equal(await p.outbox.press({ id }, 'changed'), true)
+  assert.deepEqual(p.outbox.waiting().map((l) => l.text), ['changed'])
+})
+
+test('a deletion that caught a Send on its way is made until the service answers it', async () => {
+  const a = await acme()
+  const { p, s, ben } = a
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  const r = await restored(a, event)
+  await p.connect(r.incarnation)
+  await over(p)
+  let deletes = 0
+  s.before = async (f) => {
+    if (f.type === 'send') await p.mail.remove(id)
+    if (f.type === 'delete' && ++deletes === 2) throw new ServiceError('rate_limited', 1)
+  }
+  await p.outbox.press({ id }, 'lost')
+  await p.outbox.run()
+  await soon(20)
+  assert.equal(s.events.filter((e) => e.kind === 'message').length, 1)
+  p.timers.splice(0).forEach((run) => run())
+  await over(p)
+  assert.deepEqual([s.events.filter((e) => e.kind === 'message').length, p.mail.item(id)], [0, null])
+})
+
+test('what follows a restore goes on when its timer comes while an event is taken', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  const r = await restored(a, event)
+  let broken = true
+  s.before = async (f) => { if (f.type === 'history' && broken) throw new ServiceError('internal') }
+  await p.connect(r.incarnation)
+  await soon(20)
+  broken = false
+  // An event that is held halfway: its acknowledgement waits
+  let given = () => {}
+  const held = new Promise<void>((done) => (given = done))
+  s.before = async (f) => { if (f.type === 'ack') await held }
+  const taken = p.mail.event(s.message(await write(t, ben, ana.person)) as never)
+  await soon(5)
+  p.timers.splice(0).forEach((run) => run())
+  given()
+  await taken
+  await over(p)
+  assert.deepEqual(back(p).map(([x]) => x), [id])
+})
