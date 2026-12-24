@@ -699,3 +699,150 @@ test('after a record that nobody here can read, the next ones are not taken', as
   p.team.load()
   assert.deepEqual([kinds(p.team), p.team.state()?.seq, p.team.following()], [[], 3, false])
 })
+
+test('a service replaced while a record is made: nothing is signed for it, and the restore is seen', async () => {
+  for (const at of ['make', 'secret'] as const) {
+    const { t, ana } = await acme()
+    const p = await plugin(t, ana)
+    await p.team.catchUp()
+    const replaced = () => p.team.hello(hello({ incarnation: P.toB64(P.randomBytes(16)) }))
+    const making = p.team.append(async (state) => {
+      if (at === 'make') replaced()
+      return { record: await Object.assign(t.fork(), { state }).signed('settings', ana, { retentionDays: 99 }), secret: async () => { if (at === 'secret') replaced() } }
+    })
+    await assert.rejects(making, NotSent)
+    assert.deepEqual([t.records.length, kinds(p.team), p.team.following()], [3, ['restoring'], false], at)
+    assert.deepEqual(kinds((await p.again()).team).length, 0)
+  }
+})
+
+test('a shorter log is not whole, also while the records kept here lag behind', async () => {
+  for (const shown of [1, 2, 3, 4]) {
+    const { t, ana } = await acme()
+    const p = await plugin(t, ana)
+    await p.team.catchUp()
+    p.disk.instead = (m, key) => (m === 'set' && key.startsWith('records/') ? new HostSays('action_failed') : null)
+    for (const retentionDays of [30, 31]) await p.team.record(await t.add('settings', ana, { retentionDays }))
+    p.disk.instead = () => null
+    const q = await p.again()
+    assert.equal(records(q).at(-1), 3)
+    q.service.instead = async (f) => (f.type === 'log' ? { type: 'records', n: 1, records: t.records.slice(f.after, Math.max(shown, f.after)), more: false } : null)
+    await q.team.catchUp(shown)
+    assert.deepEqual([q.team.following(), kinds(q.team)], [false, ['bad_log']], String(shown))
+    q.service.instead = async () => null
+    await q.team.catchUp(5)
+    assert.deepEqual([q.team.following(), kinds(q.team)], [true, []])
+  }
+})
+
+test('the warnings are there when the key store fails, whoever asked before', async () => {
+  const { t, ana, ben } = await acme()
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  await p.team.warn('hidden_change', ben.id, 9, 'x')
+  p.secrets.w.fails = true
+  await assert.rejects(p.vault.keep((s) => ({ ...s, keys: [] })), StoreFailed)
+  assert.notEqual(p.vault.state(), 'ready')
+  assert.deepEqual([kinds(p.team), p.team.gone(), p.team.me().person], [['hidden_change'], null, ana.person])
+})
+
+test('told that it is out and cut at once: the warning is there, and goes when the signed record comes', async () => {
+  const { t, ana, ben } = await acme()
+  const p = await plugin(t, ben)
+  await p.team.catchUp()
+  p.service.instead = async () => { throw new ServiceError('lost') }
+  await assert.rejects(p.team.refused('removed'), { code: 'lost' })
+  assert.deepEqual(kinds(p.team), ['unproved'])
+  p.service.instead = async () => null
+  await t.remove(ana, { persons: [ben.person] })
+  await p.team.catchUp()
+  assert.deepEqual([p.team.gone()?.how, kinds(p.team)], ['removed', []])
+  // Another start knows nothing of it
+  const q = await plugin(t.fork(), ana)
+  await q.team.catchUp()
+  await q.team.refused('team_deleted')
+  assert.deepEqual(kinds(q.team), ['unproved'])
+  q.team.load()
+  assert.deepEqual(kinds(q.team), [])
+})
+
+test('a record that the service holds and this disk does not is lost, never not sent, also asked for again', async () => {
+  const { t, ana } = await acme()
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  const record = await t.signed('settings', ana, { retentionDays: 99 })
+  await t.keep(record)
+  p.service.instead = async (f) => { if (f.type === 'append') throw new ServiceError('log_conflict'); return null }
+  p.disk.instead = (m, key) => (m === 'set' && key.startsWith('log/') ? new HostSays('action_failed') : null)
+  await assert.rejects(p.team.again(record), (e) => e instanceof ServiceError && !(e instanceof NotSent) && e.code === 'lost')
+  p.disk.instead = () => null
+  assert.equal((await p.team.again(record)).seq, 4)
+})
+
+test('a reading that failed is made again by the next press, and one of an earlier connection proves nothing', async () => {
+  const { t, ana } = await acme()
+  const p = await plugin(t, ana)
+  await p.team.catchUp(3)
+  p.service.instead = async () => { throw new ServiceError('internal') }
+  await assert.rejects(p.team.catchUp())
+  assert.equal(p.team.following(), false)
+  await assert.rejects(p.team.append(async () => assert.fail()), NotSent)
+  p.service.instead = async () => null
+  const make = async (state: P.LogState) => ({ record: await Object.assign(t.fork(), { state }).signed('settings', ana, { retentionDays: 99 }) })
+  assert.equal((await p.team.append(make)).seq, 4)
+  // Up to what `ready` said, still
+  const q = await plugin(t.fork(), ana)
+  await q.team.catchUp(4)
+  q.service.instead = async () => { throw new ServiceError('lost') }
+  await assert.rejects(q.team.catchUp(5))
+  q.service.instead = async () => null
+  await assert.rejects(q.team.append(async () => assert.fail()), NotSent)
+  assert.deepEqual(kinds(q.team), ['bad_log'])
+  // The same incarnation, on a new connection, while a page is on its way
+  let once = true
+  p.service.instead = async (f) => { if (f.type === 'log' && once) { once = false; p.team.hello(hello()) } return null }
+  await p.team.catchUp(4)
+  assert.equal(p.team.following(), false)
+})
+
+test('the records kept have no gap, whatever comes after a stop between the log and them', async () => {
+  const { t, ana } = await acme()
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  p.disk.instead = (m, key) => (m === 'set' && key.startsWith('records/') ? new HostSays('action_failed') : null)
+  await p.team.record(await t.add('settings', ana, { retentionDays: 30 }))
+  p.disk.instead = () => null
+  const q = await p.again()
+  await q.team.record(await t.add('settings', ana, { retentionDays: 31 }))
+  assert.deepEqual([q.team.state()?.seq, records(q)], [5, [1, 2, 3]])
+  await q.team.catchUp(5)
+  assert.deepEqual(records(q), [1, 2, 3, 4, 5])
+})
+
+test('the records are filled again in pages, each asked for from the end of the last', async () => {
+  const { t, ana } = await acme()
+  for (const retentionDays of [30, 31, 32]) await t.add('settings', ana, { retentionDays })
+  const p = await plugin(t, ana, undefined, undefined, service(t, 2))
+  await p.team.catchUp()
+  await p.store.blob('records').put(null)
+  const q = await p.again()
+  q.service.asked.length = 0
+  await q.team.catchUp(6)
+  assert.deepEqual([records(q), q.service.asked.map((f) => f.type === 'log' && f.after)], [[1, 2, 3, 4, 5, 6], [0, 2, 4]])
+})
+
+test('a right key that comes where a wrong one was, while a record is taken, is kept', async () => {
+  const { t, ana, ben } = await acme()
+  const cat = await t.join(ana, 'Cat', await newMachine())
+  await t.remove(ana, { persons: [cat.person] }, ben.id)
+  const p = await plugin(t, ben)
+  await p.vault.keep((s) => ({ ...s, keys: [null, P.toB64(P.randomBytes(32))] }))
+  const keep = p.vault.keep.bind(p.vault)
+  let once = true
+  p.vault.keep = async (f) => {
+    if (once) { once = false; await keep((s) => ({ ...s, keys: [s.keys[0], P.toB64(t.keys[1])] })) }
+    return keep(f)
+  }
+  await p.team.catchUp()
+  assert.deepEqual([p.team.key(2), p.team.warnings()], [t.keys[1], []])
+})

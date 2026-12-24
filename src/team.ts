@@ -20,7 +20,7 @@ export type Change = { seq: number; at: string; type: LogRecord['type']; by: str
 /** `secret` runs before the record leaves, to keep what its answer could lose */
 export type Make = (s: LogState) => Promise<{ record: SignedRecord; wrap?: Wrap; secret?: () => Promise<void> }>
 
-/** Nothing left this computer. Any other error of `append` and `again` but the disk's says what the service answered, and
+/** Nothing left this computer by this call, though an earlier one may have. Any other error of `append` and `again` but the disk's says what the service answered, and
  * with `lost` or `internal` the record may be there: the same bytes go again. */
 export class NotSent extends ServiceError {}
 
@@ -49,8 +49,11 @@ export class Team {
   private stop: Stop | null = null
   private unknown = false
   private unproved = false
-  /** The log was read to its head on this connection */
+  /** The log was read to its head since the last `hello` */
   private whole = false
+  private hellos = 0
+  /** What `ready` said. `null` until the log is asked for on this connection. */
+  private head: number | null = null
   /** This computer, also while its key store does not answer */
   private own: string | null = null
 
@@ -70,13 +73,15 @@ export class Team {
     this.records = this.recordsBlob.get() ?? []
     this.stop = null
     this.unknown = this.unproved = this.whole = false
-    this.own = null
+    this.own = this.vault.state() === 'ready' ? this.vault.secret().machine.id : null
   }
 
   /** Before anything is read on a connection */
   hello(h: Hello): void {
     this.incarnation = h.incarnation
     this.whole = false
+    this.hellos++
+    this.head = null
   }
 
   state(): LogState | null {
@@ -103,6 +108,7 @@ export class Team {
     const from = this.incarnation
     return this.queue.run(async () => {
       this.same(from)
+      this.head = Math.max(this.head ?? 0, head)
       await this.read(head)
     })
   }
@@ -111,8 +117,12 @@ export class Team {
   async refused(code: ErrorCode): Promise<void> {
     if (code === 'not_found') this.unknown = true
     if (code !== 'removed' && code !== 'team_deleted') return
-    await this.catchUp()
-    this.unproved = this.gone() === null && !this.restoring()
+    try {
+      await this.catchUp()
+    } finally {
+      // Also when it cuts the reading short
+      this.unproved = this.gone() === null && !this.restoring()
+    }
   }
 
   /** One that came as an event */
@@ -131,10 +141,13 @@ export class Team {
   append(make: Make): Promise<LogState> {
     return this.queue.run(async () => {
       for (let first = true; ; first = false) {
-        const made = await make(this.writable())
+        const state = await this.writable()
+        // Before anything is made: the service may be replaced meanwhile
+        const from = this.incarnation as string
+        const made = await make(state)
         await made.secret?.()
         try {
-          return await this.send(made.record, made.wrap)
+          return await this.send(from, made.record, made.wrap)
         } catch (e) {
           if (!first || !(e instanceof ServiceError) || e.code !== 'log_conflict') throw e
         }
@@ -145,8 +158,8 @@ export class Team {
   /** The same bytes, after an answer that did not come */
   again(record: SignedRecord, wrap?: Wrap): Promise<LogState> {
     return this.queue.run(async () => {
-      this.writable()
-      return this.send(record, wrap)
+      await this.writable()
+      return this.send(this.incarnation as string, record, wrap)
     })
   }
 
@@ -171,7 +184,7 @@ export class Team {
     const out: Warned[] = []
     if (held && this.restoring()) out.push({ kind: 'restoring', seq: held.state.seq, hash: held.state.hash })
     if (this.stop) out.push({ kind: this.stop })
-    if (this.unproved) out.push({ kind: 'unproved' })
+    if (this.unproved && !this.gone()) out.push({ kind: 'unproved' })
     if (!held) return out
     const bad = this.badKey(held.state)
     if (bad) out.push({ kind: 'bad_key', person: held.changes.find((c) => c.seq === bad)?.by ?? undefined, seq: bad })
@@ -241,8 +254,10 @@ export class Team {
     return m && m.to === null && epoch.seq >= m.from && !this.key(epoch.number) ? epoch.seq : null
   }
 
-  private writable(): LogState {
+  private async writable(): Promise<LogState> {
     if (!this.connected()) throw new NotSent('lost')
+    // A reading that failed is tried again: the connection may be a good one
+    if (this.held && this.head !== null && !this.whole && !this.stop && !this.restoring()) await this.read(this.head).catch(() => {})
     if (this.restoring()) throw new NotSent('restoring')
     const gone = this.gone()?.how
     if (gone === 'deleted') throw new NotSent('team_deleted')
@@ -252,9 +267,9 @@ export class Team {
     return this.held.state
   }
 
-  private async send(record: SignedRecord, wrap?: Wrap): Promise<LogState> {
+  private async send(from: string, record: SignedRecord, wrap?: Wrap): Promise<LogState> {
     const { record: r, hash } = await readRecord(record)
-    const from = this.incarnation as string
+    if (from !== this.incarnation) throw new NotSent('lost')
     let stored = true
     try {
       await this.ask({ type: 'append', record, ...(wrap && { wrap }) }, 'ok')
@@ -262,7 +277,6 @@ export class Team {
       if (!(e instanceof ServiceError) || e.code !== 'log_conflict') throw e
       // The answer to an earlier try may have been lost
       stored = false
-      await this.read()
     }
     try {
       if (stored && r.seq === this.seq() + 1) await this.take([record], from)
@@ -281,6 +295,7 @@ export class Team {
     if (!from) throw new ServiceError('lost')
     if (this.restoring()) return
     this.whole = false
+    const hellos = this.hellos
     // From the last one held, which must still be there, and from where a stop cut the records
     const kept = this.recordsBlob.get() === null ? 0 : (this.records.at(-1)?.seq ?? this.seq())
     let after = Math.max(0, Math.min(this.seq() - 1, kept))
@@ -289,20 +304,22 @@ export class Team {
       this.unknown = false
       this.stop = (await this.take(a.records, from)) ?? (first && a.records.length === 0 ? 'bad_log' : null)
       if (this.stop) return
-      if (!a.more) break
-      const last = await readRecord(a.records.at(-1)).then((x) => x.record.seq, () => 0)
-      if (last <= after) return void (this.stop = 'bad_log')
+      const last = a.records.length ? await readRecord(a.records.at(-1)).then((x) => x.record.seq, () => 0) : after
+      if (a.more && last <= after) return void (this.stop = 'bad_log')
       after = last
+      if (!a.more) break
     }
-    if (this.seq() < head) return void (this.stop = 'bad_log')
+    // Also one that ends before what is held here
+    if (after < Math.max(head, this.seq())) return void (this.stop = 'bad_log')
     // `ready` came: this computer is served as one of the team
     if (head) this.unproved = false
-    this.whole = true
+    this.whole = hellos === this.hellos
   }
 
   /** Keeps the records that hold, up to the first that does not. A failure of the disk or of the key store is thrown, and says nothing of a record. */
   private async take(records: SignedRecord[], from: string): Promise<Stop | null> {
     const secret = this.vault.secret()
+    this.own = secret.machine.id
     const own = await boxKey(fromB64(secret.machine.box))
     let stop: Stop | null = null
     let state = this.state()
@@ -351,7 +368,7 @@ export class Team {
       else if (had && (await keyCheck(fromB64(had), epoch.number)) !== epoch.check) wrong.set(epoch.number, had)
     }
     const last = Math.max(0, ...epochs.map((e) => e.epoch.number))
-    if (![...found].some(([n, key]) => secret.keys[n - 1] !== key) && !wrong.size && secret.keys.length >= last) return
+    if (![...found].some(([n, key]) => secret.keys[n - 1] !== key) && !wrong.size) return
     // Over what is there when it is written: other keys may have come meanwhile
     await this.vault.keep((s) => {
       const keys = Array.from({ length: Math.max(last, s.keys.length) }, (_, i) => found.get(i + 1) ?? (s.keys[i] === wrong.get(i + 1) ? null : s.keys[i] ?? null))
@@ -368,7 +385,8 @@ export class Team {
   private async keepRecords(seen: { seq: number; record: SignedRecord }[]): Promise<void> {
     const now = this.clock.atLeast()
     const all = [...this.records]
-    for (const { seq, record } of seen) if (seq > (all.at(-1)?.seq ?? 0)) all.push({ seq, record, at: now })
+    // With no gap: what is missing is read again
+    for (const { seq, record } of seen) if (!all.length || seq === (all.at(-1) as KeptRecord).seq + 1) all.push({ seq, record, at: now })
     if (all.length === this.records.length) return
     let [from, size] = [all.length, 0]
     while (from > 0) {
