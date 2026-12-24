@@ -337,3 +337,17 @@ test('a write that Orca does not answer can be told, until it is', async () => {
   await land()
   assert.equal(vault.stuck(), false)
 })
+
+test('a key that was read once is still named when a later reading fails, and no longer once it is gone', async () => {
+  const { f, vault } = make()
+  await vault.open(false)
+  await vault.create(secret('t1'))
+  const name = vault.named()
+  assert.ok(name)
+  f.w.unread = 1
+  assert.equal(await vault.open(true), 'locked')
+  assert.equal(vault.named(), name)
+  await vault.erase(name)
+  await vault.open(false)
+  assert.equal(vault.named(), null)
+})

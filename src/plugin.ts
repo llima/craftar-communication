@@ -77,6 +77,8 @@ export class Plugin {
   private failed = false
   /** The erase that is on its way: the same signed record may be seen again before it ends */
   private erasing: Promise<void> | null = null
+  /** Somebody pressed to enter after that erase: another press to erase is another one */
+  private entered = false
   /** An erase that did not end. It is made again before anything is opened: nobody gets back what they erased. */
   private unerased: { key: string | null } | null = null
   /** What the settings said last. Without an answer nothing is shown. */
@@ -130,6 +132,7 @@ export class Plugin {
   recover(p: Parameters<Entering['recover']>[0]): Promise<Entry> { return this.enters((e) => e.recover(p)) }
 
   private async enters(work: (e: Entering) => Promise<Entry>): Promise<Entry> {
+    this.entered = true
     const { its } = await this.turn.run(async () => {
       if (this.unerased) await this.erased()
       const its = work(this.entering)
@@ -186,7 +189,10 @@ export class Plugin {
 
   /** The storage, then the key store, then every part again. Only after the person's press, or the signed record that the team was deleted. */
   erase(): Promise<void> {
-    return (this.erasing ??= this.turn.run(() => this.erased()).finally(() => { this.erasing = null }))
+    if (this.erasing && !this.entered) return this.erasing
+    this.entered = false
+    const its = this.turn.run(() => this.erased()).finally(() => { if (this.erasing === its) this.erasing = null })
+    return (this.erasing = its)
   }
 
   private async erased(): Promise<void> {
@@ -244,7 +250,7 @@ export class Plugin {
     const ending = new Ending()
     const { clock } = this
     const [vault, store, connection] = [ending.within(this.vault), ending.within(this.store, ['table', 'blob', 'keys', 'messages']), ending.within(this.connection)]
-    const ask: Connection['ask'] = (frame, answer) => ending.race(connection.ask(frame, answer))
+    const ask: Connection['ask'] = (frame, answer) => ending.race(() => connection.ask(frame, answer))
     const connected = () => ['reading', 'ready'].includes(connection.line().state)
     const now = () => Date.parse(clock.atLeast() ?? new Date().toISOString())
     const after = (ms: number, run: () => void) => {
@@ -262,7 +268,7 @@ export class Plugin {
     const outbox = new Outbox({ team, mail, vault, store, drafts, ask, clock, connected, after })
     const recovery = new Recovery({ team, store })
     const changes = new Changes({ team, mail, vault, store, recovery, ask, clock, connected, random: randomBytes, after })
-    const entering = new Entering({ vault, store, team, recovery, clock, connection, post: (path, body) => ending.race(post(path, body)), random: randomBytes, after })
+    const entering = new Entering({ vault, store, team, recovery, clock, connection, post: (path, body) => ending.race(() => post(path, body)), random: randomBytes, after })
     const notices = new Notices((n) => void this.quietly(() => this.orca.host.call('notifications.show', n)), after)
     return { team, drafts, deliveries, mail, outbox, recovery, changes, entering, notices, ending }
   }
@@ -322,7 +328,7 @@ export class Plugin {
     if (!how || this.entering.waiting() !== null) return false
     this.connection.as(null)
     // Not waited for: it waits for the handler that this may be called from
-    if (how === 'deleted') void this.quietly(() => this.erase())
+    if (how === 'deleted' && !this.erasing) void this.quietly(() => this.erase())
     return true
   }
 

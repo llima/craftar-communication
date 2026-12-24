@@ -30,6 +30,8 @@ export class Vault {
   private readonly host = new HostStore()
   private now: VaultState = 'missing'
   private held: Secret | null = null
+  /** The storage key as it was last read: a later reading that fails does not forget it */
+  private name: string | null = null
   /** The store may hold something else than `held`, which is then the only good copy: `locked` until it is written */
   private unsaved = false
   /** A `create` of this run failed: what cannot be read there is its own */
@@ -57,6 +59,7 @@ export class Vault {
       const text = await this.host.read(() => this.secrets.get(NAME)).catch(() => undefined)
       if (text === undefined) return no
       this.held = readSecret(text)
+      if (this.held || !sealed) this.name = this.held?.storage ?? null
       const empty = text === null || this.halfMade
       if (this.held) this.halfMade = false
       return (this.now = this.held ? 'ready' : empty && !sealed ? 'none' : 'locked')
@@ -72,6 +75,7 @@ export class Vault {
       if (!(await this.write(text))) throw new StoreFailed()
       this.halfMade = false
       this.held = readSecret(text)
+      this.name = s.storage
       this.now = 'ready'
     })
   }
@@ -120,9 +124,9 @@ export class Vault {
     return this.held
   }
 
-  /** The storage key as it was last read, also while a write is in doubt. It names what an erase is for. */
+  /** Also while a write is in doubt, or the key store does not answer. It names what an erase is for. */
   named(): string | null {
-    return this.held?.storage ?? null
+    return this.name
   }
 
   /** The entry's name is part of what is sealed: a value moved to another entry does not open */

@@ -32,13 +32,13 @@ export class Ending {
     })
   }
 
-  /** Its answer, or the end, whichever comes first */
-  race<T>(work: Promise<T>): Promise<T> {
+  /** Its answer, or the end, whichever comes first. After the end it does not begin. */
+  race<T>(work: () => Promise<T>): Promise<T> {
     return new Promise((resolve, reject) => {
+      if (this.over) throw new StoreFailed()
       const end = () => reject(new StoreFailed())
-      if (this.over) end()
-      else this.ends.add(end)
-      work.then(resolve, reject).finally(() => this.ends.delete(end))
+      this.ends.add(end)
+      work().then(resolve, reject).finally(() => this.ends.delete(end))
     })
   }
 }

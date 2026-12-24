@@ -1029,10 +1029,9 @@ test('an erase while a join is on its way: that computer is not dialled again', 
   const press = w.plugin.join({ code, name: 'Ben', label: 'Computer 1' }).then(() => 'in', (e) => e.code)
   await until(() => stored)
   await w.plugin.erase()
+  const { logins } = a.s
   assert.equal(await press, 'lost')
   a.g.after = async () => {}
-  await quiet(100)
-  const { logins } = a.s
   await quiet(150)
   assert.deepEqual([a.s.logins, w.plugin.connection.line().state, w.plugin.vault.state()], [logins, 'off', 'none'])
 })
@@ -1051,4 +1050,62 @@ test('an erase made again leaves a key that is not the one it was for', async ()
   await w.pass(MINUTE)
   await until(() => !f.disk.has('erasing'))
   assert.deepEqual([f.secret, f.deletes], [other, 1])
+})
+
+test('an erase while a creation is being written: its code is not used', async () => {
+  const a = await acme()
+  setServiceForTests(a.s.url)
+  const f = faulty()
+  let go = () => {}
+  let [held, writes] = [false, 0]
+  const set = f.results['storage.set']
+  const w = await orca({ results: { ...f.results, 'storage.set': async (p: any) => {
+    // Two of them keep the press, and the third says that it is about to be posted
+    if (/^pending/.test(p.key) && ++writes === 3) {
+      held = true
+      await new Promise<void>((r) => (go = r))
+    }
+    return set(p)
+  } } })
+  const code = await P.writeCode({ kind: 'team', secret: P.randomBytes(32) })
+  const press = w.plugin.create({ code, teamName: 'first', name: 'Ben', label: 'Computer 1' }).then(() => 'in', (e) => e.code)
+  await until(() => held)
+  const erase = w.plugin.erase()
+  await quiet(20)
+  go()
+  await erase
+  assert.notEqual(await press, 'in')
+  await quiet(50)
+  assert.equal(a.g.posts.length, 0)
+})
+
+test('an erase, then a press to enter, then an erase: the last one counts', async () => {
+  const a = await acme()
+  const w = await member(a, 'Ben')
+  const { code } = await invitation(a.g, a.ana)
+  const first = w.plugin.erase()
+  const press = w.plugin.join({ code, name: 'Cat', label: 'Computer 1' }).then(() => 'in', (e) => e.code)
+  await Promise.all([first, w.plugin.erase(), press])
+  await quiet(50)
+  assert.deepEqual([w.plugin.entering.inTeam(), w.plugin.vault.state()], [false, 'none'])
+})
+
+test('a signed deletion seen again after a press to enter: what is entered is not erased', async () => {
+  const a = await acme()
+  const w = await member(a, 'Ben')
+  const p = w.plugin as any
+  const erased = p.erased.bind(p)
+  let erases = 0
+  p.erased = () => { erases++; return erased() }
+  let open = () => {}
+  void p.turn.run(() => new Promise<void>((r) => (open = r)))
+  await deleted(a)
+  await until(() => p.erasing !== null)
+  const press = w.plugin.join({ code: 'no code', name: 'Ben', label: 'Computer 1' }).catch(() => {})
+  assert.equal(p.settle(), true)
+  open()
+  await press
+  await until(() => clean(w))
+  await quiet(50)
+  assert.equal(erases, 1)
 })
