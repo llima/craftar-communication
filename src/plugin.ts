@@ -25,6 +25,7 @@ import { Outbox } from './outbox'
 import { Recovery } from './recovery'
 import { Setup, type Parts as SetupParts } from './setup'
 import { item, Notices } from './status'
+import { addresses } from './shown-text'
 import { Store } from './store'
 import { Team } from './team'
 import { Vault } from './vault'
@@ -57,6 +58,8 @@ type Its = {
   notices: Notices; ending: Ending
 }
 
+type Farewell = { team: string; by: { name: string; short: string | null } | null; at: string | null }
+
 export class Plugin {
   readonly vault: Vault
   readonly store: Store
@@ -82,6 +85,8 @@ export class Plugin {
   private entered = false
   /** An erase that did not end. It is made again before anything is opened: nobody gets back what they erased. */
   private unerased: { key: string | null } | null = null
+  /** The team that a signed record deleted here: who and when, in memory only, until the person goes on */
+  private last: Farewell | null = null
   /** What the settings said last. Without an answer nothing is shown. */
   private notify = false
   private down = false
@@ -136,6 +141,7 @@ export class Plugin {
 
   private async enters(work: (e: Entering) => Promise<Entry>): Promise<Entry> {
     this.entered = true
+    this.forget()
     const { its } = await this.turn.run(async () => {
       if (this.unerased) await this.erased()
       const its = work(this.entering)
@@ -337,8 +343,29 @@ export class Plugin {
     if (!how || this.entering.waiting() !== null) return false
     this.connection.as(null)
     // Not waited for: it waits for the handler that this may be called from
-    if (how === 'deleted' && !this.erasing) void this.quietly(() => this.erase())
+    if (how === 'deleted' && !this.erasing) {
+      this.part()
+      void this.quietly(() => this.erase())
+    }
     return true
+  }
+
+  private part(): void {
+    const [state, gone] = [this.team.state(), this.team.gone()]
+    if (!state || !gone) return
+    const a = addresses(state.persons).get(gone.by ?? '')
+    this.last = { team: state.teamName, by: a ? { name: a.name, short: a.short } : null, at: gone.at }
+  }
+
+  /** `erased`: what was here is gone too. Another team that is entered ends it. */
+  farewell(): (Farewell & { erased: boolean }) | null {
+    if (!this.last) return null
+    if (this.unerased) return { ...this.last, erased: false }
+    return this.entering.inTeam() || this.entering.waiting() !== null ? null : { ...this.last, erased: true }
+  }
+
+  forget(): void {
+    this.last = null
   }
 
   /** By a signed record only */

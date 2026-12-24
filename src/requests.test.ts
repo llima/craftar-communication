@@ -633,3 +633,16 @@ test('the invitations that stopped working are told with the removal that stoppe
   assert.deepEqual(await act(w, 'remove', cora.person, (await of()).press!.remove), { ok: true })
   assert.equal((await view(w)).notices.find((n) => n.kind === 'invites_cancelled')?.text, '1 open invitation stopped working. Invite that person again.')
 })
+
+test('a team that was deleted: its copy goes by itself, and who deleted it is said until a code is pasted', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await record(a, a.t.add('team-deleted', a.ana))
+  await until(async () => (await view(w)).gone?.erased)
+  const v = await view(w)
+  assert.deepEqual([v.screen, v.teamName, v.gone!.how, v.gone!.by, w.plugin.entering.inTeam()], ['gone', 'acme', 'deleted', 'Ana', false])
+  assert.ok(Date.parse(v.gone!.at!) > 0)
+  assert.deepEqual(await asks(w, 'cc.erase', { press: '' }), CHANGED)
+  assert.deepEqual(await asks(w, 'cc.erase', { press: v.gone!.press }), { ok: true })
+  assert.deepEqual([(await view(w)).screen, (await view(w)).gone], ['enter', null])
+})

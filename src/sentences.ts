@@ -16,7 +16,7 @@ export const OPEN = [
   'bad_log', 'unproved', 'bad_key_repaired', 'two_logs_dismiss', 'orca_stopped_saving', 'erase_not_done', 'which_owner', 'no_keys', 'epochs_limit',
   'stop_trying', 'recipient_left', 'other_limit', 'no_key', 'computer_codes_limit', 'deleted_after_restore', 'bad_name', 'already_entering', 'setup_failed', 'change_must_wait',
   'no_agent_open', 'long_to_hand', 'hidden_runs', 'empty_history', 'nothing_found', 'offline_search', 'no_room',
-  'changes_words', 'no_limit', 'turn_off_one', 'received', 'invitation_left', 'cancelled_dismiss', 'long_to_delete', 'code_for_another',
+  'changes_words', 'no_limit', 'turn_off_one', 'received', 'invitation_left', 'cancelled_dismiss', 'long_to_delete', 'code_for_another', 'key_store_words',
 ] as const
 
 export const SAY = {
@@ -60,6 +60,9 @@ export const NOTICE = {
   channel_failed: 'Your agents cannot reach Craftar Communication on this computer. Restart Orca.',
   lost_page: 'Some drafts kept on this computer could not be read, and were lost.',
   recovery: 'Keep this recovery code somewhere safe. It is shown only now.',
+  ready: (team: string) => `Team ${team} is ready`,
+  created: 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.',
+  created_more: 'If every computer of the team is lost, this code and one from the operator open the history again.',
   recovery_removed: (who: string) =>
     `${who} was an owner and may have the recovery code, so your team has a new one. The old one no longer works. Keep this one somewhere safe. It is shown only now.`,
   removed: (who: string) => `${who} was removed`,

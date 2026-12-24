@@ -57,7 +57,7 @@ export type TeamView = {
   invites: { id: string; kind: 'member' | 'machine'; person: Who | null; until: string; code: string | null; press: Press }[]
   press: { invite: Press; addComputer: Press; recovery: Press; retention: Press; deleteTeam: Press }
 }
-export type GoneView = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null; press: Press }
+export type GoneView = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null; /** What was here is gone too */ erased: boolean; press: Press }
 export type SetupView = {
   state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string; folder: boolean }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null; press: Press
 }
@@ -79,6 +79,8 @@ export const setupPress = (s: Pick<Look, 'node' | 'folders' | 'notes'>): Press =
 const ofFolder = (n: Look['notes'][number]) => n.why !== 'old' && n.why !== 'node'
 /** *Delete this copy*, of that team and for that reason. `null` while the team is there. */
 export function gonePress(p: Plugin): Press | null {
+  const last = p.farewell()
+  if (last) return screenOf(p) === 'gone' ? pressOf('farewell', last.team, last.by?.name ?? null, last.at) : null
   const [g, s] = [p.team.gone(), p.team.state()]
   return screenOf(p) === 'gone' && g ? pressOf('erase', s?.team ?? null, s?.hash ?? null, g.how, g.by, g.at) : null
 }
@@ -108,6 +110,7 @@ export function screenOf(p: Plugin): Screen {
   if (!p.started()) return 'loading'
   const vault = p.vault.state()
   if (vault === 'locked') return 'locked'
+  if (p.farewell()) return 'gone'
   const inTeam = p.entering.inTeam()
   if (service() === null && !inTeam) return 'closed'
   if (vault === 'missing') return 'no_store'
@@ -122,7 +125,9 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   const who = names(state)
   // Everything that a button stands on is read at one moment, before anything is waited for
   const setup = setupView(p, look)
-  const gone = screen === 'gone' ? p.team.gone() : null
+  const last = p.farewell()
+  const gone = screen !== 'gone' ? null : last ? { how: 'deleted' as const, by: last.by && called({ id: '', ...last.by }), at: last.at, erased: last.erased }
+    : ((g) => g && { ...g, by: g.by === null ? null : called(who(g.by)), erased: false })(p.team.gone())
   const says: Partial<Record<Screen, string>> = { closed: NOTICE.closed, locked: NOTICE.locked }
   const notices = screen === 'team' ? noticesOf(p) : []
   const enter = screen === 'enter' ? enterView(p) : null
@@ -132,7 +137,7 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   const inbox = screen === 'team' ? await inboxView(p, state, who) : null
   return {
     screen,
-    teamName: screen === 'team' || screen === 'gone' ? shownOr(state?.teamName ?? null) : null,
+    teamName: screen === 'team' || screen === 'gone' ? shownOr(last?.team ?? state?.teamName ?? null) : null,
     count: inbox ? inbox.drafts.length + inbox.more.drafts + inbox.toHand.length + inbox.more.toHand : 0,
     online,
     say: says[screen] ?? null,
@@ -140,7 +145,7 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
     enter,
     inbox,
     team,
-    gone: gone && erase !== null ? { how: gone.how, by: gone.by === null ? null : called(who(gone.by)), at: gone.at, press: erase } : null,
+    gone: gone && erase !== null ? { ...gone, press: erase } : null,
     setup,
   }
 }
@@ -183,7 +188,8 @@ export function noticesOf(p: Plugin): Notice[] {
   }
   if (code) {
     const gone = outBy((c) => c.is === 'recovery' || c.is === 'member')
-    add('recovery_code', gone === null ? NOTICE.recovery : NOTICE.recovery_removed(gone), { act: 'saved', code, title: gone && NOTICE.removed(gone) })
+    if (p.recovery.first()) add('recovery_code', NOTICE.created, { act: 'saved', code, title: NOTICE.ready(shown(state?.teamName ?? '')), more: NOTICE.created_more })
+    else add('recovery_code', gone === null ? NOTICE.recovery : NOTICE.recovery_removed(gone), { act: 'saved', code, title: gone && NOTICE.removed(gone) })
   }
   const cancelled = p.changes.cancelled()
   if (cancelled.length) {

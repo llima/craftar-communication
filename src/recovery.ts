@@ -36,8 +36,17 @@ export class Recovery {
 
   /** The one in force, until the person says that they saved it */
   pending(): string | null {
+    return this.shown()?.code ?? null
+  }
+
+  /** It came with the team, which this computer made */
+  first(): boolean {
+    return this.shown()?.seq === 1
+  }
+
+  private shown(): Made | undefined {
     const sign = this.team.state()?.recoveryKeys.sign
-    return (sign && (this.blob.get() ?? []).find((m) => m.sign === sign)?.code) || null
+    return sign === undefined ? undefined : (this.blob.get() ?? []).find((m) => m.sign === sign)
   }
 
   /** `code`: the one that was on the screen. Another may be in force by now. */

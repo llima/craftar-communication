@@ -315,6 +315,7 @@ export class Requests {
     return this.did('send', async () => {
       if (gonePress(this.p) !== press) throw new Stopped('changed')
       await this.p.erase()
+      this.p.forget()
       return DONE
     })
   }

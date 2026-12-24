@@ -60,7 +60,9 @@ test('a team is made with one code, and its recovery code is shown until it was 
   // A crash before it was saved shows it again
   const d = await c.again()
   assert.equal(d.recovery.pending(), shown)
+  assert.ok(d.recovery.first())
   await d.recovery.saved(shown)
+  assert.ok(!d.recovery.first())
   assert.deepEqual([d.recovery.pending(), (await c.again()).recovery.pending()], [null, null])
   assert.ok(![...c.data.values()].join().includes(shown.slice(0, 14)))
 })
