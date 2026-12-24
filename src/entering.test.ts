@@ -1288,3 +1288,24 @@ test('a restore loses an entry that was read here and had not ended: its code en
   await c.run(30)
   assert.deepEqual([c.entering.waiting(), c.team.restoring(), c.team.following(), t.state.persons.length], [null, false, true, 2])
 })
+
+test('the service is restored while a recovery waits: the keys that followed are found too', async () => {
+  const ana = await newMachine()
+  const t = await AcmeTeam.create(ana)
+  const g = gate({ service: service(t), make: (m) => service(m) })
+  const owner = await operator('owner')
+  g.codes.set(owner, null)
+  await t.add('settings', ana, { retentionDays: 40 })
+  const c = await computer(g)
+  g.before = async (f) => { if (f.type === 'append') throw new ServiceError('internal') }
+  const press = c.entering.recover({ code: owner, recovery: await P.writeRecovery(t.recovery.first20, t.state.team), label: 'Computer 1' })
+  void c.run(6)
+  assert.equal(await press, 'waiting')
+  await t.back(1)
+  await t.rekey(ana)
+  g.incarnation = P.toB64(P.randomBytes(16))
+  g.before = async () => {}
+  await c.run(30)
+  assert.equal(c.entering.waiting(), null)
+  assert.deepEqual(t.state.epochs.filter((e) => !c.team.key(e.number)), [])
+})

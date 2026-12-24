@@ -241,6 +241,7 @@ export class Entering {
     if (!this.byMachine() && this.team.restoring()) {
       // It was read to enter, and the entry did not end: the log of now is read in its place, and says whether it landed
       await this.team.begins()
+      this.unread()
       this.had = this.readSoFar()
     }
     await this.team.catchUp(r.seq)

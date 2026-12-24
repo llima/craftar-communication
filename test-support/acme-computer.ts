@@ -63,7 +63,11 @@ export async function computer(g: Gate, o: { data?: Map<string, string>; secrets
   /** Every wait that was asked for, in milliseconds */
   const waits: number[] = []
   entering = new Entering({ vault, store, team, recovery, clock, connection: door, post: g.post, random: P.randomBytes, after: (ms, run) => { waits.push(ms); later.push(run) } })
-  const soon = () => new Promise((r) => setTimeout(r, 2))
+  /** Behind whatever is signed or sealed now, however busy the machine is */
+  const soon = async () => {
+    await new Promise((r) => setTimeout(r, 2))
+    await crypto.subtle.digest('SHA-256', new Uint8Array(1))
+  }
   /** Connections and waits that are over, until nothing more is due or `most` of them passed */
   const run = async (most = 12) => {
     let seen = -1
