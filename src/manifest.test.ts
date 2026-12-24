@@ -1,0 +1,144 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const ROOT = join(import.meta.dirname, '..')
+const manifest = JSON.parse(readFileSync(join(ROOT, 'orca-plugin.json'), 'utf8'))
+
+test('manifestVersion, id, name, version, license, execution, pluginApi, main', () => {
+  assert.equal(manifest.manifestVersion, 2)
+  assert.equal(manifest.id, 'craftar-communication')
+  assert.equal(manifest.name, 'Craftar Communication')
+  assert.equal(manifest.version, '0.1.0')
+  assert.equal(manifest.license, 'MIT')
+  assert.equal(manifest.execution, 'trusted-worker')
+  assert.equal(manifest.pluginApi, 1)
+  assert.equal(manifest.main, 'src/worker.ts')
+})
+
+test('engines deep equal { orca: ">=1.4.320" }', () => {
+  assert.deepEqual(manifest.engines, { orca: '>=1.4.320' })
+})
+
+test('repository and homepage', () => {
+  assert.equal(manifest.repository, 'https://github.com/llima/craftar-communication')
+  assert.equal(manifest.homepage, 'https://github.com/llima/craftar-communication')
+})
+
+test('author', () => {
+  assert.deepEqual(manifest.author, { name: 'Luiz Lima' })
+})
+
+test('capabilities deep equal the six required ones in order', () => {
+  assert.deepEqual(manifest.capabilities, [
+    { kind: 'workspace:read' },
+    { kind: 'agent:read' },
+    { kind: 'storage:own' },
+    { kind: 'secrets:own' },
+    { kind: 'settings:own' },
+    { kind: 'notifications:show' }
+  ])
+})
+
+// The panel icon: two speech bubbles scaled by 0.375 to Orca's 24 unit box
+const PANEL_ICON_PATH = 'M5.25 4.5h9a1.88 1.88 0 0 1 1.88 1.88v4.5a1.88 1.88 0 0 1 -1.88 1.88H9l-3 2.63v-2.63h-0.75a1.88 1.88 0 0 1 -1.88 -1.88V6.38a1.88 1.88 0 0 1 1.88 -1.88zM17.63 9.75h1.13a1.88 1.88 0 0 1 1.88 1.88v4.13a1.88 1.88 0 0 1 -1.88 1.88h-0.38v2.63l-3 -2.63H11.63a1.88 1.88 0 0 1 -1.88 -1.88v-1.13h5.25a2.63 2.63 0 0 0 2.63 -2.63z'
+
+test('contributes.panels deep equal one panel with the speech bubbles icon', () => {
+  assert.equal(manifest.contributes.panels.length, 1)
+  const panel = manifest.contributes.panels[0]
+  assert.deepEqual(panel.icon, { path: PANEL_ICON_PATH, mode: 'fill' })
+  assert.equal(panel.id, 'communication')
+  assert.equal(panel.title, 'Craftar Communication')
+  assert.equal(panel.entry, 'src/panel.ts')
+  assert.equal(panel.ui, 'html')
+})
+
+test('contributes.commands deep equal the one command', () => {
+  assert.deepEqual(manifest.contributes.commands, [
+    { id: 'craftar-communication.open', title: 'Craftar Communication: open the panel' }
+  ])
+})
+
+test('contributes.statusBarItems deep equal the one status bar item', () => {
+  assert.deepEqual(manifest.contributes.statusBarItems, [
+    { id: 'inbox', icon: 'bell', text: 'Messages', tooltip: 'Craftar Communication', command: 'craftar-communication.open' }
+  ])
+})
+
+test('contributes has no customEditors, keybindings, events, hooks, newFiles or components panel', () => {
+  assert.equal(manifest.contributes.customEditors, undefined)
+  assert.equal(manifest.contributes.keybindings, undefined)
+  assert.equal(manifest.contributes.events, undefined)
+  assert.equal(manifest.contributes.hooks, undefined)
+  assert.equal(manifest.contributes.newFiles, undefined)
+})
+
+test('contributes keys are exactly panels, commands, statusBarItems, settings', () => {
+  const keys = Object.keys(manifest.contributes).sort()
+  assert.deepEqual(keys, ['commands', 'panels', 'settings', 'statusBarItems'])
+})
+
+test('contributes.settings deep equal the three settings', () => {
+  assert.deepEqual(manifest.contributes.settings, [
+    {
+      key: 'orcaCli',
+      title: 'Path to the orca CLI',
+      description: 'Empty to find it automatically.',
+      type: 'string',
+      default: ''
+    },
+    {
+      key: 'coordinatorNames',
+      title: 'Names of your coordinators',
+      description: 'Agents whose tab name begins with one of these come first in the list. Separate them with commas.',
+      type: 'string',
+      default: 'COORDINATOR, COORDENADOR'
+    },
+    {
+      key: 'notify',
+      title: 'Notify me of new messages',
+      description: 'The notification says who wrote, never the title or the text.',
+      type: 'boolean',
+      default: true
+    }
+  ])
+})
+
+const DESCRIPTION = "Messages between people whose agents work on the same project, encrypted end to end. Nothing leaves or reaches an agent without your click. Know before you install: it keeps a connection to its service, and Set up writes a skill and a small program into three folders of yours."
+
+test('description is the one agreed, within 300 characters', () => {
+  assert.equal(manifest.description, DESCRIPTION)
+  assert.ok(manifest.description.length <= 300, `description is ${manifest.description.length} characters, expected at most 300`)
+})
+
+test('manifest.icon is assets/icon.png, the PNG exists and is 256x256', () => {
+  assert.equal(manifest.icon, 'assets/icon.png')
+
+  // Read the PNG file and verify signature and dimensions
+  const pngPath = join(ROOT, 'assets/icon.png')
+  const pngData = readFileSync(pngPath)
+
+  // PNG signature: 89 50 4E 47 0D 0A 1A 0A
+  const pngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+  for (let i = 0; i < 8; i++) {
+    assert.equal(pngData[i], pngSignature[i], `PNG signature byte ${i} matches`)
+  }
+
+  assert.equal(pngData.subarray(12, 16).toString('latin1'), 'IHDR', 'first chunk is IHDR')
+  assert.equal(pngData[24], 8, 'bit depth is 8')
+  assert.equal(pngData[25], 6, 'colour type is 6 (RGBA)')
+
+  // IHDR width at byte offset 16, height at byte offset 20 (big endian uint32)
+  const width = pngData.readUInt32BE(16)
+  const height = pngData.readUInt32BE(20)
+  assert.equal(width, 256, 'PNG width is 256')
+  assert.equal(height, 256, 'PNG height is 256')
+})
+
+test('assets/icon.svg exists and contains the logo colours', () => {
+  const svgPath = join(ROOT, 'assets/icon.svg')
+  const svgContent = readFileSync(svgPath, 'utf8')
+  assert.ok(svgContent.includes('#E7ECF1'), 'SVG contains white colour #E7ECF1')
+  assert.ok(svgContent.includes('#E9915A'), 'SVG contains orange colour #E9915A')
+})

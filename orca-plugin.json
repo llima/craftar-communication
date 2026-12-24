@@ -3,7 +3,8 @@
   "id": "craftar-communication",
   "name": "Craftar Communication",
   "version": "0.1.0",
-  "description": "Messages between people whose agents work on the same project, encrypted end to end. Nothing works yet: this is the first commit.",
+  "description": "Messages between people whose agents work on the same project, encrypted end to end. Nothing leaves or reaches an agent without your click. Know before you install: it keeps a connection to its service, and Set up writes a skill and a small program into three folders of yours.",
+  "icon": "assets/icon.png",
   "author": {
     "name": "Luiz Lima"
   },
@@ -16,6 +17,64 @@
   "execution": "trusted-worker",
   "pluginApi": 1,
   "main": "src/worker.ts",
-  "contributes": {},
-  "capabilities": []
+  "contributes": {
+    "panels": [
+      {
+        "id": "communication",
+        "title": "Craftar Communication",
+        "icon": {
+          "path": "M5.25 4.5h9a1.88 1.88 0 0 1 1.88 1.88v4.5a1.88 1.88 0 0 1 -1.88 1.88H9l-3 2.63v-2.63h-0.75a1.88 1.88 0 0 1 -1.88 -1.88V6.38a1.88 1.88 0 0 1 1.88 -1.88zM17.63 9.75h1.13a1.88 1.88 0 0 1 1.88 1.88v4.13a1.88 1.88 0 0 1 -1.88 1.88h-0.38v2.63l-3 -2.63H11.63a1.88 1.88 0 0 1 -1.88 -1.88v-1.13h5.25a2.63 2.63 0 0 0 2.63 -2.63z",
+          "mode": "fill"
+        },
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "craftar-communication.open",
+        "title": "Craftar Communication: open the panel"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "inbox",
+        "icon": "bell",
+        "text": "Messages",
+        "tooltip": "Craftar Communication",
+        "command": "craftar-communication.open"
+      }
+    ],
+    "settings": [
+      {
+        "key": "orcaCli",
+        "title": "Path to the orca CLI",
+        "description": "Empty to find it automatically.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "coordinatorNames",
+        "title": "Names of your coordinators",
+        "description": "Agents whose tab name begins with one of these come first in the list. Separate them with commas.",
+        "type": "string",
+        "default": "COORDINATOR, COORDENADOR"
+      },
+      {
+        "key": "notify",
+        "title": "Notify me of new messages",
+        "description": "The notification says who wrote, never the title or the text.",
+        "type": "boolean",
+        "default": true
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "agent:read" },
+    { "kind": "storage:own" },
+    { "kind": "secrets:own" },
+    { "kind": "settings:own" },
+    { "kind": "notifications:show" }
+  ]
 }
