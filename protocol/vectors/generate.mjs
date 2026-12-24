@@ -479,7 +479,7 @@ function generateKeysJson() {
   // boxPub: valid key accepted
   cases.push({ name: 'boxPub valid accepted', op: 'boxPub', in: { pub: aliceBox.pub }, out: {} })
 
-  // --- A1: Additional refusals for signPub and boxPub ---
+  // --- Additional refusals for signPub and boxPub ---
 
   // signPub: valid key with spare bit set in last character
   // The last character of a 32 byte key (43 chars in base64url) encodes 4 bits with 2 spare
@@ -549,7 +549,7 @@ function generateKeysJson() {
   // boxPub: null
   cases.push({ name: 'boxPub null invalid', op: 'boxPub', in: { pub: null }, refuse: 'invalid' })
 
-  // --- A1: openBox refusals ---
+  // --- openBox refusals ---
 
   // openBox: eph of 32 zeros
   const zeroEph = toB64(Buffer.alloc(32))
@@ -582,7 +582,7 @@ function generateKeysJson() {
   const machineWrapCt15 = { eph: machineWrap.eph, nonce: machineWrap.nonce, ct: ct15 }
   cases.push({ name: 'openBox ct 15 bytes invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: machineWrapCt15, aad: machineAad }, refuse: 'invalid' })
 
-  // --- A1: wrapBox refusals ---
+  // --- wrapBox refusals ---
 
   // wrapBox: to of 32 zeros
   const toZeros = toB64(Buffer.alloc(32))
@@ -592,9 +592,8 @@ function generateKeysJson() {
   const to31 = toB64(Buffer.alloc(31))
   cases.push({ name: 'wrapBox to 31 bytes invalid', op: 'wrapBox', in: { to: to31, plain: toB64(teamKey1), aad: machineAad, eph: toB64(ephSecret), nonce: toB64(wrapNonce) }, refuse: 'invalid' })
 
-  // --- A1: INVITATION wrap (symmetric, not a box) ---
+  // --- Invitation wrap (symmetric, not a box) ---
 
-  // Replace the old "openBox bad invite invalid" with proper invitation tests
   // Note: Invitation uses seal/open with the wrap key from inviteKeys, not openBox
 
   const inviteWrapKey = fromB64(ik.wrap)
@@ -612,7 +611,7 @@ function generateKeysJson() {
   const inviteAadEpoch2 = aadInvite(teamId, inviteId, 2)
   cases.push({ name: 'open invite bad epoch aad invalid', op: 'open', in: { key: ik.wrap, nonce: toB64(inviteWrapNonce), ct: toB64(inviteSealCt), aad: inviteAadEpoch2 }, refuse: 'invalid' })
 
-  // --- A1: Recovery wrap with 'genesis' as the team ---
+  // --- Recovery wrap with 'genesis' as the team ---
 
   const recoveryGenesisAad = aadRecovery('genesis', 1)
   const recoveryGenesisEph = seedFrom('recovery-genesis-eph')
@@ -621,7 +620,7 @@ function generateKeysJson() {
   cases.push({ name: 'wrapBox recovery genesis', op: 'wrapBox', in: { to: rk.box, plain: toB64(keyList), aad: recoveryGenesisAad, eph: toB64(recoveryGenesisEph), nonce: toB64(recoveryGenesisNonce) }, out: { wrap: recoveryGenesisWrap } })
   cases.push({ name: 'openBox recovery genesis', op: 'openBox', in: { secret: rk.boxSecret, wrap: recoveryGenesisWrap, aad: recoveryGenesisAad }, out: { plain: toB64(keyList) } })
 
-  // --- A1: readPayload refusals ---
+  // --- readPayload refusals ---
 
   // readPayload: null
   cases.push({ name: 'readPayload null invalid', op: 'readPayload', in: { signed: null }, refuse: 'invalid' })

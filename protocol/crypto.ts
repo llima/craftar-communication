@@ -9,10 +9,10 @@ export const PREFIX = 'craftar-communication/v1/'
 // p = 2^255 - 19
 const P = (BigInt(1) << BigInt(255)) - BigInt(19)
 
-// d = -121665/121666 mod p, little endian
+// d = -121665/121666 mod p
 const D = BigInt('0x52036cee2b6ffe738cc740797779e89800700a4d4141d8ab75eb4dca135978a3')
 
-// The five small order y values, little endian
+// The five small order y values
 const SMALL_ORDER_Y = [
   BigInt(0),
   BigInt(1),
@@ -23,7 +23,6 @@ const SMALL_ORDER_Y = [
 
 // Narrow interface for crypto.subtle
 interface NarrowSubtle {
-  getRandomValues(array: Uint8Array): Uint8Array
   digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer>
   importKey(
     format: string,
@@ -263,18 +262,8 @@ export function checkSignPub(s: unknown): string {
   const right = (D * y2 % P + BigInt(1)) % P
   const exp = (P - BigInt(1)) / BigInt(2)
 
-  if (right === BigInt(0)) {
-    throw new Refused('invalid', 'sign')
-  }
-
-  // Check if left/right is a quadratic residue
-  const rightInv = modPow(right, P - BigInt(2), P)
-  const ratio = (left * rightInv) % P
-  if (ratio === BigInt(0)) {
-    return s as string
-  }
-  const legendre = modPow(ratio, exp, P)
-  if (legendre !== BigInt(1)) {
+  // Neither side is ever zero here: y = 1 and y = p - 1 are refused above, and -1/d is not a square
+  if (modPow(left * right % P, exp, P) !== BigInt(1)) {
     throw new Refused('invalid', 'sign')
   }
 

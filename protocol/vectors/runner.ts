@@ -1,7 +1,7 @@
 // Vector test runner
 
 import { Refused, type Reason } from '../refused'
-import { toB64, fromB64, fromUtf8, readJson, same } from '../bytes'
+import { toB64, fromB64, utf8, fromUtf8, readJson, same } from '../bytes'
 import { checkName, checkTitle, checkText, checkTime, checkFields } from '../text'
 import { seal, open, signKey, boxKey, checkSignPub, checkBoxPub } from '../crypto'
 import {
@@ -76,7 +76,7 @@ function expandValue(v: unknown): unknown {
   }
   if ('$b64' in obj) {
     const part = expandValue(obj['$b64']) as string
-    const bytes = new TextEncoder().encode(part)
+    const bytes = utf8(part)
     return toB64(bytes)
   }
 
@@ -135,7 +135,7 @@ async function largeEpoch(persons: number, machines: number, epochs: number): Pr
   const record = await signPayload('log', signer, { v: 1, type: 'rekey', team: zeros, seq: epochs + 1, prev: zeros, at: '2026-01-05T10:00:00Z', by: id(2, 0), epoch })
   const after = await applyRecord(state, record)
   const frame = JSON.stringify({ type: 'append', ref: 'x'.repeat(64), record })
-  return { accepted: after.state.epochs.length === epochs + 1, fits: new TextEncoder().encode(frame).length < FRAME_BYTES }
+  return { accepted: after.state.epochs.length === epochs + 1, fits: utf8(frame).length < FRAME_BYTES }
 }
 
 async function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
@@ -178,7 +178,7 @@ async function runOp(op: string, input: Record<string, unknown>): Promise<unknow
     }
     case 'json': {
       const text = input['text'] as string
-      const bytes = new TextEncoder().encode(text)
+      const bytes = utf8(text)
       readJson(bytes)
       return Promise.resolve({})
     }

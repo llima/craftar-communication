@@ -1,7 +1,7 @@
 // Signed payloads
 
 import { Refused } from './refused'
-import { toB64, fromB64, utf8, readJson, type Bytes } from './bytes'
+import { toB64, fromB64, utf8, concat, readJson, type Bytes } from './bytes'
 import { checkFields } from './text'
 import { verify, type SignKey, PREFIX } from './crypto'
 
@@ -15,11 +15,7 @@ export async function signPayload(
 ): Promise<Signed> {
   const payloadBytes = utf8(JSON.stringify(payload))
   const payloadB64 = toB64(payloadBytes)
-  const data = utf8(`${PREFIX}${kind}\n`)
-  const toSign = new Uint8Array(data.length + payloadBytes.length)
-  toSign.set(data, 0)
-  toSign.set(payloadBytes, data.length)
-  const sig = await key.sign(toSign)
+  const sig = await key.sign(concat(utf8(`${PREFIX}${kind}\n`), payloadBytes))
   return { payload: payloadB64, sig: toB64(sig) }
 }
 
@@ -30,11 +26,8 @@ export async function verifyPayload(
 ): Promise<void> {
   const payloadBytes = fromB64(s.payload)
   const sigBytes = fromB64(s.sig, 64)
-  const prefix = utf8(`${PREFIX}${kind}\n`)
-  const data = new Uint8Array(prefix.length + payloadBytes.length)
-  data.set(prefix, 0)
-  data.set(payloadBytes, prefix.length)
-  
+  const data = concat(utf8(`${PREFIX}${kind}\n`), payloadBytes)
+
   const valid = await verify(pub, sigBytes, data)
   if (!valid) {
     throw new Refused('unauthenticated', 'sig')
@@ -43,15 +36,15 @@ export async function verifyPayload(
 
 export function readPayload(s: unknown): { bytes: Bytes; value: Record<string, unknown> } {
   const obj = checkFields(s, ['payload', 'sig'], [])
-  
+
   const bytes = fromB64(obj['payload'])
   fromB64(obj['sig'], 64)  // validate sig length
-  
+
   const value = readJson(bytes)
-  
+
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Refused('invalid', 'payload')
   }
-  
+
   return { bytes, value: value as Record<string, unknown> }
 }

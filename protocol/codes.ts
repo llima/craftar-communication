@@ -1,7 +1,7 @@
 // Codes for teams, invitations and recovery
 
 import { Refused } from './refused'
-import { toB64, fromB64, concat, type Bytes } from './bytes'
+import { toB64, fromB64, utf8, concat, type Bytes } from './bytes'
 import { sha256 } from './crypto'
 
 export type Code =
@@ -113,7 +113,7 @@ export async function writeCode(c: Code): Promise<string> {
   }
 
   // Compute checksum: first 4 bytes of SHA-256(prefix + body)
-  const prefixBytes = new TextEncoder().encode(prefix)
+  const prefixBytes = utf8(prefix)
   const toHash = concat(prefixBytes, body)
   const hash = await sha256(toHash)
   const checksum = hash.slice(0, 4)
@@ -159,7 +159,7 @@ export async function readCode(s: unknown): Promise<Code> {
   const checksum = decoded.slice(-4)
 
   // Verify checksum
-  const prefixBytes = new TextEncoder().encode(prefix)
+  const prefixBytes = utf8(prefix)
   const toHash = concat(prefixBytes, body)
   const hash = await sha256(toHash)
   for (let i = 0; i < 4; i++) {

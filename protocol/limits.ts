@@ -1,4 +1,4 @@
-// Size and count limits from the spec
+// Size and count limits
 
 export const TEXT_BYTES = 32768
 export const TITLE_CHARS = 200

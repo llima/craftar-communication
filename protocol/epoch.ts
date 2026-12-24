@@ -34,7 +34,7 @@ export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
   }
 
   const check = await keyCheck(p.key, p.number)
-  
+
   const wraps: ({ machine: string } & BoxWrap)[] = []
   for (const m of p.machines) {
     const machineAad = aad.machine(p.team, p.number, m.id)
@@ -43,14 +43,14 @@ export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
     const wrap = await wrapForBox(m.box, p.key, machineAad, eph, nonce)
     wraps.push({ machine: m.id, ...wrap })
   }
-  
+
   const recoveryAad = aad.recovery(p.team, p.number)
   const allKeys = [...p.keys, p.key]
   const keyList = packKeys(allKeys)
   const recoveryEph = p.random(32)
   const recoveryNonce = p.random(12)
   const recoveryWrap = await wrapForBox(p.recoveryBox, keyList, recoveryAad, recoveryEph, recoveryNonce)
-  
+
   return { number: p.number, check, wraps, recoveryWrap }
 }
 
@@ -62,7 +62,7 @@ export async function openEpoch(
 ): Promise<Bytes | null> {
   const wrap = e.wraps.find(w => w.machine === machine)
   if (!wrap) return null
-  
+
   const machineAad = aad.machine(team, e.number, machine)
   try {
     const key = await openBox(own, wrap, machineAad)

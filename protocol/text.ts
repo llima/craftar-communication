@@ -122,8 +122,7 @@ export function checkFields(
   const obj = o as Record<string, unknown>
   const allowed = new Set([...required, ...optional])
 
-  // Check for unknown fields first (spec says unknown_field for extra fields)
-  // Use Object.hasOwn and never put the unknown key in where (it is hostile input)
+  // Unknown fields first. Never put the unknown key in where (it is hostile input)
   for (const key of Object.keys(obj)) {
     if (!allowed.has(key)) throw new Refused('unknown_field', 'field')
   }

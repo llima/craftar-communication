@@ -29,17 +29,6 @@ export async function signAuth(a: Auth, key: SignKey): Promise<Signed> {
 }
 
 export function readAuth(s: unknown): Auth {
-  // The signed wrapper: an object with payload and sig, nothing else
-  if (s === null || typeof s !== 'object' || Array.isArray(s)) {
-    throw new Refused('invalid', 'auth')
-  }
-  const wrapper = s as Record<string, unknown>
-  for (const key of Object.keys(wrapper)) {
-    if (key !== 'payload' && key !== 'sig') {
-      throw new Refused('unknown_field', 'field')
-    }
-  }
-
   const { value } = readPayload(s)
 
   // v first: absent or not a whole number is 'invalid'; another whole number is 'unknown_version'

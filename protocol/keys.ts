@@ -1,14 +1,14 @@
 // Key derivation and wrapping
 
 import { Refused } from './refused'
-import { toB64, fromB64, type Bytes } from './bytes'
+import { toB64, fromB64, utf8, concat, type Bytes } from './bytes'
 import { hkdf, seal, open, boxKey, type BoxKey, type SignKey, signKey, PREFIX } from './crypto'
 
 export type Wrap = { nonce: string; ct: string }
 export type BoxWrap = { eph: string; nonce: string; ct: string }
 
 export async function keyCheck(k: Uint8Array, epoch: number): Promise<string> {
-  const salt = new TextEncoder().encode(String(epoch))
+  const salt = utf8(String(epoch))
   const check = await hkdf(k, salt, 'key-check')
   return toB64(check)
 }
@@ -49,11 +49,7 @@ export async function wrapForBox(
 ): Promise<BoxWrap> {
   const ephKey = await boxKey(eph)
   const shared = await ephKey.agree(to)
-  const salt = new Uint8Array(64)
-  const ephPubRaw = fromB64(ephKey.pub)
-  const toRaw = fromB64(to)
-  salt.set(ephPubRaw, 0)
-  salt.set(toRaw, 32)
+  const salt = concat(fromB64(ephKey.pub), fromB64(to))
   const wrapKey = await hkdf(shared, salt, 'box-wrap')
   const ct = await seal(wrapKey, nonce, plain, aad)
   return { eph: ephKey.pub, nonce: toB64(nonce), ct: toB64(ct) }
@@ -64,10 +60,7 @@ export async function openBox(own: BoxKey, w: BoxWrap, aad: string): Promise<Byt
   const nonceRaw = fromB64(w.nonce, 12)
   const ctRaw = fromB64(w.ct)
   const shared = await own.agree(w.eph)
-  const ownPubRaw = fromB64(own.pub, 32)
-  const salt = new Uint8Array(64)
-  salt.set(ephRaw, 0)
-  salt.set(ownPubRaw, 32)
+  const salt = concat(ephRaw, fromB64(own.pub, 32))
   const wrapKey = await hkdf(shared, salt, 'box-wrap')
   return open(wrapKey, nonceRaw, ctRaw, aad)
 }
@@ -114,7 +107,7 @@ export async function unpackKeys(
   if (b.length !== checks.length * 32) {
     throw new Refused('invalid', 'keys')
   }
-  
+
   const keys: (Bytes | null)[] = []
   for (let i = 0; i < checks.length; i++) {
     const k = b.slice(i * 32, (i + 1) * 32) as Bytes
@@ -139,5 +132,3 @@ export async function unpackKeys(
   }
   return keys
 }
-
-export { type SignKey, type BoxKey }
