@@ -180,12 +180,14 @@ async function readTalk(ui: Ui, older: 0 | 1): Promise<void> {
     // The texts first: what is on the page moves once
     await hold(ui, 'history', { drafts: [], messages: items.filter((i) => i.closed === null).map((i) => i.id), hand: o.handing === null ? [] : [o.handing] })
     if (open !== o) return
-    above('page', () => {
+    const show = () => {
       if (items.length > 0) Object.assign(o, { talk, pages })
       Object.assign(o, { say, ended: o.ended || (older === 1 && !more) })
       if (!items.some((i) => i.id === o.deleting)) o.deleting = null
       ui.redraw()
-    })
+    }
+    if (older === 1) above('page', show)
+    else show()
   }
   o.asking = false
   if (o.again) {

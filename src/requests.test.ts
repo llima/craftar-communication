@@ -623,7 +623,7 @@ test('the invitations that stopped working are told with the removal that stoppe
   const a = await acme('Ana', ['Cora'])
   const w = await owner(a)
   const [cora] = a.others
-  await a.t.join(a.ana, '', await newMachine(cora.person))
+  await a.t.join(cora, '', await newMachine(cora.person))
   for (const r of a.t.records.slice(-2)) await record(a, Promise.resolve(r))
   const of = async () => (await view(w)).team!.people.find((x) => x.who.id === cora.person)!
   await until(async () => (await of()).computers.length === 2)

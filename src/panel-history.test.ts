@@ -256,7 +256,6 @@ test('older messages are not asked for from another tab, and what is read stays 
   w.answer = (name, i) => (name === 'cc.conversation' ? (i.older === 1 ? settle(6).then(() => talks(i)) : talks(i)) : { items: [], before: null })
   await w.click('one')
   await w.tab('Team')
-  await settle(20)
   const asked = w.of('cc.conversation').length
   await settle(60)
   assert.equal(w.of('cc.conversation').length, asked)
@@ -304,4 +303,22 @@ test('the text of a conversation is dropped with the team', async () => {
   assert.ok(texts.has('m1'))
   await w.show({}, { screen: 'gone', team: null, inbox: null })
   assert.equal(texts.size, 0)
+})
+
+test('a conversation opens at its start, and a new message does not move the page', async () => {
+  list = { ...nothing, items: [sent()] }
+  await w.tab('History')
+  w.answer = (name, i) => (name === 'cc.conversation' ? settle(8).then(() => talks(i)) : { ok: true })
+  await w.click('one')
+  const c = w.place()
+  Object.defineProperty(c, 'scrollHeight', { configurable: true, get: () => 400 + 100 * c.querySelectorAll('p').length })
+  await settle(30)
+  w.says('Ask')
+  assert.equal(c.scrollTop, 0)
+  c.scrollTop = 50
+  talks = () => talk([item(), item({ id: 'm2' })])
+  await w.show()
+  await settle(30)
+  w.says('Fine')
+  assert.equal(c.scrollTop, 50)
 })
