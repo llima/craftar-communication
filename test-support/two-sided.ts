@@ -38,12 +38,20 @@ function falls(w: Orca): () => boolean {
   w.plugin.onChange(() => { if (w.plugin.connection.line().state !== 'ready') fell = true })
   return () => fell
 }
+/** After a few refusals the next try is some seconds away */
+async function late(right: () => unknown, what: string): Promise<void> {
+  for (let n = 0; n < 200 && !(await right()); n++) await new Promise((r) => setTimeout(r, 100))
+  await until(right, what)
+}
 const ready = (w: Orca) => until(() => w.plugin.connection.line().state === 'ready' && !w.plugin.entering.waiting(), 'ready')
 const press = (w: Orca, act: Act, target: string | null = null, more = {}) => w.plugin.changes.press({ act, target, seen: w.plugin.changes.view(act, target), ...more })
 const person = (w: Orca, name: string) => w.plugin.team.state()!.persons.find((p) => p.name === name && p.to === null)!.id
 async function code(w: Orca, act: 'invite' | 'computer', target: string | null = null): Promise<string> {
   const { invite } = await press(w, act, target)
   return w.plugin.changes.code(invite!)!.code
+}
+async function desk(...words: string[]): Promise<any> {
+  return (await fetch(ACME_DESK + encodeURIComponent(words.join(' ')))).json()
 }
 const joins = (w: Orca, code: string, name: string | null, label: string) => w.plugin.join({ code, name, label })
 async function writes(w: Orca, to: string, title: string, text: string): Promise<string> {
@@ -143,7 +151,7 @@ test('two sides', async () => {
     agreed('a second computer has the history, with the keys of before')
 
     const back = await orca()
-    const { code: owner } = (await (await fetch(ACME_DESK + encodeURIComponent('owner ' + ana.plugin.vault.secret().team!))).json()) as { code: string }
+    const { code: owner } = await desk('owner', ana.plugin.vault.secret().team!)
     const latest = ana.plugin.recovery.pending() ?? recovery
     assert.equal(await back.plugin.recover({ code: owner, recovery: latest, label: 'Computer 3', person: person(ana, 'Ana') }), 'in')
     await ready(back)
@@ -161,6 +169,104 @@ test('two sides', async () => {
     for (const w of [ben, back]) await until(() => !w.plugin.entering.inTeam() && w.plugin.connection.line().state === 'off', 'erased')
     assert.ok(ana.plugin.team.state() && ana.plugin.mail.all().length > 0)
     agreed('the team is deleted, with the copy of whoever was in it')
+  } finally {
+    net.close()
+  }
+})
+
+/** The operator takes the team back to that moment. `copy`: with the log of now, which is lost otherwise. Gives what they see once the computers came. */
+async function takesBack(team: string, at: string, copy: boolean, comes: () => boolean) {
+  await desk('restore begin', team)
+  let a = await desk('restore run', team, JSON.stringify({ at }))
+  for (let n = 0; n < 200 && a.stage !== 'ran'; n++) a = await new Promise((r) => setTimeout(r, 50)).then(() => desk('restore status', team))
+  assert.equal(a.stage, 'ran', JSON.stringify(a))
+  a = await desk('restore put-back', team, JSON.stringify({ copy }))
+  assert.equal(a.stage, 'returned', JSON.stringify(a))
+  await until(comes, 'comes back')
+  return desk('restore status', team)
+}
+async function confirms(team: string, choice: { seq: number; hash: string; offer?: string }) {
+  let a = await desk('restore confirm', team, JSON.stringify(choice))
+  // They answer for what they saw
+  if (a.needs) a = await desk('restore confirm', team, JSON.stringify({ ...choice, answered: a.needs, seen: a.seen }))
+  assert.equal(a.stage, 'open', JSON.stringify(a))
+}
+
+test('two sides, and a server that was restored', async () => {
+  const net = await wire(Number(new URL(ACME_SERVER).port))
+  try {
+    setServiceForTests(net.url)
+    const ana = await orca()
+    let ben = await orca()
+    const { code: first } = await desk('team')
+    assert.equal(await ana.plugin.create({ code: first, teamName: 'acme', name: 'Ana', label: 'Computer 1' }), 'in')
+    await ready(ana)
+    await ana.plugin.recovery.saved(ana.plugin.recovery.pending()!)
+    assert.equal(await joins(ben, await code(ana, 'invite'), 'Ben', 'Computer 1'), 'in')
+    await ready(ben)
+    await until(() => ana.plugin.team.state()!.persons.length === 2)
+    const team = ana.plugin.vault.secret().team!
+    const kinds = (w: Orca) => w.plugin.team.warnings().map((x) => x.kind)
+    const back = (w: Orca) => w.plugin.outbox.back().map((b) => [b.draft.text, b.why])
+
+    await writes(ana, 'Ben', 'early', 'before')
+    await has(ben, 'early', 'before')
+    await until(() => ana.plugin.mail.all().every((i) => i.sent === 'delivered'))
+    await ben.stop()
+    const { saved: early } = await desk('save', team)
+    const lost = await writes(ana, 'Ben', 'lost', 'nobody received it')
+    await until(() => ana.plugin.outbox.waiting().length === 0)
+    const whole = await takesBack(team, early, true, () => kinds(ana).includes('restoring'))
+    assert.equal(whole.seq, ana.plugin.team.state()!.seq)
+    await confirms(team, { seq: whole.seq, hash: whole.hash })
+    await until(() => back(ana).length > 0, 'comes back to Ana')
+    assert.deepEqual(back(ana), [['nobody received it', 'not_delivered']])
+    await until(() => ana.plugin.online(), 'online')
+    assert.equal(await ana.plugin.outbox.press({ id: lost }, 'nobody received it'), true)
+    await until(() => ana.plugin.outbox.waiting().length === 0 && back(ana).length === 0)
+    ben = await ben.again()
+    await ready(ben)
+    assert.equal(await has(ben, 'lost', 'nobody received it'), lost)
+    agreed('a message that the service lost comes back to its writer, and Send repeats it with the same id')
+
+    await ben.stop()
+    const { saved } = await desk('save', team)
+    const cat = await orca()
+    assert.equal(await joins(cat, await code(ana, 'invite'), 'Cat', 'Computer 1'), 'in')
+    await ready(cat)
+    await until(() => ana.plugin.team.state()!.persons.length === 3)
+    const { seq, hash } = ana.plugin.team.state()!
+    const seen = await takesBack(team, saved, false, () => kinds(ana).includes('restoring') && kinds(cat).includes('not_known'))
+    assert.ok(seen.seq < seq && !ana.plugin.online() && !cat.plugin.online())
+    const offers = async () => (await desk('restore status', team)).offers as any[]
+    await until(async () => (await offers()).length > 0, 'offers')
+    const [offer] = await offers()
+    assert.equal(ana.plugin.restorer.stopped(), false)
+    await confirms(team, { seq, hash, offer: offer.machine })
+    // Whom the service did not know tries every five minutes
+    await cat.pass(5 * 60_000)
+    for (const w of [ana, cat]) await late(() => w.plugin.online() && kinds(w).length === 0, 'goes on')
+    await writes(cat, 'Ana', 'again', 'after the restore')
+    await has(ana, 'again', 'after the restore')
+    ben = await ben.again()
+    await ready(ben)
+    await until(() => ben.plugin.team.state()!.hash === hash)
+    agreed('a change that the service lost is handed over by who has it, and everybody goes on')
+
+    await ben.stop()
+    const { saved: later } = await desk('save', team)
+    await press(ana, 'owner', person(ana, 'Ben'))
+    await until(() => cat.plugin.team.state()!.seq > seq)
+    const without = await takesBack(team, later, false, () => kinds(ana).includes('restoring'))
+    await confirms(team, { seq: without.seq, hash: without.hash })
+    for (const w of [ana, cat]) await late(() => w.plugin.team.gone()?.how === 'left_out', 'left out')
+    assert.equal(ana.plugin.team.out(), seq)
+    await has(ana, 'again', 'after the restore')
+    ben = await ben.again()
+    await ready(ben)
+    await until(() => ben.plugin.online())
+    assert.deepEqual([ben.plugin.team.gone(), ben.plugin.team.state()!.hash], [null, hash])
+    agreed('a team opened without a change: who has it is out, and who never had it goes on')
   } finally {
     net.close()
   }
