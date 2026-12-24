@@ -52,9 +52,9 @@ const DAY = 24 * 60 * 60_000
 const YEAR = 365
 const PAGE = 50
 const MINUTE = 60_000
-/** Pages asked for in one press, when all that they bring is here already */
 /** Of one answer to what was missed: more than a year of a busy team */
 const MOST_PAGES = 10_000
+/** Pages asked for in one press, when all that they bring is here already */
 const PAGES = 10
 const REFUSALS = 200
 const ACKS = 1_000
@@ -214,7 +214,7 @@ export class Mail {
       while (await this.queue.run(part));
     } catch (e) {
       if (e instanceof ServiceError && e.code === 'lost') return
-      const wait = e instanceof ServiceError && e.code === 'rate_limited' ? (e.retryAfter ?? 60) * 1_000 : MINUTE
+      const wait = e instanceof ServiceError && e.code === 'rate_limited' ? Math.min((e.retryAfter ?? 60) * 1_000, DAY) : MINUTE
       // Whether it still goes on is looked at in its turn: an event may be being taken now
       this.after(wait, () => { if (mine === this.redoing) void this.again() })
     }
@@ -599,6 +599,10 @@ export class Mail {
     return day(m.at) > Math.max(this.ids.floor, this.today() - this.window())
   }
 
+  private isIn(machine: string): boolean {
+    return !!this.team.state()?.machines.some((x) => x.id === machine && x.to === null)
+  }
+
   private isAside(id: string): boolean {
     return this.store.table<string>('aside').get(id) !== null
   }
@@ -898,8 +902,9 @@ export class Mail {
     const content = await this.open(m)
     if (typeof content === 'string' && content !== 'no_key') return void refuse(content)
     // After a restore, what came while this computer was off has no event for it. Nobody had it, so it is told here.
+    // Not when its computer left the team: a service that was tampered with could bring in what that one signs now.
     const mine = m.from.person === this.team.me().person
-    const news = !!this.cursor?.redo && !mine && i.deliveredAt === null && !this.isKnown(m.id) && this.isRecent(m)
+    const news = !!this.cursor?.redo && !mine && i.deliveredAt === null && !this.isKnown(m.id) && this.isRecent(m) && this.isIn(m.from.machine)
     if (!(await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, news)) && news) return void (this.waitsForRoom = true)
     const kept = this.store.messages.get(m.id)
     if (!kept) return this.remember(m, i)

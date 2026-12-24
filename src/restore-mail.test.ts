@@ -925,3 +925,32 @@ test('the history that is read with no restore tells nobody of what is in it', a
   await q.mail.older(null)
   assert.deepEqual([q.mail.item(old.id)?.id, q.news, q.mail.toHand()], [old.id, [], []])
 })
+
+test('however long the service says to wait, what follows a restore never turns without a pause', async () => {
+  const a = await acme()
+  const { p, s, ben } = a
+  const event = s.next() - 1
+  await sends(a, p, ben.person, 'lost')
+  const r = await restored(a, event)
+  s.before = async (f) => { if (f.type === 'history') throw new ServiceError('rate_limited', 9_000_000) }
+  await p.connect(r.incarnation)
+  await soon(20)
+  assert.ok(p.waits.length > 0 && p.waits.every((ms) => ms <= 24 * 60 * 60_000), String(p.waits))
+})
+
+test('after a restore, what a computer that left the team has signed is in the history alone', async () => {
+  for (const what of ['person', 'computer'] as const) {
+    const a = await acme()
+    const { p, s, t, ana, ben, cat } = a
+    await p.connect()
+    const [m, c] = [await write(t, ben, ana.person), await write(t, cat, ana.person)]
+    s.message(m)
+    s.message(c)
+    s.record(await t.remove(ana, what === 'person' ? { persons: [cat.person] } : { machines: [cat.id] }))
+    const r = await restored(a, s.next() - 1)
+    await p.connect(r.incarnation)
+    await over(p)
+    assert.deepEqual([what, p.news.map((i) => i.id), p.mail.toHand().map((i) => i.id)], [what, [m.id], [m.id]])
+    assert.equal(p.mail.item(c.id)?.id, c.id)
+  }
+})
