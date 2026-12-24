@@ -3,7 +3,7 @@
 // It runs the plugin's own code over a throwaway home, with a team that does not exist. How to use it: proof.md.
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, statSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -121,12 +121,14 @@ function ownFolder(path, most) {
     process.exit(2)
   }
   if (existsSync(path) && (!statSync(path).isDirectory() || readdirSync(path).length > 0)) no('it is not a new or empty folder')
+  const there = existsSync(path)
   mkdirSync(path, { recursive: true, mode: 0o700 })
   const real = realpathSync(path)
   if (real === realpathSync(homedir())) no('it is your home folder')
   // The path of a socket has a limit
-  if (Buffer.byteLength(real) > most) no(`its path is longer than ${most} bytes`)
-  return real
+  if (Buffer.byteLength(real) <= most) return real
+  if (!there) rmdirSync(real)
+  no(`its path is longer than ${most} bytes`)
 }
 
 async function talk() {
