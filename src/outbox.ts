@@ -1,7 +1,9 @@
 // Messages that the person sent (Spec 69 section 6.3): each waits here, sealed, and leaves once.
 //
 // Only `press` puts one here. It is encrypted for the team and signed when it leaves, and once it was tried the same bytes go
-// again until the service answers.
+// again until the service answers. From then on its id stands for that text: what comes back to the person gets a new one.
+//
+// A text is in one place. Where a stop or a failed write left it in two, the later one counts, and nothing leaves before that.
 
 import { checkText, checkTitle, isCurrent, randomBytes, Refused, sealMessage, signKey, fromB64, TITLE_CHARS, toB64 } from '../protocol/index'
 import type { ErrorCode, LogState, Signed } from '../protocol/index'
@@ -24,21 +26,24 @@ export type Leaving = {
   text: string
   origin: Origin
   pressedAt: number
-  /** It may have reached the service */
+  /** Bytes that carry it may have reached the service */
   tried: boolean
 }
 export type Why = 'recipient_left' | 'conversation_gone' | 'unconfirmed' | 'refused'
 /** `until`: *Send* waits for that time */
 export type Back = { draft: Draft; why: Why; code: ErrorCode | null; until: string | null }
 
-/** `wire`: the bytes that were tried. `unconfirmed`: another message holds its id, and nothing sends it again. */
-type Kept = Leaving & { wire: Signed | null; unconfirmed: boolean }
+/** `wire`: the bytes that go again. `next`: its id as a draft, once it was tried. `unconfirmed`: another message holds its id, and nothing sends it again. */
+type Kept = Leaving & { wire: Signed | null; next: string | null; unconfirmed: boolean }
 type Returned = { id: string; why: Why; code: ErrorCode | null; until: string | null }
 type Asked = { conversation: string; origin: Origin; at: number }
 
 /** Worth the same bytes again, later */
 const LATER: readonly ServiceError['code'][] = ['lost', 'internal', 'restoring', 'removed', 'team_deleted']
 const ORIGINS = 500
+/** Between two tries on a connection that stays up */
+const AGAIN_MS = 30_000
+const LONGEST_S = 24 * 60 * 60
 
 export class Outbox {
   private readonly team: Team
@@ -51,10 +56,16 @@ export class Outbox {
   private readonly table: Table<Kept>
   private readonly returned: Table<Returned>
   private readonly origins: Table<Asked>
+  private readonly after: (ms: number, run: () => void) => void
+  /** The runs: they wait for the service */
   private readonly queue = new Queue()
-  private readonly cancelling = new Set<string>()
+  /** Every move of a text from one place to another. Nothing here waits for the service. */
+  private readonly moves = new Queue()
+  /** Drafts again, and still to be taken out of here */
+  private readonly over = new Set<string>()
+  private due = false
 
-  constructor(p: { team: Team; mail: Mail; vault: Vault; store: Store; drafts: Drafts; ask: Connection['ask']; clock: TeamClock; connected(): boolean }) {
+  constructor(p: { team: Team; mail: Mail; vault: Vault; store: Store; drafts: Drafts; ask: Connection['ask']; clock: TeamClock; connected(): boolean; after(ms: number, run: () => void): void }) {
     this.team = p.team
     this.mail = p.mail
     this.vault = p.vault
@@ -62,81 +73,76 @@ export class Outbox {
     this.ask = p.ask
     this.clock = p.clock
     this.connected = p.connected
+    this.after = p.after
     this.table = p.store.table('outbox')
     this.returned = p.store.table('returned')
     this.origins = p.store.table('origins')
   }
 
-  /** At the worker's start: a stop between the two halves of a press, a cancel or a return left the text twice, and the later one counts */
+  /** At the worker's start, before the person is shown anything */
   async restart(): Promise<void> {
-    for (const { id, pressedAt } of this.table.all()) {
-      const draft = this.drafts.get(id)
-      if (!draft) continue
-      if (draft.at >= pressedAt) await this.table.remove(id)
-      else await this.drafts.discard(id)
-    }
+    for (const { id } of this.table.all()) await this.settle(id)
     for (const { id } of this.returned.all()) if (!this.drafts.get(id)) await this.returned.remove(id)
   }
 
-  /** The person's *Send*, of this draft with this text. It ends once the message is kept, and then it leaves when it can. */
-  async press(draft: Draft, text: string): Promise<void> {
-    if (!this.drafts.get(draft.id) || this.table.get(draft.id)) return
-    checkText(text)
-    if (draft.conversation === null) checkTitle(draft.title)
-    const until = this.returned.get(draft.id)?.until
-    if (until && Date.parse(until) > this.now()) throw new ServiceError('rate_limited')
-    const { id, to, inReplyTo, title, origin } = draft
-    const conversation = draft.conversation ?? newId()
-    const pressedAt = Math.max(this.now(), draft.at + 1, ...this.table.all().map((l) => l.pressedAt + 1))
-    await this.table.put(id, { id, to, conversation, inReplyTo, title, text, origin, pressedAt, tried: false, wire: null, unconfirmed: false })
-    // Kept from here on: what fails now is ended by `restart`
-    await this.drafts.discard(id).catch(() => {})
-    await this.returned.remove(id).catch(() => {})
-    await this.asked({ conversation, origin, at: pressedAt }).catch(() => {})
-    void this.run().catch(() => {})
+  /** The person's *Send*, of this draft with this text. It ends once the message is kept, and then it leaves when it can. `false`: there is no such draft now. */
+  async press(draft: { id: string }, text: string): Promise<boolean> {
+    const taken = await this.moves.run(async () => {
+      const d = this.drafts.get(draft.id)
+      const old = this.table.get(draft.id)
+      if (!d || (old && !this.over.has(old.id))) return false
+      checkText(text)
+      const title = d.inReplyTo === null ? (d.title ?? titleOf(text)) : null
+      if (d.conversation === null) checkTitle(title)
+      const until = this.returned.get(d.id)?.until
+      if (until && Date.parse(until) > this.now()) throw new ServiceError('rate_limited')
+      const { id, to, inReplyTo, origin } = d
+      const pressedAt = Math.max(this.now(), d.at + 1, ...this.table.all().map((l) => l.pressedAt + 1))
+      await this.table.put(id, { id, to, conversation: d.conversation ?? newId(), inReplyTo, title, text, origin, pressedAt, tried: false, wire: null, next: null, unconfirmed: false })
+      this.over.delete(id)
+      // Kept from here on: a draft that stays is taken out before the message leaves
+      await this.drafts.discard(id).catch(() => {})
+      await this.returned.remove(id).catch(() => {})
+      return true
+    })
+    if (taken) void this.run().catch(() => {})
+    return taken
   }
 
   /** Back to a draft. `false`: it may have left. */
-  async cancel(id: string): Promise<boolean> {
-    const l = this.table.get(id)
-    if (!l || l.tried || this.cancelling.has(id)) return false
-    this.cancelling.add(id)
-    try {
+  cancel(id: string): Promise<boolean> {
+    return this.moves.run(async () => {
+      const l = this.table.get(id)
+      if (!l || l.tried || this.over.has(id)) return false
       await this.drafts.back(this.draftOf(l))
-      await this.table.remove(id)
+      await this.leave(l)
       return true
-    } finally {
-      this.cancelling.delete(id)
-    }
+    })
   }
 
-  /** What waits, in the order pressed. Once the log is at its head on a new connection, and now and then: it ends at the first that has to wait. */
+  /** What waits, in the order pressed. Once the log is at its head on a new connection, and by itself while something waits on one that stays up. */
   run(): Promise<void> {
     return this.queue.run(async () => {
-      for (const { id } of this.inOrder()) {
-        for (let again = false; ; again = true) {
-          const l = this.table.get(id)
-          if (!l || l.unconfirmed) break
-          const end = await this.one(l)
-          if (end === 'wait' || (end === 'again' && again)) return
-          if (end === 'done') break
-        }
+      try {
+        await this.all()
+      } finally {
+        this.wake()
       }
     })
   }
 
   waiting(): Leaving[] {
-    return this.inOrder().filter((l) => !l.unconfirmed && !this.cancelling.has(l.id)).map(({ wire: _, unconfirmed: __, ...l }) => l)
+    return this.inOrder().filter((l) => !l.unconfirmed && !this.over.has(l.id)).map(({ wire: _, next: __, unconfirmed: ___, ...l }) => l)
   }
 
   /** What came back, until it is sent again or discarded */
   back(): Back[] {
     const drafts = this.returned.all().flatMap(({ id, why, code, until }) => {
       const draft = this.drafts.get(id)
-      return draft && !this.table.get(id) ? [{ draft, why, code, until }] : []
+      return draft && (!this.table.get(id) || this.over.has(id)) ? [{ draft, why, code, until }] : []
     })
     const unconfirmed = this.inOrder().filter((l) => l.unconfirmed)
-    return [...drafts, ...unconfirmed.map((l) => ({ draft: this.draftOf(l), why: 'unconfirmed' as const, code: 'id_conflict' as const, until: null }))]
+    return [...drafts, ...unconfirmed.map((l) => ({ draft: { ...this.draftOf(l), id: l.id }, why: 'unconfirmed' as const, code: 'id_conflict' as const, until: null }))]
   }
 
   /** Of the last one sent in it from this computer */
@@ -158,68 +164,154 @@ export class Outbox {
     for (const { conversation } of old) await this.origins.remove(conversation)
   }
 
-  private draftOf(l: Leaving): Draft {
+  private draftOf(l: Kept): Draft {
     const first = l.inReplyTo === null
     return {
-      id: l.id, to: l.to, conversation: first ? null : l.conversation, inReplyTo: l.inReplyTo, title: l.title, text: l.text,
+      id: l.next ?? l.id, to: l.to, conversation: first ? null : l.conversation, inReplyTo: l.inReplyTo, title: l.title, text: l.text,
       origin: l.origin, at: Math.max(this.now(), l.pressedAt),
     }
   }
 
-  /** `again`: made once more now, since the service took nothing */
-  private async one(l: Kept): Promise<'done' | 'wait' | 'again'> {
-    const state = this.team.state()
+  private async all(): Promise<void> {
+    // The next ones to that person would come before it
+    const held = new Set<string>()
+    for (const { id, to } of this.inOrder()) {
+      for (let again = false; ; again = true) {
+        if (this.holds()) return
+        const l = held.has(to) ? null : await this.settle(id)
+        if (!l || l.unconfirmed) break
+        const end = await this.one(l)
+        if (end === 'done') break
+        if (end === 'wait') return
+        if (end === 'busy' || again) {
+          held.add(to)
+          break
+        }
+      }
+    }
+  }
+
+  /** The service asked for time, whoever the message is for */
+  private holds(): boolean {
+    const now = this.now()
+    return this.returned.all().some(({ until }) => until !== null && Date.parse(until) > now)
+  }
+
+  private wake(): void {
+    if (this.due || !this.connected() || !this.waiting().length) return
+    this.due = true
+    this.after(AGAIN_MS, () => {
+      this.due = false
+      void this.run().catch(() => {})
+    })
+  }
+
+  /** The message, once its text is nowhere else. `null`: it is a draft again. */
+  private settle(id: string): Promise<Kept | null> {
+    return this.moves.run(async () => {
+      const l = this.table.get(id)
+      if (!l) return null
+      const draft = this.drafts.get(id)
+      if (this.over.has(id) || (l.next && this.drafts.get(l.next)) || (draft && draft.at >= l.pressedAt)) {
+        this.over.add(id)
+        await this.table.remove(id)
+        this.over.delete(id)
+        return null
+      }
+      if (draft) await this.drafts.discard(id)
+      return l
+    })
+  }
+
+  /** Its text is a draft again. A write that fails is made again before anything leaves. */
+  private async leave(l: Kept): Promise<void> {
+    this.over.add(l.id)
+    await this.table.remove(l.id).then(() => this.over.delete(l.id), () => {})
+  }
+
+  /** Whether a message signed over that state may leave at this moment */
+  private open(state: LogState | null): boolean {
     // A removal that the log holds comes before any message
-    if (!state || !this.connected() || !this.team.following() || this.team.gone()) return 'wait'
-    // One that was tried may be there already, whoever left since
-    if (!l.wire && !state.persons.some((p) => p.id === l.to && isCurrent(p, state.seq))) return this.giveBack(l, 'recipient_left', null)
+    return state !== null && this.connected() && this.team.following() && !this.team.gone() && this.team.state()?.hash === state.hash
+  }
+
+  /** `again`: the service took nothing, and it is made once more now. `busy`: this one waits. `wait`: all do. */
+  private async one(l: Kept): Promise<'done' | 'wait' | 'busy' | 'again'> {
+    const state = this.team.state()
+    if (!state || !this.open(state)) return 'wait'
+    if (l.tried && this.mail.item(l.id)?.mine) {
+      await this.table.remove(l.id)
+      return 'done'
+    }
+    // Bytes that were tried may be there already, whoever left since
+    if (!l.wire && !isIn(state, l.to)) return this.giveBack(l, 'recipient_left', null)
     const wire = l.wire ?? (await this.made(l, state))
     if (!wire) return 'wait'
-    if (this.cancelling.has(l.id) || !this.table.get(l.id)) return 'done'
-    if (!l.wire) await this.table.put(l.id, { ...l, tried: true, wire })
+    const tried: Kept = { ...l, tried: true, wire, next: l.next ?? newId() }
+    if (!l.wire) {
+      const taken = await this.moves.run(async () => {
+        if (this.table.get(l.id)?.pressedAt !== l.pressedAt || this.over.has(l.id)) return false
+        await this.table.put(l.id, tried)
+        await this.asked({ conversation: l.conversation, origin: l.origin, at: l.pressedAt }).catch(() => {})
+        return true
+      })
+      if (!taken) return 'done'
+      if (!this.open(state)) {
+        // It did not leave
+        await this.table.put(l.id, l)
+        return 'again'
+      }
+    }
     try {
       const { event, receivedAt } = await this.ask({ type: 'send', message: wire }, 'ok')
-      // Without them its own event brings it
-      if (event !== undefined && receivedAt !== undefined) await this.mail.sent(wire, event, receivedAt)
+      // Without them it waits for its own event: until then its text is only here
+      if (event === undefined || receivedAt === undefined) return 'busy'
+      await this.mail.sent(wire, event, receivedAt)
       await this.table.remove(l.id)
       return 'done'
     } catch (e) {
       if (!(e instanceof ServiceError)) throw e
-      return this.refused(l, e)
+      return this.refused(tried, e)
     }
   }
 
-  private async refused(l: Kept, e: ServiceError): Promise<'done' | 'wait' | 'again'> {
-    if (LATER.includes(e.code)) return 'wait'
+  private async refused(l: Kept, e: ServiceError): Promise<'done' | 'wait' | 'busy' | 'again'> {
+    if (LATER.includes(e.code)) return e.code === 'internal' ? 'busy' : 'wait'
     switch (e.code) {
       case 'stale_epoch':
       case 'clock':
-        await this.table.put(l.id, { ...l, tried: false, wire: null })
+        await this.table.put(l.id, { ...l, wire: null })
         await this.team.catchUp()
         return 'again'
       case 'id_conflict':
-        await this.table.put(l.id, { ...l, tried: true, wire: null, unconfirmed: true })
+        await this.table.put(l.id, { ...l, wire: null, unconfirmed: true })
         return 'done'
-      case 'not_a_member':
-        return this.giveBack(l, 'recipient_left', e.code)
+      case 'not_a_member': {
+        // The service says so: the log knows
+        await this.team.catchUp()
+        const state = this.team.state()
+        return this.giveBack(l, state && isIn(state, l.to) ? 'refused' : 'recipient_left', e.code)
+      }
       case 'conversation_gone':
-        return this.giveBack({ ...l, inReplyTo: null, title: (await this.mail.title(l.conversation)) ?? titleOf(l.text) }, 'conversation_gone', e.code)
+        return this.giveBack({ ...l, inReplyTo: null, title: l.title ?? (await this.mail.title(l.conversation)) ?? titleOf(l.text) }, 'conversation_gone', e.code)
       case 'rate_limited':
-        await this.giveBack(l, 'refused', e.code, new Date(this.now() + (e.retryAfter ?? 1) * 1_000).toISOString())
-        // The next ones would be refused as well
-        return 'wait'
+        return this.giveBack(l, 'refused', e.code, new Date(this.now() + Math.min(e.retryAfter ?? 1, LONGEST_S) * 1_000).toISOString())
       default:
         return this.giveBack(l, 'refused', e.code as ErrorCode)
     }
   }
 
   /** A draft again, which only a new press sends */
-  private async giveBack(l: Leaving, why: Why, code: ErrorCode | null, until: string | null = null): Promise<'done'> {
-    // Its reason first: a draft with none would look as if it was never sent
-    await this.returned.put(l.id, { id: l.id, why, code, until })
-    await this.drafts.back(this.draftOf(l))
-    await this.table.remove(l.id)
-    return 'done'
+  private giveBack(l: Kept, why: Why, code: ErrorCode | null, until: string | null = null): Promise<'done'> {
+    return this.moves.run<'done'>(async () => {
+      if (this.over.has(l.id) || !this.table.get(l.id)) return 'done'
+      const draft = this.draftOf(l)
+      // Its reason first: a draft with none would look as if it was never sent
+      await this.returned.put(draft.id, { id: draft.id, why, code, until })
+      await this.drafts.back(draft)
+      await this.leave(l)
+      return 'done'
+    })
   }
 
   /** `null`: not now. This computer may not hold the team's key, or not know the time. */
@@ -237,6 +329,8 @@ export class Outbox {
     return sealMessage({ ...header, inReplyTo }, { text }, key, sign, randomBytes(12))
   }
 }
+
+const isIn = (s: LogState, person: string) => s.persons.some((p) => p.id === person && isCurrent(p, s.seq))
 
 /** Of one's own words, when the old title was erased with its message: a new conversation can not go without one */
 function titleOf(text: string): string | null {

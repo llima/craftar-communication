@@ -39,7 +39,8 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   const drafts = new Drafts(store.table<Draft>('drafts'), now)
   const news: Item[] = []
   mail = new Mail({ team, store, deliveries, drafts, ask: s.ask, clock, arrived: (i) => news.push(i), open: o.open })
-  const outbox = new Outbox({ team, mail, vault, store, drafts, ask: s.ask, clock, connected })
+  const timers: (() => void)[] = []
+  const outbox = new Outbox({ team, mail, vault, store, drafts, ask: s.ask, clock, connected, after: (_, run) => void timers.push(run) })
   const hello = (incarnation = INCARNATION) => {
     const h = helloFrame({ incarnation, time: AT }) as Hello
     clock.hello(h.time)
@@ -49,7 +50,7 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   const again = (over: typeof o = {}) => plugin(m, s, { data, secrets, time, ...over })
   const hand = (message: string, terminal = 't1') => deliveries.make({ message, terminal, agent: 'claude', session: 's', workspace: 'w', tab: 'COORDINATOR', where: 'acme' })
   const reply = (inReplyTo: string) => drafts.add({ to: newId(), conversation: newId(), inReplyTo, title: null, text: 'x', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } })
-  return { mail, outbox, team, store, vault, deliveries, drafts, clock, time, news, said, data, disk: disk.w, secrets, hello, again, hand, reply, resume: () => mail.resume(s.ready()) }
+  return { mail, outbox, team, store, vault, deliveries, drafts, clock, time, timers, news, said, data, disk: disk.w, secrets, hello, again, hand, reply, resume: () => mail.resume(s.ready()) }
 }
 export type Plugin = Awaited<ReturnType<typeof plugin>>
 
