@@ -1,0 +1,146 @@
+// The one secret in the computer's key store (Spec 69 section 7.1), and what it seals.
+
+import type { SecretsApi } from 'orca'
+import { concat, fromB64, fromUtf8, open, randomBytes, seal, toB64, utf8 } from '../protocol/index'
+import { hostCall, Queue, StoreFailed } from './host'
+
+export type Secret = {
+  v: 1
+  /** `null` until this computer entered a team */
+  team: string | null
+  /** The two private keys, as seeds */
+  machine: { id: string; sign: string; box: string }
+  /** The team's keys, the first one first */
+  keys: (string | null)[]
+  /** The key of everything that the plugin stores */
+  storage: string
+}
+
+/** `missing`: this computer has no key store. `locked`: there is something of ours that cannot be opened now. */
+export type VaultState = 'none' | 'ready' | 'locked' | 'missing'
+
+const NAME = 'machine'
+/** The store takes 65,536 */
+const MOST = 60_000
+
+export class Vault {
+  private readonly secrets: SecretsApi
+  private readonly protection: () => Promise<'os-keyring' | 'unavailable'>
+  private readonly queue = new Queue()
+  private now: VaultState = 'missing'
+  private held: Secret | null = null
+
+  constructor(secrets: SecretsApi, protection: () => Promise<'os-keyring' | 'unavailable'>) {
+    this.secrets = secrets
+    this.protection = protection
+  }
+
+  state(): VaultState {
+    return this.now
+  }
+
+  /** One read, which never writes. `sealed`: the storage holds something of ours, so an empty key store is not a new computer. */
+  open(sealed: boolean): Promise<VaultState> {
+    return this.queue.run(async () => {
+      this.held = null
+      const kept = await hostCall(this.protection).catch(() => 'unavailable')
+      if (kept !== 'os-keyring') return (this.now = sealed ? 'locked' : 'missing')
+      try {
+        this.held = readSecret(await hostCall(() => this.secrets.get(NAME)))
+      } catch {
+        return (this.now = sealed ? 'locked' : 'missing')
+      }
+      return (this.now = this.held ? 'ready' : sealed ? 'locked' : 'none')
+    })
+  }
+
+  create(s: Secret): Promise<void> {
+    return this.queue.run(async () => {
+      if (this.now !== 'none') throw new StoreFailed()
+      const text = written(s)
+      try {
+        await this.write(text)
+      } catch {
+        this.now = 'missing'
+        throw new StoreFailed()
+      }
+      this.held = JSON.parse(text)
+      this.now = 'ready'
+    })
+  }
+
+  /** For a new team key, or to enter again: nobody is told of the change before it was read back */
+  keep(change: (s: Secret) => Secret): Promise<void> {
+    return this.queue.run(async () => {
+      const text = written(change(structuredClone(this.secret())))
+      // One read back different stays `ready`: the next change writes a whole secret again
+      if (!(await this.write(text).catch(() => this.stopped()))) throw new StoreFailed()
+      this.held = JSON.parse(text)
+    })
+  }
+
+  /** Only when the person erases this copy, or the team's log says it was deleted, and after the storage */
+  erase(): Promise<void> {
+    return this.queue.run(async () => {
+      this.secret()
+      await hostCall(() => this.secrets.delete(NAME)).catch(() => this.stopped())
+      this.held = null
+      this.now = 'none'
+    })
+  }
+
+  secret(): Secret {
+    if (this.now !== 'ready' || !this.held) throw new StoreFailed()
+    return this.held
+  }
+
+  /** The entry's name is part of what is sealed: a value moved to another entry does not open */
+  async seal(entry: string, plain: string): Promise<string> {
+    const nonce = randomBytes(12)
+    return 'v1.' + toB64(concat(nonce, await seal(fromB64(this.secret().storage), nonce, utf8(plain), entry)))
+  }
+
+  /** `null` for what does not open */
+  async unseal(entry: string, sealed: string): Promise<string | null> {
+    const key = fromB64(this.secret().storage)
+    try {
+      if (!sealed.startsWith('v1.')) return null
+      const all = fromB64(sealed.slice(3))
+      return fromUtf8(await open(key, all.subarray(0, 12), all.subarray(12), entry))
+    } catch {
+      return null
+    }
+  }
+
+  private async write(text: string): Promise<boolean> {
+    await hostCall(() => this.secrets.set(NAME, text))
+    if ((await hostCall(() => this.secrets.get(NAME))) === text) return true
+    if (this.now === 'none') throw new StoreFailed()
+    return false
+  }
+
+  private stopped(): never {
+    this.held = null
+    this.now = 'locked'
+    throw new StoreFailed()
+  }
+}
+
+function written(s: Secret): string {
+  const text = JSON.stringify(s)
+  if (text.length > MOST || !readSecret(text)) throw new StoreFailed()
+  return text
+}
+
+function readSecret(text: string | null): Secret | null {
+  try {
+    const s = JSON.parse(text ?? '')
+    const key = (x: unknown) => fromB64(x, 32)
+    if (s.v !== 1 || !(s.team === null || typeof s.team === 'string') || typeof s.machine.id !== 'string' || s.machine.id === '') return null
+    if (!Array.isArray(s.keys)) return null
+    for (const k of [s.machine.sign, s.machine.box, s.storage, ...s.keys.filter((x: unknown) => x !== null)]) key(k)
+    return s
+  } catch {
+    return null
+  }
+}
