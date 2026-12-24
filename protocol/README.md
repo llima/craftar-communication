@@ -262,13 +262,14 @@ The `wrap` of `append` and of `ready` is `{nonce, ct}`; in `ready` it is `null` 
 - An invitation past its `expiresAt`, by the server's clock, is `invite_closed`: at `auth`, and again when its `join` arrives.
 - An operator's code given in `auth` is judged there, before any `log`: it exists, is in time, is unused, is of the kind asked for (`codeHash` does not cover the kind) and was issued **for this team**. The `recover` comes later without the code, so the server remembers it, judges it again, and consumes it in the same write.
 - A role sends only what its row allows. A record's `by` (unless `lost`) and a message's `from.machine` are the connection's machine; a `join` names the connection's invitation. Otherwise `forbidden`.
-- After each record it stores, every open connection is judged again: a removed machine, or any machine of a deleted team, gets the error and then only `log`; one whose invitation closed gets `invite_closed` and is closed, and one whose recovery key was replaced is closed.
+- After each record it stores, every open connection is judged again: a removed machine, or any machine of a deleted team, gets the error and then only `log`; one whose own `join` or `recover` was just accepted gets `ok` and is closed with code 1000; another whose invitation closed gets `invite_closed` and is closed, and one whose recovery key was replaced is closed.
 
 **The server, on what it stores:**
 
 - One at a time: every check here is asynchronous, so a record or a message is judged and written on the same state, with nothing in between. `ok` comes only after the write.
-- *Repeats* come before any other check: a record or a message already stored gets the same answer, and the same id with other bytes is `id_conflict`. A creation code already used answers the team it made, for the same `genesis`, also for 7 days after it expires; for another `genesis` it is `code_invalid`.
+- *Repeats* come before any other check, except while a restore has the team closed: a record or a message already stored gets the same answer, and the same id with other bytes is `id_conflict`. A creation code already used answers the team it made, for the same `genesis` and while that team exists, also for 7 days after it expires; for another `genesis` it is `code_invalid`.
 - *The clock:* `at` within 24 hours, except in `genesis`, and `expiresAt`; neither for a `lost` record.
+- *While a restore has the team closed*, only `log` and a `lost` append are served, before the operator confirms a version: anything else, `sync` included, is `restoring`.
 - *`lost`* is accepted only while a restore has the team closed; otherwise `forbidden`, unless the record is already stored. It is kept apart, as what that machine offers: it enters no log, changes nobody's rights and is shown to nobody else, until the operator confirms a version.
 - *A conversation:* its two persons, that a message with no `inReplyTo` starts a new one, and `conversation_gone`.
 - *An invitation's `wrap`* comes with every `invite` that is not `lost`, and with nothing else. It is given only to the machine named in the `join`, never to the invitation's connection, in every `ready` until `keys-stored`; then it is erased, as it is when the invitation closes unused or that machine is removed.
@@ -282,13 +283,13 @@ The `wrap` of `append` and of `ready` is `{nonce, ct}`; in `ready` it is `null` 
 - A record that is refused stops the log there. `unknown_version`, `unknown_type` and `unknown_field` ask the person to update; anything else is a warning.
 - A log is never replaced by a shorter one, nor by one that differs from a stored record at any `seq`. The team id of an invitation or of a recovery code is the one it reads, and the `{team}` that `POST /v1/owner-codes` answers is only a hint, to compare with that one.
 - Every `join`, `role`, `remove`, `rekey`, `settings`, `recover` and `team-deleted` is shown to the person: that is the only defence against an owner who enters as someone else.
-- When `openEpoch` gives `null`, it says so and names who signed that epoch. A recovery fills what the newest `recoveryWrap` lacks from every earlier one it can open: `openRecovery` reads one.
+- When `openEpoch` gives `null` for an epoch that has a wrap for this machine, it says so and names who signed that epoch. A recovery fills what the newest `recoveryWrap` lacks from every earlier one it can open: `openRecovery` reads one.
 - `removed` and `team_deleted` are only words of the server: nothing is erased, and nobody is told they were removed, before the signed record that says so was verified.
-- After an `incarnation` it has not seen, nothing is stored or erased until a `sync` is answered.
+- After an `incarnation` it has not seen, no record it did not already have is stored, and nothing is erased because of what the server says, until a `sync` is answered. Its own retention goes on.
 
 **The plugin, on a message:**
 
-- Only these refusals come after its signature was verified, and may name the sender: `head_ahead` with `signed`, `log_split`, `unauthenticated` with `from.machine` or `from.person`, `invalid` with `head.epoch`, and what `openMessage` refuses. Any other names nobody.
+- Only these refusals come after its signature was verified, and may name somebody, who is the person holding `from.machine` in the verified log, never `from.person`, which is not proved yet: `head_ahead` with `signed`, `log_split`, `unauthenticated` with `from.machine` or `from.person`, `invalid` with `head.epoch`, and what `openMessage` refuses. Any other names nobody.
 - `head_ahead`: ask for the log and check again; if it still is, refuse and warn. `log_split`: refuse and warn.
 - `checkReceived` never decrypts, so nothing is shown before `openMessage` answers. **`key_not_held` is not a refusal**: it is shown as such, and the message is not acknowledged.
 - It did not arrive after the event that removed its sender's machine. A removal already in the log when the cursor starts counts as passed.
@@ -303,10 +304,10 @@ The `wrap` of `append` and of `ready` is `{nonce, ct}`; in `ready` it is `null` 
 
 - Every nonce and ephemeral secret is a new draw of the platform's random source, on every attempt; so is each `K(n)`, code and new id. `sealMessage`, `seal`, `wrapForBox` and `makeEpoch` take them from the caller and cannot tell a repeated one.
 - A message keeps its id when it is sealed and signed again after `stale_epoch` or `clock`; after a lost answer the same bytes go again.
-- `at` and `expiresAt` count from the last `hello`, never from the machine's own clock. `auth` signs the host it dialled.
+- `at` and `expiresAt` count from the last `hello`, never from the machine's own clock; only a `genesis` comes before any `hello`. `auth` signs the host it dialled.
 - A line ending in a text becomes one newline before sealing: `checkText` refuses a carriage return.
 - Keys are stored before a `genesis`, a `join` or a `recover` is sent. No invitation is made without the current epoch's key.
-- No function here opens an invitation's `wrap`: it is `open` with the AES key of `inviteKeys` and `aad.invite`, then `unpackKeys` with the checks of the verified log.
+- No function here opens an invitation's `wrap`: it is `open` with the AES key of `inviteKeys` and `aad.invite`, then `unpackKeys` with the verified log's checks up to the epoch of the invitation, which is also the epoch of `aad.invite`. The team may have started a newer one since.
 
 Both: a failure that is not a `Refused` is a fault of the reader. It is that item's refusal, and never ends anything else.
 

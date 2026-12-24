@@ -1311,7 +1311,8 @@
           "sig": "4VnxOVdjRaj3VhQ_Q-GXk4wtCFvDIKA1YeHvK9Xc2UT9-scW07xIuCKePSoKoIVB05PgwMdFD7mjzMfHWQE9Aw"
         }
       },
-      "refuse": "unauthenticated"
+      "refuse": "unauthenticated",
+      "where": "from.machine"
     },
     {
       "name": "checkReceived: a head beyond the log",
@@ -1366,7 +1367,8 @@
           "sig": "3j7D5td2hahJMmUWa5BoEb6cNocxm5jdVO-NjZXxvwis0Qib6sz0A4x3x0AXquV7oDIBEchTCLblf4EPEcEtBg"
         }
       },
-      "refuse": "unauthenticated"
+      "refuse": "unauthenticated",
+      "where": "sig"
     },
     {
       "name": "checkReceived: another hash",
@@ -1379,7 +1381,8 @@
           "sig": "20eHL23Z3lUXrso7bdCZICdxv6XTXgQz7mfyZdqObbARQfQndpKwCqNWRbGp0wYZ9MEpnbXDgBoyTXnd2ExSCw"
         }
       },
-      "refuse": "log_split"
+      "refuse": "log_split",
+      "where": "head.hash"
     },
     {
       "name": "checkReceived: another hash, with a bad signature",
@@ -1392,7 +1395,8 @@
           "sig": "32zpBHNRv0xJ-GsnBmticYa0mSvxpt8-0FXeFghzwu39VwjQBLkwT7uyfqrq_3a7FyC7PcB5yVL4uMzIAyEqBA"
         }
       },
-      "refuse": "unauthenticated"
+      "refuse": "unauthenticated",
+      "where": "sig"
     },
     {
       "name": "checkReceived: an older epoch than the one at its head",
@@ -1433,7 +1437,8 @@
           "sig": "osSLLj7Z-tj2R54oxqIFxsTNLMyrZwlqmjBX6jqkASDF_NfliW7I_A6rf2VPIjRqFO4PxR_ZeGgw7DwTkUfnCQ"
         }
       },
-      "refuse": "unauthenticated"
+      "refuse": "unauthenticated",
+      "where": "from.person"
     },
     {
       "name": "checkReceived: a message of two others",
