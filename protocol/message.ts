@@ -195,11 +195,11 @@ export async function checkReceived(
 
     const epochAtHead = [...state.epochs].reverse().find(e => e.seq <= m.head.seq)
     if (!epochAtHead || epochAtHead.number !== m.epoch) {
-      throw new Refused('invalid', 'epoch')
+      throw new Refused('invalid', 'head.epoch')
     }
   } else {
     if (m.head.seq > state.seq) throw new Refused('head_ahead', 'unsigned')
-    throw new Refused('unauthenticated', 'from.machine')
+    throw new Refused('unauthenticated', 'unsigned')
   }
 
   return m

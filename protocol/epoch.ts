@@ -24,6 +24,10 @@ export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
   if (!isWhole(p.number, 1)) {
     throw new Refused('invalid', 'number')
   }
+  // Only the first epoch is made before the team has its id: a wrap that names the word later opens for nobody
+  if (p.team === 'genesis' && p.number !== 1) {
+    throw new Refused('invalid', 'team')
+  }
   if (p.keys.length !== p.number - 1) {
     throw new Refused('invalid', 'keys')
   }

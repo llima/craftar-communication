@@ -1256,9 +1256,10 @@ function generateLogJson() {
   nobody.payload.epoch.wraps[1].eph = zero32
   accept('a wrap whose eph gives an all zero secret opens for nobody, and the log takes it', add(two, nobody))
   // the values nearest to p that are below it
-  for (const [name, first, middle, last] of [['p less 1', 0xec, 0xff, 0x7f], ['p with one byte of the middle lower', 0xed, 0xfe, 0x7f], ['p with the last byte lower', 0xed, 0xff, 0x7e]]) {
+  for (const [name, first, middle, last, lower] of [['p less 1', 0xec, 0xff, 0x7f], ['p with one byte of the middle lower', 0xed, 0xfe, 0x7f], ['p with its second byte lower', 0xed, 0xff, 0x7f, 1], ['p with its last but one lower', 0xed, 0xff, 0x7f, 30], ['p with the last byte lower', 0xed, 0xff, 0x7e]]) {
     const near = rekey(two, 'alice1')
     near.payload.epoch.wraps[1].eph = toB64(Buffer.concat([Buffer.from([first]), Buffer.alloc(14, 0xff), Buffer.from([middle]), Buffer.alloc(15, 0xff), Buffer.from([last])]))
+    if (lower) near.payload.epoch.wraps[1].eph = toB64(fromB64(near.payload.epoch.wraps[1].eph).map((b, i) => i === lower ? 0xfe : b))
     accept(`a wrap whose eph is ${name}`, add(two, near))
   }
 
@@ -1444,6 +1445,7 @@ function generateLogJson() {
     in: { team, number: 3, key: toB64(teamKey(3)), keys: [toB64(teamKey(1)), null], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: '', ...change },
     refuse: 'invalid', where
   })
+  makes('3 for a team with no id yet', 'team', { team: 'genesis' })
   makes('0', 'number', { number: 0, keys: [] })
   makes('-1', 'number', { number: -1, keys: [] })
   makes('1.5', 'number', { number: 1.5, keys: [] })
@@ -1493,7 +1495,7 @@ function generateLogJson() {
   addCase({ name: 'a rekey for 500 machines after 10000 epochs', op: 'largeEpoch', in: { persons: 100, machines: 500, epochs: 10000 }, out: { accepted: true, fits: true } })
 
   const world = { actors, machine, person, teamKey, four, three, gone: carolGone, later, deleted,
-    logs: { two, invited, revoked, stale: staleInvite, both: bothInvited, back: cameBack, lost: lostSecond, rekeyed: rekeyedNew, deleted, open: add(carolInvited, end(carolInvited, 'alice1')) } }
+    logs: { two, invited, revoked, stale: staleInvite, both: bothInvited, back: cameBack, lost: lostSecond, rekeyed: rekeyedNew, deleted, lostAndDeleted: add(lostSecond, end(lostSecond, 'alice1')), open: add(carolInvited, end(carolInvited, 'alice1')) } }
   return { world, file: { actors, records: pool, cases } }
 }
 
@@ -1574,17 +1576,17 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   received('one\'s own message, on their other machine', 'four', four, 'bob', 'bob2', 'alice')
   received('a head older than the log, in the same epoch', 'later', later, 'bob', 'alice1', 'bob', { seq: 8 })
   received('a machine removed later, its head just before', 'gone', gone, 'alice', 'carol1', 'alice', { epoch: 1, seq: 7 })
-  received('a machine at the record that removed it', 'gone', gone, 'alice', 'carol1', 'alice', { seq: 8, refuse: 'unauthenticated' })
+  received('a machine at the record that removed it', 'gone', gone, 'alice', 'carol1', 'alice', { seq: 8, refuse: 'unauthenticated', where: 'from.machine' })
   received('a machine at the record of its own join', 'four', four, 'alice', 'bob1', 'alice', { seq: 3 })
   received('a machine before it entered', 'four', four, 'alice', 'bob2', 'alice', { seq: 4, refuse: 'unauthenticated' })
   received('a head beyond the log', 'four', gone, 'bob', 'alice1', 'bob', { refuse: 'head_ahead', where: 'signed' })
   received('a head beyond the log, by a machine not known', 'three', four, 'alice', 'carol1', 'alice', { refuse: 'head_ahead', where: 'unsigned' })
-  received('a machine not known, its head in the log', 'three', four, 'alice', 'carol1', 'alice', { seq: 5, refuse: 'unauthenticated' })
+  received('a machine not known, its head in the log', 'three', four, 'alice', 'carol1', 'alice', { seq: 5, refuse: 'unauthenticated', where: 'unsigned' })
   received('a head beyond the log, with a bad signature', 'four', gone, 'bob', 'alice1', 'bob', { signer: 'bob1', refuse: 'unauthenticated' })
   received('another hash', 'four', four, 'bob', 'alice1', 'bob', { tweak: otherHash, refuse: 'log_split' })
   received('another hash, with a bad signature', 'four', four, 'bob', 'alice1', 'bob', { tweak: otherHash, signer: 'bob1', refuse: 'unauthenticated' })
-  received('an older epoch than the one at its head', 'gone', gone, 'bob', 'alice1', 'bob', { epoch: 1, seq: 8, refuse: 'invalid' })
-  received('a newer epoch than the one at its head', 'gone', gone, 'bob', 'alice1', 'bob', { epoch: 2, seq: 7, refuse: 'invalid' })
+  received('an older epoch than the one at its head', 'gone', gone, 'bob', 'alice1', 'bob', { epoch: 1, seq: 8, refuse: 'invalid', where: 'head.epoch' })
+  received('a newer epoch than the one at its head', 'gone', gone, 'bob', 'alice1', 'bob', { epoch: 2, seq: 7, refuse: 'invalid', where: 'head.epoch' })
   received('a machine of another person in from', 'four', four, 'carol', 'alice1', 'carol', { tweak: p => { p.from.person = person('bob').id }, refuse: 'unauthenticated' })
   received('a message of two others', 'four', four, 'carol', 'alice1', 'bob', { refuse: 'invalid' })
   received('a sender who writes to themselves', 'four', four, 'bob', 'bob1', 'bob', { refuse: 'invalid' })
@@ -1608,7 +1610,7 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   shape('an empty inReplyTo', 'invalid', { tweak: p => { p.inReplyTo = '' } })
   shape('an id of 15 bytes', 'invalid', { tweak: p => { p.id = toB64(digest('x').slice(0, 15)) } })
   shape('no conversation', 'invalid', { tweak: p => { delete p.conversation } })
-  shape('epoch 0', 'invalid', { tweak: p => { p.epoch = 0 } })
+  shape('epoch 0', 'invalid', { tweak: p => { p.epoch = 0 }, where: 'epoch' })
   shape('a head at 0', 'invalid', { tweak: p => { p.head.seq = 0 } })
   shape('a time that does not exist', 'invalid', { tweak: p => { p.at = '2026-02-30T10:00:00Z' } })
   shape('a nonce of 11 bytes', 'invalid', { tweak: p => { p.nonce = toB64(Buffer.alloc(11)) } })
@@ -1681,6 +1683,7 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
     'a name twice': [h1, '{"title":"a","text":"b","text":"c"}'], 'text that is not JSON': [h1, 'hello'], 'a list': [h1, '[]'],
     'a text of 32769 bytes': [h1, JSON.stringify({ title: 'a', text: 'a'.repeat(32769) })]
   }
+  opens('a content that is null', sealed(h1, 'null'), { refuse: 'invalid', where: 'content' })
   opens('an unknown field', sealed(h1, '{"title":"a","text":"b","x":1}'), { refuse: 'unknown_field' })
   for (const [name, [h, text]] of Object.entries(bad)) opens(name, sealed(h, text), { refuse: 'invalid' })
 
@@ -1835,6 +1838,8 @@ function generateFramesJson({ actors, machine, four, logs }) {
   body('readOwnerRequest', 'a code', { code: 'ccm1-owner.acme' }, { code: 'ccm1-owner.acme' })
   for (const op of ['readTeamRequest', 'readOwnerRequest']) {
     body(op, 'no code', { record: signedText })
+    body(op, 'an empty code', { code: '', record: signedText })
+    body(op, 'a code with a newline', { code: 'a\n', record: signedText })
     body(op, 'a code that is a number', { code: 1, record: signedText })
     body(op, 'text that is not JSON', '{')
     body(op, 'a list', '[]')
@@ -1868,29 +1873,34 @@ function generateFramesJson({ actors, machine, four, logs }) {
   function connects(name, state, role, who, verdict, o = {}) {
     const auth = { ...base, team: o.team ?? logs[state].st.team, role, ...(role === 'recovery' ? { code: 'ccm1-owner.acme' } : { id: o.id ?? actors[who].id }) }
     const message = signAuth(auth, actors[o.signer ?? who].sign)
-    cases.push({ name: `checkAuth: ${name}`, op: 'checkAuth', in: { state, signed: message }, ...(typeof verdict === 'string' ? { refuse: verdict } : { out: { auth, current: verdict } }) })
+    cases.push({ name: `checkAuth: ${name}`, op: 'checkAuth', in: { state, signed: message }, ...(typeof verdict === 'string' ? { refuse: verdict } : { out: { auth, serve: verdict.serve } }) })
   }
-  connects('a machine', 'two', 'machine', 'bob1', true)
-  connects('a removed machine', 'lost', 'machine', 'bob2', false)
+  connects('a machine', 'two', 'machine', 'bob1', { serve: 'open' })
+  connects('a removed machine', 'lost', 'machine', 'bob2', { serve: 'removed' })
   connects('a removed machine with another key', 'lost', 'machine', 'bob2', 'unauthenticated', { signer: 'bob1' })
   connects('a machine never seen', 'two', 'machine', 'mallory1', 'unauthenticated')
   connects('a machine with another key', 'two', 'machine', 'alice1', 'unauthenticated', { signer: 'bob1' })
-  connects('a machine of a deleted team', 'deleted', 'machine', 'bob1', true)
+  connects('a machine of a deleted team', 'deleted', 'machine', 'bob1', { serve: 'team_deleted' })
   connects('a machine, for another team', 'two', 'machine', 'bob1', 'unauthenticated', { team: toB64(Buffer.alloc(32)) })
-  connects('an open invitation', 'invited', 'invite', 'invite bob', true)
+  connects('an open invitation', 'invited', 'invite', 'invite bob', { serve: 'open' })
   connects('an invitation with another key', 'invited', 'invite', 'invite bob', 'unauthenticated', { signer: 'invite carol' })
   connects('an unknown invitation', 'two', 'invite', 'invite carol', 'unauthenticated')
   connects('a used invitation', 'two', 'invite', 'invite bob', 'invite_closed')
   connects('a revoked invitation', 'revoked', 'invite', 'invite carol', 'invite_closed')
   connects('a revoked invitation with another key', 'revoked', 'invite', 'invite carol', 'unauthenticated', { signer: 'invite bob' })
   connects('an invitation of an older epoch', 'stale', 'invite', 'invite carol', 'invite_closed')
-  connects('the second invitation of a person with no machine', 'both', 'invite', 'invite bob4', true)
+  connects('the second invitation of a person with no machine', 'both', 'invite', 'invite bob4', { serve: 'open' })
   connects('the second invitation, once the person has a machine', 'back', 'invite', 'invite bob4', 'invite_closed')
-  connects('an invitation of a deleted team', 'open', 'invite', 'invite carol', 'team_deleted')
-  connects('the recovery key', 'two', 'recovery', 'recovery 1', true)
+  connects('an invitation of a deleted team', 'open', 'invite', 'invite carol', 'invite_closed')
+  connects('the recovery key', 'two', 'recovery', 'recovery 1', { serve: 'open' })
   connects('the recovery key that was replaced', 'rekeyed', 'recovery', 'recovery 1', 'unauthenticated')
-  connects('the recovery key now in force', 'rekeyed', 'recovery', 'recovery 2', true)
-  connects('the recovery key of a deleted team', 'deleted', 'recovery', 'recovery 1', 'team_deleted')
+  connects('the recovery key now in force', 'rekeyed', 'recovery', 'recovery 2', { serve: 'open' })
+  connects('the recovery key of a deleted team', 'deleted', 'recovery', 'recovery 1', { serve: 'team_deleted' })
+  connects('a machine removed before its team was deleted', 'lostAndDeleted', 'machine', 'bob2', { serve: 'removed' })
+  connects('a used invitation of a deleted team', 'deleted', 'invite', 'invite bob', 'invite_closed')
+  connects('the recovery key of a deleted team, with another key', 'deleted', 'recovery', 'recovery 1', 'unauthenticated', { signer: 'recovery 2' })
+  connects('the id of a machine, as an invitation', 'two', 'invite', 'bob1', 'unauthenticated')
+  connects('the id of an open invitation, as a machine', 'invited', 'machine', 'invite bob', 'unauthenticated')
   badAuth('an invite with no id', 'invite', a => { delete a.id })
   badAuth('a machine with no id', 'machine', a => { delete a.id })
   badAuth('a machine with a code', 'machine', a => { a.code = 'ccm1-owner.acme' })
@@ -1908,7 +1918,6 @@ function generateFramesJson({ actors, machine, four, logs }) {
   badAuth('no v', 'machine', a => { delete a.v })
   badAuth('a host with a newline', 'machine', a => { a.host = 'chat.acme.example\n' }, 'invalid', 'host')
   badAuth('a host with a lone surrogate', 'machine', a => { a.host = 'a\ud800' }, 'invalid', 'host')
-  badAuth('an empty host', 'machine', a => { a.host = '' }, 'invalid', 'host')
   badAuth('a code with a control character', 'recovery', a => { a.code = 'a\u0000' }, 'invalid', 'code')
   badAuth('an empty code', 'recovery', a => { a.code = '' })
   badAuth('a nonce of 31 bytes', 'machine', a => { a.nonce = toB64(Buffer.alloc(31)) })

@@ -66,7 +66,7 @@ The associated data is UTF-8 text: a label, then values as they appear in the JS
 
 The part after the dot is the base64url of the code's bytes followed by the first 4 bytes of the SHA-256 of the prefix, dot included, and those bytes.
 
-The recovery code is 56 characters of base32 (A to Z, 2 to 7), in groups of four with hyphens. It is 20 random bytes, then the first 15 bytes of the team id. It is typed by hand or pasted: letter case, hyphens, spaces and line breaks are ignored.
+The recovery code is 56 characters of base32 (A to Z, 2 to 7), in groups of four with hyphens. It is 20 random bytes, then the first 15 bytes of the team id. It is typed by hand or pasted: letter case, hyphens, spaces, tabs and line breaks are ignored.
 
 ## Log records
 
@@ -139,7 +139,7 @@ Address: `wss://<host>/v1/teams/<team id>`.
 | `POST /v1/teams` | `{code, record}`, the record being a `genesis` | `{team}` |
 | `POST /v1/owner-codes` | `{code}` | `{team}`: which team the code is for, without consuming it |
 
-`readTeamRequest` and `readOwnerRequest` read them, with a frame's limits of size and depth; the record is left for `readRecord`. The answer is 200. An error is `{type: "error", code}`, with `retryAfter` where stated, and status 400, except `code_invalid` 403, `too_large` 413, `rate_limited` 429 and `internal` 500.
+`readTeamRequest` and `readOwnerRequest` read them, with a frame's limits of size and depth; the record is left for `applyRecord(null, record)`, which checks its signature too and refuses any other type. The answer is 200. An error is `{type: "error", code}`, with `retryAfter` where stated, and status 400, except `code_invalid` 403, `too_large` 413, `rate_limited` 429 and `internal` 500.
 
 ### Client frames
 
@@ -255,38 +255,58 @@ The `wrap` of `append` and of `ready` is `{nonce, ct}`; in `ready` it is `null` 
 
 ## What these functions do not check, and the caller must
 
-**The server:**
+**The server, on a connection:**
 
-- *Opening.* `auth`: that the nonce and the host are the ones of this connection. `checkAuth` answers for the team, the key, a closed invitation, a deleted team and a removed machine (`current` false: the answer is `removed`, and only `log` is served up to its removal). For a machine of a deleted team, `team_deleted`, and only `log` is served. Then the invitation's expiry, by the server's clock.
-- *An operator's code:* that it exists, is in time, is unused, is of the kind asked for (`codeHash` does not cover the kind), and, for a `recover`, that it was issued **for this team**; it is consumed in the same write that accepts the `recover`. In `POST /v1/teams` it is judged before the record is read.
-- *What a role may send:* `invite` only `log` and its own `join`; `recovery` only `log` and its own `recover`.
-- *Whose it is:* a record's `by` (unless `lost`) and a message's `from.machine` are the connection's machine. `history`, `sync` and live events give a person only their own messages; `delete` is the sender's; `ack` ignores an id that is not theirs; `retention-preview` is for owners.
-- *`lost`* is accepted only while a restore has the team closed; otherwise `forbidden`, unless the record is already stored.
-- *Repeats:* whether a record or a message was already stored, before any other check, so that a repeat gets the same answer.
+- Until `auth`, nothing else is served. The nonce of `hello` is a new draw, and the one in `auth` is that one; its host is the one of the request.
+- `checkAuth` says what to serve. `open`: what the role may do. `removed` or `team_deleted`: that error, then only `log`, and for `removed` only up to the record that removed the machine. A closed invitation is refused.
+- An invitation past its `expiresAt`, by the server's clock, is `invite_closed`: at `auth`, and again when its `join` arrives.
+- An operator's code given in `auth` is judged there, before any `log`: it exists, is in time, is unused, is of the kind asked for (`codeHash` does not cover the kind) and was issued **for this team**. The `recover` comes later without the code, so the server remembers it, judges it again, and consumes it in the same write.
+- A role sends only what its row allows. A record's `by` (unless `lost`) and a message's `from.machine` are the connection's machine; a `join` names the connection's invitation. Otherwise `forbidden`.
+- After each record it stores, every open connection is judged again: a removed machine, or any machine of a deleted team, gets the error and then only `log`; one whose invitation closed gets `invite_closed` and is closed, and one whose recovery key was replaced is closed.
+
+**The server, on what it stores:**
+
+- One at a time: every check here is asynchronous, so a record or a message is judged and written on the same state, with nothing in between. `ok` comes only after the write.
+- *Repeats* come before any other check: a record or a message already stored gets the same answer, and the same id with other bytes is `id_conflict`. A creation code already used answers the team it made, for the same `genesis`, also for 7 days after it expires; for another `genesis` it is `code_invalid`.
 - *The clock:* `at` within 24 hours, except in `genesis`, and `expiresAt`; neither for a `lost` record.
+- *`lost`* is accepted only while a restore has the team closed; otherwise `forbidden`, unless the record is already stored. It is kept apart, as what that machine offers: it enters no log, changes nobody's rights and is shown to nobody else, until the operator confirms a version.
 - *A conversation:* its two persons, that a message with no `inReplyTo` starts a new one, and `conversation_gone`.
-- *A `wrap`* comes with every `invite` that is not `lost`, and with nothing else.
+- *An invitation's `wrap`* comes with every `invite` that is not `lost`, and with nothing else. It is given only to the machine named in the `join`, never to the invitation's connection, in every `ready` until `keys-stored`; then it is erased, as it is when the invitation closes unused or that machine is removed.
 - *The limits* of persons, machines, invitations, records and messages.
-- *The answer.* `unknown_version`, `unknown_type` and `unknown_field` are not error codes: they are answered as `invalid`, and an `auth` with another `v` as `unsupported_version`. A `rate_limited` carries `retryAfter`, and an `unsupported_version` carries `versions`.
+- *Whose it is:* `history`, `sync` and live events give a person only their own messages; `delete` is the sender's; `ack` ignores an id that is not theirs; `machines` lists the person's own; `retention-preview` is for owners.
+- *The answer.* `unknown_version`, `unknown_type` and `unknown_field` are not error codes: they are answered as `invalid`, and an `auth` with another `v` as `unsupported_version`. A `rate_limited` carries `retryAfter`, and an `unsupported_version` carries `versions`. A failure of the storage is `internal`, never that item's refusal.
+- Of a code only its hash is kept. No content, code, key or name goes to a log.
 
-**The plugin, on what it receives:**
+**The plugin, on the log:**
 
-- `removed` and `team_deleted` are only words of the server: nothing is erased and nobody is told they were removed before the signed record that says so was verified.
-- `head_ahead`: ask for the log and check again; if it still is, refuse and warn. `log_split`: refuse and warn. A refusal whose `where` is `unsigned` names nobody, since no signature was checked.
-- An id already received or deleted, or an `at` older than the period kept, is never announced as new.
-- A message did not arrive after the event that removed its sender's machine. A removal already in the log when the cursor starts counts as passed.
+- A record that is refused stops the log there. `unknown_version`, `unknown_type` and `unknown_field` ask the person to update; anything else is a warning.
+- A log is never replaced by a shorter one, nor by one that differs from a stored record at any `seq`. The team id of an invitation or of a recovery code is the one it reads, and the `{team}` that `POST /v1/owner-codes` answers is only a hint, to compare with that one.
+- Every `join`, `role`, `remove`, `rekey`, `settings`, `recover` and `team-deleted` is shown to the person: that is the only defence against an owner who enters as someone else.
+- When `openEpoch` gives `null`, it says so and names who signed that epoch. A recovery fills what the newest `recoveryWrap` lacks from every earlier one it can open: `openRecovery` reads one.
+- `removed` and `team_deleted` are only words of the server: nothing is erased, and nobody is told they were removed, before the signed record that says so was verified.
+- After an `incarnation` it has not seen, nothing is stored or erased until a `sync` is answered.
+
+**The plugin, on a message:**
+
+- Only these refusals come after its signature was verified, and may name the sender: `head_ahead` with `signed`, `log_split`, `unauthenticated` with `from.machine` or `from.person`, `invalid` with `head.epoch`, and what `openMessage` refuses. Any other names nobody.
+- `head_ahead`: ask for the log and check again; if it still is, refuse and warn. `log_split`: refuse and warn.
+- `checkReceived` never decrypts, so nothing is shown before `openMessage` answers. **`key_not_held` is not a refusal**: it is shown as such, and the message is not acknowledged.
+- It did not arrive after the event that removed its sender's machine. A removal already in the log when the cursor starts counts as passed.
 - The two persons of the conversation, as far as it holds the earlier messages.
-- That the content opens: `checkReceived` never decrypts, so nothing is shown before `openMessage` answers.
-- `unknown_version`, `unknown_type` and `unknown_field` ask the person to update; any other refusal is a warning.
-- A failure to read one message refuses that message only, and the next one is read. A failure of the key store refuses nothing: the item is read again when the store answers.
-- A log is never replaced by a shorter one, and the team id of an invitation or of a recovery code is the one it reads.
+- An id already received or deleted, or an `at` older than the period kept, is never announced as new.
+- `ack` goes only after the message was accepted and stored.
+- A failure to read one message refuses that message only, and the next one is read. A frame that cannot be read closes the connection. A failure of the key store refuses nothing: the item is read again when the store answers.
+- A name, a title and a text may hold characters that hide or reorder others: marking them is the screen's work.
 - `retryAfter` and `versions` may be absent from an `error`.
 
 **The plugin, on what it makes:**
 
-- Every nonce, ephemeral secret, `K(n)`, id and code comes from a new draw of the platform's random source, on every attempt: `sealMessage`, `seal`, `wrapForBox` and `makeEpoch` take them from the caller and cannot tell a repeated one.
+- Every nonce and ephemeral secret is a new draw of the platform's random source, on every attempt; so is each `K(n)`, code and new id. `sealMessage`, `seal`, `wrapForBox` and `makeEpoch` take them from the caller and cannot tell a repeated one.
+- A message keeps its id when it is sealed and signed again after `stale_epoch` or `clock`; after a lost answer the same bytes go again.
+- `at` and `expiresAt` count from the last `hello`, never from the machine's own clock. `auth` signs the host it dialled.
 - A line ending in a text becomes one newline before sealing: `checkText` refuses a carriage return.
-- No invitation is made without the current epoch's key.
+- Keys are stored before a `genesis`, a `join` or a `recover` is sent. No invitation is made without the current epoch's key.
+- No function here opens an invitation's `wrap`: it is `open` with the AES key of `inviteKeys` and `aad.invite`, then `unpackKeys` with the checks of the verified log.
 
 Both: a failure that is not a `Refused` is a fault of the reader. It is that item's refusal, and never ends anything else.
 

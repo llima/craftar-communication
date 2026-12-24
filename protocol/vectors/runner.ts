@@ -55,7 +55,7 @@ type VectorCase = {
 
 type VectorFile = {
   actors?: Record<string, unknown>
-  states?: Record<string, unknown>   // message.json: a name in `state` is one of these
+  states?: Record<string, unknown>   // message.json, frames.json: a name in `state` is one of these
   records?: unknown[]   // log.json: a number in a chain is a place here
   cases: VectorCase[]
 }

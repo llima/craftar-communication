@@ -1264,7 +1264,8 @@
           "sig": "lV3Ee6mRshX428Uwqm2QW0Ge_hW_rNGZY1-PKidp4lJKUadkKthpJzlA4Xc405vl-dIneVQ07cPsrqmQhB1dCg"
         }
       },
-      "refuse": "unauthenticated"
+      "refuse": "unauthenticated",
+      "where": "from.machine"
     },
     {
       "name": "checkReceived: a machine at the record of its own join",
@@ -1351,7 +1352,8 @@
           "sig": "w2lO4ty4WNQX3GcmTZiiEs3ItBM7-JilOxys9JUbcPEHXIfD4tns4psE5xxLMvGdP7kVsYcwGYuwb9-6DqXDBg"
         }
       },
-      "refuse": "unauthenticated"
+      "refuse": "unauthenticated",
+      "where": "unsigned"
     },
     {
       "name": "checkReceived: a head beyond the log, with a bad signature",
@@ -1403,7 +1405,8 @@
           "sig": "NOiOXu5d8V8IoSFXoCM_-g0O87kXE1kYa61empINbNFJD9jsgLmaYhVYUUNC3L9J8Q6oGUN4GHASGQRDiCauDg"
         }
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "head.epoch"
     },
     {
       "name": "checkReceived: a newer epoch than the one at its head",
@@ -1416,7 +1419,8 @@
           "sig": "4g0DuM2z1DR51dvZSeQEyoEq7VdpM6lkZCq6Z2PZ8aDakrr3GPwtardvUqAn9hlRPXhUyEOpFrGS3ictSP-YBw"
         }
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "head.epoch"
     },
     {
       "name": "checkReceived: a machine of another person in from",
@@ -1825,7 +1829,8 @@
           "sig": "fSm_jYp-szlv19GsiV1MYGD1tyFHBh41kAZ3KQH_WRQYfoPJdm-FYy8LDoJSFFrXGcxDbPk7Np-eybmk88BSAw"
         }
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "epoch"
     },
     {
       "name": "checkReceived: epoch 0",
@@ -1838,7 +1843,8 @@
           "sig": "fSm_jYp-szlv19GsiV1MYGD1tyFHBh41kAZ3KQH_WRQYfoPJdm-FYy8LDoJSFFrXGcxDbPk7Np-eybmk88BSAw"
         }
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "epoch"
     },
     {
       "name": "checkSent: a head at 0",
@@ -2992,6 +2998,34 @@
         "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4"
       },
       "refuse": "invalid"
+    },
+    {
+      "name": "openMessage: a content that is null",
+      "op": "openMessage",
+      "in": {
+        "message": {
+          "v": 1,
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "id": "wa-vxz6_Q5nHDXy5RnRMlw",
+          "conversation": "NUqAllpPZNL_LSGrEzlD6g",
+          "from": {
+            "person": "N2A8eZ4NeIDq87TSjhAuHw",
+            "machine": "noM8T8L1ezDssHaUXMMWVg"
+          },
+          "to": "vV_ZZr_IQxxHHeuFLNIvEA",
+          "epoch": 1,
+          "head": {
+            "seq": 7,
+            "hash": "rVwtfyzOTd0_HMMfC7dGWZd6MznH_7Ev55l-JZnEJ40"
+          },
+          "at": "2026-01-05T11:00:00Z",
+          "nonce": "K-WuWfU3h-yZUixq",
+          "ct": "v2JhChWIIUKBYnd4iQmTYwXmmPQ"
+        },
+        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4"
+      },
+      "refuse": "invalid",
+      "where": "content"
     },
     {
       "name": "openMessage: an unknown field",

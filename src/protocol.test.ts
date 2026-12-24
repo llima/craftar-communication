@@ -166,7 +166,7 @@ test('whatever comes in, a reader answers or refuses, and never throws anything 
     ['checkTime', v => p.checkTime(v), values], ['checkFields', v => p.checkFields(v, ['a'], []), values],
     ['checkSignPub', v => p.checkSignPub(v), values], ['checkBoxPub', v => p.checkBoxPub(v), values],
     ['readPayload', v => p.readPayload(v), values], ['readRecord', v => p.readRecord(v), values], ['applyRecord', v => p.applyRecord(null, v), values],
-    ['readMessage', v => p.readMessage(v), values], ['readAuth', v => p.readAuth(v), values],
+    ['readMessage', v => p.readMessage(v), values], ['readAuth', v => p.readAuth(v), values], ['checkAuth', v => p.checkAuth({} as never, v), values],
     ['readCode', v => p.readCode(v), values], ['readRecovery', v => p.readRecovery(v), values],
     ['readClientFrame', v => p.readClientFrame(v), values], ['readServerFrame', v => p.readServerFrame(v), values], ['hostOf', v => p.hostOf(v), values],
     ['parseJson', v => p.parseJson(v), values], ['readTeamRequest', v => p.readTeamRequest(v), values], ['readOwnerRequest', v => p.readOwnerRequest(v), values]

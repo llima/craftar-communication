@@ -105,9 +105,12 @@ export function hostOf(url: string): string {
   return parsed.host
 }
 
-// Whose key a connection brings, by the log. `current` is false for a machine that was removed, which may still read the
-// log. The nonce, the host, the clock and the operator's code are the server's to check.
-export async function checkAuth(state: LogState, s: unknown): Promise<{ auth: Auth; current: boolean }> {
+// What a connection is served: everything its role may do, or only the log, with that word as the error that says why
+export type Serve = 'open' | 'removed' | 'team_deleted'
+
+// Whose key a connection brings, by the log. The nonce, the host, the clock, an invitation's expiry and the operator's
+// code are the server's to check. A removal comes before the team's end, since that machine reads the log only up to it.
+export async function checkAuth(state: LogState, s: unknown): Promise<{ auth: Auth; serve: Serve }> {
   const auth = readAuth(s)
   if (auth.team !== state.team) throw new Refused('unauthenticated', 'team')
   const machine = auth.role === 'machine' ? state.machines.find(m => m.id === auth.id) : undefined
@@ -117,8 +120,7 @@ export async function checkAuth(state: LogState, s: unknown): Promise<{ auth: Au
 
   // Nothing is said of an invitation, or of the team's end, to whoever does not hold the key
   await verifyPayload('auth', key, s as Signed)
-  if (machine) return { auth, current: isCurrent(machine, state.seq) }
-  if (state.deleted) throw new Refused('team_deleted', 'state')
   if (invite && !openInvites(state).some(i => i.id === invite.id)) throw new Refused('invite_closed', 'id')
-  return { auth, current: true }
+  if (machine && !isCurrent(machine, state.seq)) return { auth, serve: 'removed' }
+  return { auth, serve: state.deleted ? 'team_deleted' : 'open' }
 }
