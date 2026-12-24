@@ -846,3 +846,12 @@ test('a right key that comes where a wrong one was, while a record is taken, is 
   await p.team.catchUp()
   assert.deepEqual([p.team.key(2), p.team.warnings()], [t.keys[1], []])
 })
+
+test('a period that a record says ended in the far future ended when it came', async () => {
+  const { t, ana } = await acme()
+  await t.add('settings', ana, { retentionDays: 30 })
+  await t.add('settings', ana, { retentionDays: 300, at: '9999-01-01T00:00:00.000Z' })
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  assert.deepEqual(p.team.periods(), [{ days: 30, to: AT }])
+})

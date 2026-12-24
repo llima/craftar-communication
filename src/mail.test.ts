@@ -1153,3 +1153,92 @@ test('a conversation with a missing first message is asked for again on the next
   await p.mail.event(s.message(await reply()))
   assert.equal(s.count('history'), 2)
 })
+
+test('a ready behind what was read already announces nothing of the past, of a computer that joined later', async () => {
+  const { t, ana, ben, s } = await acme()
+  for (let i = 0; i < 5; i++) s.message(await write(t, ben, ana.person, { text: 'past' }))
+  const p = await plugin(ana, s)
+  await p.resume()
+  const ready = s.ready()
+  const m = await write(t, ben, ana.person)
+  s.message(m)
+  // A check that was waiting reads one more than `ready` said
+  await p.mail.check()
+  await p.mail.resume(ready)
+  assert.deepEqual([p.news.map((i) => i.id), p.mail.toHand().length, s.acks.filter((id) => id !== m.id)], [[m.id], 1, []])
+})
+
+test('a removal is not forgotten by a cursor that goes back', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const head = { epoch: 1, head: { seq: t.state.seq, hash: t.state.hash }, key: t.keys[0] }
+  await p.mail.event(s.record(await t.remove(ana, { persons: [ben.person] })))
+  await p.mail.event(s.message(await write(t, ben, ana.person, head)))
+  assert.deepEqual(whys(p), ['proof'])
+  s.events = s.events.filter((e) => e.kind !== 'record')
+  s.more = 1
+  const late = await write(t, ben, ana.person, head)
+  s.message(late)
+  await p.mail.resume({ ...s.ready(), event: 1 })
+  assert.deepEqual([p.news, p.mail.all()], [[], []])
+})
+
+test("with this computer's clock years behind, a new message is not taken for an old one later", async () => {
+  const { t, ana, ben, s } = await acme()
+  s.record(await t.add('settings', ana, { retentionDays: 90 }))
+  const data = new Map<string, string>()
+  const p = await plugin(ana, s, { data })
+  ;(p.clock as any).wall = () => Date.parse('2023-06-01T00:00:00.000Z')
+  ;(p.clock as any).last = null
+  await p.store.blob('clock').put(null)
+  p.hello()
+  await p.resume()
+  const m = await write(t, ben, ana.person)
+  await p.mail.event(s.message(m))
+  assert.equal(p.mail.item(m.id)?.receivedAt, AT)
+  ;(p.clock as any).wall = Date.now
+  p.hello()
+  await p.mail.sweep()
+  assert.deepEqual(p.mail.toHand().map((i) => i.id), [m.id])
+})
+
+test('what is known and not here is not acknowledged, and a deletion refused for one not held marks nothing', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const real = p.store.messages.put
+  p.store.messages.put = async () => true
+  const old = await write(t, ben, ana.person, { at: '2020-01-01T00:00:00.000Z' })
+  const e = s.message(old)
+  await p.mail.event(e)
+  p.store.messages.put = real
+  await p.mail.event(s.event({ kind: 'message', message: old.wire, receivedAt: AT }) as P.TeamEvent)
+  assert.deepEqual(s.acks, [])
+  const m = await write(t, ben, ana.person)
+  s.before = async (f) => { if (f.type === 'delete') throw new ServiceError('not_found') }
+  await assert.rejects(p.mail.remove(m.id), { code: 'not_found' })
+  await p.mail.event(s.message(m))
+  assert.deepEqual(p.news.map((i) => i.id), [m.id])
+})
+
+test('a removal counted at the end of a sync refuses nothing that came before it', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const old = await write(t, ben, ana.person)
+  s.message(old)
+  await p.resume()
+  await p.store.messages.remove(old.id)
+  await t.remove(ana, { persons: [ben.person] })
+  await p.resume()
+  await p.mail.older(null)
+  assert.deepEqual([p.mail.all().map((i) => i.id), whys(p)], [[old.id], []])
+})
+
+test('when the numbers of a restored service start lower, a removal counts from the end of that sync', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const head = { epoch: 1, head: { seq: t.state.seq, hash: t.state.hash }, key: t.keys[0] }
+  for (let i = 0; i < 6; i++) await p.mail.event(s.message(await write(t, ben, ana.person, head)))
+  await p.mail.event(s.record(await t.remove(ana, { persons: [ben.person] })))
+  const known = p.news.length
+  s.events = []
+  await p.mail.resume({ ...s.ready(), event: 1 })
+  const late = await write(t, ben, ana.person, head)
+  await p.mail.event({ ...(s.message(late) as any), event: 2 })
+  assert.deepEqual([p.news.length, p.mail.item(late.id)], [known, null])
+})

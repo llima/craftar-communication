@@ -333,6 +333,7 @@ export class Team {
     const [hashes, changes, seen] = [[...(this.held?.hashes ?? [])], [...this.changes()], [] as { seq: number; record: SignedRecord }[]]
     const epochs: { epoch: Epoch; key: Bytes | null }[] = []
     const periods = [...this.periods()]
+    const now = this.clock.now()
     for (const r of records) {
       try {
         const read = await readRecord(r)
@@ -348,7 +349,7 @@ export class Team {
         if (epoch) epochs.push({ epoch, key: await openEpoch(own, secret.machine.id, next.state.team, epoch) })
         changes.push(...changesOf(next.record, next.state))
         const [was, is] = [state?.retentionDays, next.state.retentionDays]
-        if (was && (is === null || is > was)) periods.push({ days: was, to: next.record.at })
+        if (was && (is === null || is > was)) periods.push({ days: was, to: now && next.record.at > now ? now : next.record.at })
         hashes.push(next.hash)
         seen.push({ seq: next.record.seq, record: r })
         state = next.state

@@ -33,8 +33,8 @@ export type Item = {
   aside: boolean
 }
 
-/** `passed`: the computers whose removal's event came, by its number. `acks`: those not answered yet. */
-type Cursor = { at: number; passed: Record<string, number>; acks: string[] }
+/** `start`: where it began: what came before is this computer's past, and never news. `passed`: the computers whose removal's event came, by its number. `acks`: those not answered yet. */
+type Cursor = { at: number; start: number; passed: Record<string, number>; acks: string[] }
 /** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. */
 type Ids = { seen: Record<string, number>; gone: Record<string, number>; floor: number }
 type KeptRefusal = RefusedOne & { dismissed: boolean }
@@ -124,14 +124,15 @@ export class Mail {
         const first = this.blobs.ids.get() === null && this.store.messages.newest().length === 0
         // A removal in the log when the cursor begins has no event to come after
         const passed = first ? state.machines.filter((m) => m.to !== null && m.to <= r.seq).map((m) => [m.id, r.event]) : []
-        const cursor = { at: first ? r.event : 0, passed: Object.fromEntries(passed), acks: [] }
+        const at = first ? r.event : 0
+        const cursor = { at, start: at, passed: Object.fromEntries(passed), acks: [] }
         // Before anything else is on the disk: a cursor made later would take the past for news
         await this.blobs.cursor.put(cursor)
         this.cursor = cursor
       }
       // Beyond what there is: that number was never true, and what came since is read again
       if (this.cursor && this.team.following() && this.cursor.at > r.event) {
-        this.cursor = { ...this.cursor, at: 0, passed: {} }
+        this.cursor.at = Math.min(this.cursor.start, r.event)
         this.dirty.add('cursor')
       }
       await this.sync()
@@ -284,7 +285,7 @@ export class Mail {
         await this.ask({ type: 'delete', id }, 'ok')
       } catch (e) {
         // It has it no more: that is what was asked
-        if (!(e instanceof ServiceError) || e.code !== 'not_found') throw e
+        if (!k || !(e instanceof ServiceError) || e.code !== 'not_found') throw e
       }
       await this.deleted(id)
       await this.commit()
@@ -392,9 +393,7 @@ export class Mail {
     this.waitsForRoom = false
     // Each removal that the log held before was among those events. One whose event did not come counts from here.
     for (const m of this.team.state()?.machines ?? []) {
-      if (m.to === null || m.to > seq || this.cursor.passed[m.id] !== undefined) continue
-      this.cursor.passed[m.id] = this.cursor.at
-      this.dirty.add('cursor')
+      if (m.to !== null && m.to <= seq) this.passes(m.id, this.cursor.at)
     }
     await this.commit()
     this.live = true
@@ -450,7 +449,7 @@ export class Mail {
       if (!this.team.following()) return false
       const { seq } = (await readRecord(e.record)).record
       await this.waiting()
-      for (const m of this.team.state()?.machines ?? []) if (m.to === seq) (this.cursor as Cursor).passed[m.id] ??= e.event
+      for (const m of this.team.state()?.machines ?? []) if (m.to === seq) this.passes(m.id, e.event)
     }
     return true
   }
@@ -460,7 +459,8 @@ export class Mail {
     if (typeof m === 'string') return this.refuse(event, m)
     const mine = m.from.person === this.team.me().person
     if (this.isKnown(m.id)) {
-      if (!mine) this.ack(m.id)
+      // One that was not kept here is not told as arrived
+      if (!mine && (this.isGone(m.id) || this.store.messages.get(m.id))) this.ack(m.id)
       return true
     }
     const kept = this.store.messages.get(m.id)
@@ -478,6 +478,13 @@ export class Mail {
     // The writer is not told that one arrived which is not here
     if (content !== 'no_key') this.received(m.id, !mine && this.store.messages.get(m.id) !== null)
     return true
+  }
+
+  /** A number that was too high once gives way to the lower one */
+  private passes(machine: string, event: number): void {
+    const { passed } = this.cursor as Cursor
+    passed[machine] = Math.min(passed[machine] ?? event, event)
+    this.dirty.add('cursor')
   }
 
   /** Sent after the event of its computer's removal */
@@ -668,7 +675,7 @@ export class Mail {
   // Keeping and erasing
 
   private asKept(m: MessagePayload, wire: Signed, event: number, receivedAt: string, deliveredAt: string | null): Kept {
-    const now = this.clock.atLeast()
+    const now = this.clock.now() ?? this.clock.atLeast()
     return {
       id: m.id, event, receivedAt: now && now < receivedAt ? now : receivedAt, deliveredAt,
       conversation: m.conversation, from: m.from.person, to: m.to, wire: { payload: wire.payload, sig: wire.sig },
