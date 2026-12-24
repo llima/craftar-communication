@@ -165,9 +165,9 @@ const FS_MODULES = ['fs', 'node:fs', 'fs/promises', 'node:fs/promises']
 /**
  * Finds files that import from fs modules in ways that are not allowed.
  * 
- * Rules:
- * a. Only named imports are allowed, and only of ALLOWED_FS_NAMES. An alias (rename as x) is judged by the name before "as".
- * b. import *, default import, export ... from, import(...), require(...) and getBuiltinModule(...) are refused.
+ * Approach: Take out of the text every whole statement of the one allowed form
+ * (import, optionally type, { names all allowed } from, a quoted fs module),
+ * then ANY quoted literal of the four fs modules that is left makes the file an offender.
  */
 export function findForbiddenFsImports(
   files: { path: string; text: string }[],
@@ -176,7 +176,7 @@ export function findForbiddenFsImports(
   const allowedSet = new Set(allowed)
   const offenders: string[] = []
   
-  // Pattern for fs module specifiers in quotes
+  // Pattern for any quoted fs module specifier
   const fsModulePattern = /['"`](node:fs\/promises|fs\/promises|node:fs|fs)['"`]/
   
   for (const f of files) {
@@ -185,94 +185,60 @@ export function findForbiddenFsImports(
     // Check if this file references any fs module at all
     if (!fsModulePattern.test(f.text)) continue
     
-    let found = false
+    // Start with the full text
+    let text = f.text
     
-    // Check for forbidden patterns first
+    // Remove all allowed import statements:
+    // import { names... } from 'fs module' where all names are allowed
+    // import type { names... } from 'fs module' (type imports are always allowed)
+    // Also handle multi-line imports
     for (const mod of FS_MODULES) {
       const escaped = mod.replace('/', '\\/')
       
-      // import * as ... from 'fs'
-      if (new RegExp(`import\\s+\\*\\s+as\\s+\\w+\\s+from\\s+['"\`]${escaped}['"\`]`).test(f.text)) {
-        found = true
-        break
-      }
+      // Pattern for type import: import type { ... } from 'mod'
+      const typeImportPattern = new RegExp(
+        `import\\s+type\\s+\\{[^}]*\\}\\s*from\\s*['"\`]${escaped}['"\`]`,
+        'gs'
+      )
+      text = text.replace(typeImportPattern, '')
       
-      // import fs from 'fs' (default import)
-      // This matches: import <identifier> from 'fs' where identifier is not { ... }
-      if (new RegExp(`import\\s+(?!type\\s)[a-zA-Z_$][\\w$]*\\s+from\\s+['"\`]${escaped}['"\`]`).test(f.text)) {
-        found = true
-        break
-      }
+      // Pattern for named import: import { names } from 'mod'
+      // This needs to verify that all names are allowed
+      const namedImportPattern = new RegExp(
+        `import\\s+\\{([^}]*)\\}\\s*from\\s*['"\`]${escaped}['"\`]`,
+        'gs'
+      )
       
-      // export ... from 'fs'
-      if (new RegExp(`export\\s+.*\\s+from\\s+['"\`]${escaped}['"\`]`).test(f.text)) {
-        found = true
-        break
-      }
-      
-      // import('fs') - dynamic import
-      if (new RegExp(`import\\s*\\(\\s*['"\`]${escaped}['"\`]\\s*\\)`).test(f.text)) {
-        found = true
-        break
-      }
-      
-      // require('fs')
-      if (new RegExp(`require\\s*\\(\\s*['"\`]${escaped}['"\`]\\s*\\)`).test(f.text)) {
-        found = true
-        break
-      }
-      
-      // getBuiltinModule('fs')
-      if (new RegExp(`getBuiltinModule\\s*\\(\\s*['"\`]${escaped}['"\`]\\s*\\)`).test(f.text)) {
-        found = true
-        break
-      }
-    }
-    
-    if (found) {
-      offenders.push(f.path)
-      continue
-    }
-    
-    // Now check named imports - extract the names and verify they are allowed
-    // Pattern: import { name1, name2 as alias, ... } from 'fs'
-    // This needs to handle multi-line imports
-    // Note: import type { ... } from 'fs' is allowed since it only imports types
-    for (const mod of FS_MODULES) {
-      const escaped = mod.replace('/', '\\/')
-      // Match import { ... } from 'mod' - the { ... } may span multiple lines
-      // Skip import type { ... } since type-only imports are always allowed
-      const importPattern = new RegExp(`import\\s+\\{([^}]*)\\}\\s*from\\s*['"\`]${escaped}['"\`]`, 'g')
-      
-      let match
-      while ((match = importPattern.exec(f.text)) !== null) {
-        const namesBlock = match[1]
+      text = text.replace(namedImportPattern, (match, namesBlock) => {
         // Split by comma and extract the original name (before 'as' if present)
-        const names = namesBlock.split(',').map((part) => {
+        const names = namesBlock.split(',').map((part: string) => {
           const trimmed = part.trim()
           if (!trimmed) return null
-          // Handle 'type name' or 'type name as alias' - type-only imports within a named import are allowed
+          // Handle 'type name' or 'type name as alias' - type-only imports are allowed
           const typeMatch = trimmed.match(/^type\s+(\w+)(?:\s+as\s+\w+)?$/)
-          if (typeMatch) return null // Skip type imports
+          if (typeMatch) return null
           // Handle 'name as alias' - we care about 'name'
           const asMatch = trimmed.match(/^(\w+)(?:\s+as\s+\w+)?$/)
           if (asMatch) return asMatch[1]
-          return trimmed.split(/\s/)[0] // fallback
-        }).filter((n): n is string => n !== null)
+          return trimmed.split(/\s/)[0]
+        }).filter((n: string | null): n is string => n !== null)
         
-        // Check if any imported name is not allowed
+        // Check if all names are allowed
         for (const name of names) {
           if (!ALLOWED_FS_NAMES.has(name)) {
-            found = true
-            break
+            // Not allowed - keep this in the text so it will be detected
+            return match
           }
         }
-        if (found) break
-      }
-      if (found) break
+        // All names allowed - remove this import
+        return ''
+      })
     }
     
-    if (found) {
+    // Now check if any fs module specifier remains in the text
+    // This catches all forbidden patterns: import *, default import, export from,
+    // import(), require(), getBuiltinModule(), bare imports, and names with line breaks
+    if (fsModulePattern.test(text)) {
       offenders.push(f.path)
     }
   }
@@ -646,6 +612,28 @@ test('findForbiddenFsImports rejects multi-line import with one bad name among g
   statSync
 } from 'node:fs'`
   const files = [{ path: 'x.ts', text }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
+})
+
+// Tests for forms the old check missed
+test('findForbiddenFsImports rejects import*as fs from node:fs (no spaces)', () => {
+  const files = [{ path: 'x.ts', text: "import*as fs from'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
+})
+
+test('findForbiddenFsImports rejects import fs, { x } from fs (default with named)', () => {
+  const files = [{ path: 'x.ts', text: "import fs, { readFileSync } from 'fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
+})
+
+test('findForbiddenFsImports rejects bare import fs (side effect only)', () => {
+  const files = [{ path: 'x.ts', text: "import 'fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
+})
+
+test('findForbiddenFsImports rejects import with line break in name', () => {
+  // A name built with a line break
+  const files = [{ path: 'x.ts', text: "import {\nwriteFileSync\n} from 'node:fs'" }]
   assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 

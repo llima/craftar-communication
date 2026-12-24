@@ -722,13 +722,22 @@ test('counts handles surrogate pairs correctly', () => {
 
 // ----- parts tests -----
 
-test('parts of 40000 letters join back into input', () => {
+// Helper to compute the cost of a part (each line's length + 3; a cut line adds 11 more)
+const partCost = (p: { text: string; cut: boolean }): number => {
+  const lines = p.text.split('\n')
+  let total = 0
+  for (const line of lines) {
+    total += line.length + 3
+  }
+  if (p.cut) total += 11
+  return total
+}
+
+test('parts of 40000 letters join back into input and each costs at most room', () => {
   const input = 'a'.repeat(40000)
   const room = 20000
   const result = parts(input, room)
   // The parts, when joined, should reconstruct the input
-  // If a part is cut (cut: true), the next part continues directly
-  // If a part is not cut, it's a full line and needs a newline before the next
   let joined = ''
   for (let i = 0; i < result.length; i++) {
     if (i > 0 && !result[i - 1].cut) {
@@ -737,25 +746,53 @@ test('parts of 40000 letters join back into input', () => {
     joined += result[i].text
   }
   
-  // Debug output if failure
-  if (joined !== input) {
-    console.log('Number of parts:', result.length)
-    for (let i = 0; i < Math.min(result.length, 5); i++) {
-      console.log(`Part ${i}: length=${result[i].text.length}, cut=${result[i].cut}`)
+  assert.equal(joined, input)
+  
+  // Every part costs at most room
+  for (let i = 0; i < result.length; i++) {
+    const c = partCost(result[i])
+    assert.ok(c <= room, `part ${i} costs ${c}, should be at most ${room}`)
+  }
+})
+
+test('parts of 5000 short lines join back into input and each costs at most room', () => {
+  const linesText = Array.from({ length: 5000 }, (_, i) => `line${i}`).join('\n')
+  const room = 20000
+  const result = parts(linesText, room)
+  const joined = result.map((p) => p.text).join('\n')
+  assert.equal(joined, linesText)
+  
+  // Every part costs at most room
+  for (let i = 0; i < result.length; i++) {
+    const c = partCost(result[i])
+    assert.ok(c <= room, `part ${i} costs ${c}, should be at most ${room}`)
+  }
+})
+
+test('parts of text with both long line and many lines join back and each costs at most room', () => {
+  // A text with 5000 short lines followed by a 40000 character line
+  const shortLines = Array.from({ length: 5000 }, (_, i) => `ln${i}`).join('\n')
+  const longLine = 'x'.repeat(40000)
+  const input = shortLines + '\n' + longLine
+  const room = 20000
+  const result = parts(input, room)
+  
+  // Join
+  let joined = ''
+  for (let i = 0; i < result.length; i++) {
+    if (i > 0 && !result[i - 1].cut) {
+      joined += '\n'
     }
-    console.log('Joined length:', joined.length, 'Input length:', input.length)
+    joined += result[i].text
   }
   
   assert.equal(joined, input)
-})
-
-test('parts of 5000 short lines join back into input', () => {
-  const lines = Array.from({ length: 5000 }, (_, i) => `line${i}`).join('\n')
-  const room = 20000
-  const result = parts(lines, room)
-  const joined = result.map((p) => p.text).join('\n')
-  // Verify it reconstructs correctly
-  assert.equal(joined, lines)
+  
+  // Every part costs at most room
+  for (let i = 0; i < result.length; i++) {
+    const c = partCost(result[i])
+    assert.ok(c <= room, `part ${i} costs ${c}, should be at most ${room}`)
+  }
 })
 
 test('parts of line exactly room long returns single part not cut', () => {
@@ -913,36 +950,49 @@ test('parts never cuts inside a mark for emoji outside BMP', () => {
 // ----- shell safety tests for addresses.to -----
 
 test('addresses.to values are shell-safe when typed into sh', async () => {
-  const { execSync } = await import('node:child_process')
+  const { execFileSync } = await import('node:child_process')
+  const { mkdtempSync, readdirSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
   
-  const testCases: Named[] = [
-    { id: 'a1', name: 'Ana Lima' },
-    { id: 'a2', name: 'J.-P. Acme' },
-    { id: 'a3', name: 'Jos\u00e9' },
-    { id: 'a4', name: 'ana_l' },
-    { id: 'a5', name: '$(id)' },
-    { id: 'a6', name: 'back`tick' },
-    { id: 'a7', name: 'O"Brien' },
-    { id: 'a8', name: "O'Brien" },
-    { id: 'a9', name: 'name;cmd' },
-    { id: 'aa', name: '-x' },
-    { id: 'ab', name: '~user' },
-    { id: 'ac', name: 'star*' },
-    { id: 'ad', name: 'name:value' },
-  ]
+  // Create an empty temporary folder
+  const tmpDir = mkdtempSync(join(tmpdir(), 'shell-test-'))
   
-  const addrs = addresses(testCases)
-  
-  for (const person of testCases) {
-    const addr = addrs.get(person.id)!
-    const toValue = addr.to
+  try {
+    const testCases: Named[] = [
+      { id: 'a1ab', name: 'Ana Lima' },
+      { id: 'a2ab', name: 'J.-P. Acme' },
+      { id: 'a3ab', name: 'Jos\u00e9' },
+      { id: 'a4ab', name: 'ana_l' },
+      { id: 'a5ab', name: '$(id)' },
+      { id: 'a6ab', name: 'back`tick' },
+      { id: 'a7ab', name: 'O"Brien' },
+      { id: 'a8ab', name: "O'Brien" },
+      { id: 'a9ab', name: 'name;cmd' },
+      { id: 'aaab', name: '-x' },
+      { id: 'abab', name: '~user' },
+      { id: 'acab', name: 'star*' },
+      { id: 'adab', name: 'name:value' },
+      // Names the plan specifically asks for
+      { id: 'aeab', name: 'line\nnewline' },
+      { id: 'afab', name: 'col\ttab' },
+      { id: 'agab', name: 'Ana\u200B' }, // With U+200B
+      { id: 'ahab', name: '$(touch acme-made)' },
+    ]
     
-    // Try to printf the value through sh - it should print itself unchanged
-    // and not execute any commands or create files
-    try {
-      const result = execSync(`sh -c 'printf %s ${toValue}'`, {
+    const addrs = addresses(testCases)
+    
+    for (const person of testCases) {
+      const addr = addrs.get(person.id)!
+      const toValue = addr.to
+      
+      // Run printf %s with the to value through sh in the empty folder
+      // Using execFileSync with a small env
+      const result = execFileSync('/bin/sh', ['-c', 'printf %s ' + toValue], {
         encoding: 'utf8',
         timeout: 1000,
+        cwd: tmpDir,
+        env: { PATH: '/usr/bin:/bin' },
       })
       
       // For id: values, the printed result should be the id: prefix + short id
@@ -951,10 +1001,15 @@ test('addresses.to values are shell-safe when typed into sh', async () => {
       } else {
         // For quoted names, the shell removes the quotes, so we compare with unquoted
         const unquoted = JSON.parse(toValue)
-        assert.equal(result, unquoted, `quoted value should print the name: ${toValue}`)
+        assert.equal(result, unquoted, `quoted value should print the name: ${JSON.stringify(toValue)}`)
       }
-    } catch (e) {
-      assert.fail(`Shell command failed for to value: ${toValue}`)
     }
+    
+    // Check that the folder is still empty (nothing was created by shell injection)
+    const files = readdirSync(tmpDir)
+    assert.deepEqual(files, [], 'temporary folder should still be empty after all tests')
+  } finally {
+    // Clean up
+    rmSync(tmpDir, { recursive: true })
   }
 })
