@@ -82,6 +82,8 @@ export async function open(scripts) {
   }
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, cut)
   return {
+    /** Erased with all that is in it, however this ends */
+    home,
     /** Every address asked for that is not one of these */
     strange,
     /** What each frame that has a fault says, by its name. Null when one of them did not end, or there is no picture. */

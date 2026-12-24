@@ -1,8 +1,7 @@
 // The pictures of the plugin's page in Orca, from the panel's own code on `acme` data: `node test-support/store.mjs`.
 // It writes `assets/cover.png` and `assets/screenshots/`, and exits 1 when a frame has a fault, 2 with no Chrome.
 
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { CHROME, open, ROOT } from './browser.mjs'
 
@@ -42,7 +41,6 @@ if (CHROME === null) {
 }
 mkdirSync(join(ROOT, 'assets/screenshots'), { recursive: true })
 const browser = await open(scripts)
-const folder = mkdtempSync(join(tmpdir(), 'craftar-store-'))
 const good = []
 let bad = false
 /** Chrome may take it before all of it is painted: the same picture twice, and then it counts */
@@ -62,7 +60,7 @@ try {
     ['script=/cover.js', [1600, 1000], 'assets/cover.png'],
     ...Object.keys(SHOTS).map((n) => [`script=/shot.js&name=${n}`, [1280, 800], `assets/screenshots/${n}.png`]),
   ]) {
-    const made = join(folder, basename(file))
+    const made = join(browser.home, basename(file))
     const found = await same('/page?' + path, size, made)
     const bytes = found === null ? 0 : readFileSync(made).length
     if (found === null || Object.keys(found).length > 0 || bytes > 1024 * 1024) bad = true
@@ -75,5 +73,4 @@ try {
   else for (const [from, to] of good) copyFileSync(from, to)
 } finally {
   await browser.close()
-  rmSync(folder, { recursive: true, force: true })
 }

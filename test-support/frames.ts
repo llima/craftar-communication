@@ -106,7 +106,7 @@ export const FRAMES: Record<string, Frame> = {
   'inbox choose an agent': inbox({ toHand: [hand()] }, { rows: list(agent('acme-api'), agent('acme-docs', { state: 'working' }), agent('acme-shop', { state: 'none', off: 'Orca cannot notify it. Turn on agent status in Orca\'s settings.' })) }),
   'inbox agents alike': inbox({ toHand: [hand()] }, { rows: { ...list(agent('acme-api', { terminal: 'a', since: at(9, 12) }), agent('acme-api', { terminal: 'b', since: at(10, 5) })), cut: true }, has: ['since 09:12', 'Some agents are not in this list'] }),
   'inbox long draft': inbox({ drafts: [draft({ title: 'Invoices with no status', counts: counts(LONG) })] }, { text: LONG }),
-  'inbox edit': shows(inbox({ drafts: [draft()] }, { press: ['Edit'] }), 'Send'),
+  'inbox edit': shows(inbox({ drafts: [draft()] }, { press: ['Edit'] }), 'Cancel'),
   'inbox offline': inbox({ leaving: [{ id: 'l', to: P('Ben'), title: T, pressedAt: at(10, 42), canCancel: true }], toHand: [hand({ from: P('Ben'), at: at(10, 31) })] },
     { text: A, rows: { ...list(agent('acme-shop')), chosen: 't acme-shop' }, view: { online: false, notices: [notice('offline', 'Offline. Trying again on its own.')] } }),
   'inbox coordinator closed': inbox({ toHand: [hand({ from: P('Ben'), at: at(10, 44) })] }, { text: A, rows: { ...list(agent('acme-api'), agent('acme-docs', { state: 'working' })), gone: 'acme-shop' } }),
@@ -131,8 +131,8 @@ export const FRAMES: Record<string, Frame> = {
   'conversation': shows(past([T]), 'Back to History'),
   'conversation hand over again': shows(past([T, 'Hand over again'], { rows: list(agent('acme-api'), agent('acme-docs', { state: 'working' })) }), 'It reads after this turn.'),
   'conversation delete': shows(past([T, 'Delete for both']), 'Delete this message for both?'),
-  'conversation delete, long': shows(past([T, 'Delete for both'], { text: LONG }), 'acme-0113'),
-  'conversation delete, not done': shows(past([T, 'Delete for both'], { view: { team: { ...TEAM, busy: true }, notices: [notice('pending', 'This message is not deleted yet. Ben still has it.' + KEEPS)] } }), 'This message is not deleted yet.'),
+  'conversation delete, long': shows(past([T, 'Delete for both'], { text: LONG }), 'acme-0113', 'Delete this message for both?'),
+  'conversation delete, not done': shows(past([T, 'Delete for both'], { view: { team: { ...TEAM, busy: true }, notices: [notice('pending', 'This message is not deleted yet. Ben still has it.' + KEEPS)] } }), 'This message is not deleted yet.', 'Delete this message for both?'),
 
   'team': shows(team(), 'Add a computer'),
   'team, its end': shows(team({}, [], { end: true }), 'Delete team'),
@@ -150,10 +150,10 @@ export const FRAMES: Record<string, Frame> = {
   'ask retention': shows(team({}, ['Change'], { type: ['90'] }), 'Keep messages for 90 days?'),
   'ask recovery code': shows(team({}, ['Change the recovery code']), 'Change the recovery code?'),
   'ask delete team': shows(team({}, ['Delete team']), 'Delete the team acme?'),
-  'team not done': shows(team({ busy: true, people: [ana, someone('Ben', { pending: 'still in the team' })] }, [], { view: { notices: [notice('pending', 'Ben is not removed yet. Ben is still in the team and can still read new messages.' + KEEPS)] } }), 'still in the team'),
+  'team not done': shows(team({ busy: true, people: [ana, someone('Ben', { pending: 'still in the team' })] }, [], { view: { notices: [notice('pending', 'Ben is not removed yet. Ben is still in the team and can still read new messages.' + KEEPS)] } }), 'still in the team', 'Add a computer'),
   'team new recovery code': shows(team({}, [], { view: { notices: [
     notice('recovery_code', 'Ben was an owner and may have the recovery code, so your team has a new one. The old one no longer works. Keep this one somewhere safe. It is shown only now.', { title: 'Ben was removed', act: 'saved', code: 'EXAMPLE-RECOVERY-0000-0000-0000' }),
-    notice('invites_cancelled', '1 open invitation stopped working. Invite that person again.', { act: 'dismiss' })] } }), 'EXAMPLE-RECOVERY'),
+    notice('invites_cancelled', '1 open invitation stopped working. Invite that person again.', { act: 'dismiss' })] } }), 'EXAMPLE-RECOVERY', 'Add a computer'),
   'team no agents\u2019 files': shows(team({}, [], { end: true, view: { setup: NOT_SET } }), 'Set up'),
   'team files removed': shows(team({}, ['Skill and program>Remove'], { end: true, then: { setup: NOT_SET } }), 'The skill and the program were removed.'),
 
@@ -192,8 +192,8 @@ export const FRAMES: Record<string, Frame> = {
     withAgents: [{ id: 'a', from: bad, title: BAD, where: BAD, note: BAD }], waiting: [sent('1', { person: bad, title: BAD })], today: [sent('2', { person: bad, title: BAD })],
   }, { text: BAD, rows: { ...list(agent(BAD, { name: BAD, off: BAD })), gone: BAD }, view: { teamName: BAD, notices: [notice('refused', BAD, { title: BAD, more: BAD })], setup: { ...READY, card: 'setup', folders: [BAD], node: BAD, notes: [{ path: BAD, why: BAD, folder: true }] } } }),
   'markup history': shows(past([], { history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null } }), '<b>x</b>'),
-  'markup conversation': shows(past([BAD], { text: BAD, history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null }, talk: { ...TALK, title: BAD, person: bad, say: BAD, items: [item({ mine: false, from: bad, read: BAD, closed: BAD }), item({ id: 'm2' })] } }), '<b>x</b>'),
-  'markup team': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)], pending: BAD })], computers: [{ ...computer('a1', BAD), here: true }], invites: [invite({ person: bad, kind: 'machine', code: BAD, until: hours(0.1) })] }, [], { changes: [{ seq: 1, at: day(12, 24), type: 'x', text: BAD, by: BAD }], view: { teamName: BAD } }), '<b>x</b>'),
+  'markup conversation': shows(past([BAD], { text: BAD, history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null }, talk: { ...TALK, title: BAD, person: bad, say: BAD, items: [item({ mine: false, from: bad, read: BAD, closed: BAD }), item({ id: 'm2' })] } }), '<b>x</b>', 'Back to History'),
+  'markup team': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)], pending: BAD })], computers: [{ ...computer('a1', BAD), here: true }], invites: [invite({ person: bad, kind: 'machine', code: BAD, until: hours(0.1) })] }, [], { changes: [{ seq: 1, at: day(12, 24), type: 'x', text: BAD, by: BAD }], view: { teamName: BAD } }), '<b>x</b>', 'Your agents'),
   'markup left': { view: { ...gone({ by: BAD }), teamName: BAD } },
 
   'inbox came back': inbox({ drafts: [draft({ why: 'That conversation no longer exists on the server. This would start a new one.' }), draft({ id: 'd2', reply: true, title: null, canSend: false, why: 'Not sent. You reached 60 messages in one hour. You can send it again at 11:20.', until: hours(1) })] }),
@@ -229,6 +229,6 @@ export const FRAMES: Record<string, Frame> = {
   'enter create waits': { view: enter({ waiting: 'create', text: 'Your team is not ready yet. You do not need to paste the code again.' + KEEPS }) },
   'enter refused': shows({ view: enter(), type: ['EXAMPLE-INVITE-0000', 'Ben'], after: ['Join'], answers: { 'cc.enter': no('This code no longer works. Ask for a new one.') } }, 'This code no longer works.'),
   'markup person': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)] })] }, [BAD + ' \u00b7 7kq2']), 'Make owner'),
-  'markup question': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)] })] }, ['Remove']), '<b>x</b>'),
-  'markup edit': shows(inbox({ drafts: [draft({ to: bad, title: BAD })] }, { text: BAD, press: ['Edit'] }), '<b>x</b>'),
+  'markup question': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)] })] }, ['Remove']), '<b>x</b>', 'from acme?'),
+  'markup edit': shows(inbox({ drafts: [draft({ to: bad, title: BAD })] }, { text: BAD, press: ['Edit'] }), '<b>x</b>', 'Cancel'),
 }

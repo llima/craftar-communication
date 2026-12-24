@@ -43,18 +43,23 @@ let changed = () => {}
 Object.assign(window, { orca: { plugin: { on: (_: string, run: () => void) => { changed = run }, request: async (n: string, i: unknown) => { const its = answers[n]?.(i); return structuredClone(f.answers?.[n] ?? its ?? { ok: true }) } } } })
 
 const nap = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const words = [f.has ?? []].flat()
+const there = (w: string) => document.querySelector('.p')!.textContent!.includes(w)
+/** Its words were on the page before the last press: they would not tell that it did nothing */
+let early = false
 const buttons = (at: ParentNode = document) => [...at.querySelectorAll('button')]
 async function presses(all: string[]): Promise<true | void> {
-  for (const words of all) {
+  for (const which of all) {
     // A press waits 700 ms on the page
     await nap(800)
-    const [row, name] = words.includes('>') && !words.includes('<') ? words.split('>') : [null, words]
+    const [row, name] = which.includes('>') && !which.includes('<') ? which.split('>') : [null, which]
     const at = row === null ? document : [...document.querySelectorAll('.row')].find((r) => r.textContent?.startsWith(row))
     const b = at && buttons(at).find((x) => x.textContent === name)
-    if (!b) return fault(`no button "${words}"`)
+    if (!b) return fault(`no button "${which}"`)
     if (q.get('plant') === 'disabled') b.disabled = true
-    if (b.disabled) return fault(`"${words}" is off`)
-    b.click()
+    if (b.disabled) return fault(`"${which}" is off`)
+    early = words.length > 0 && words.every(there)
+    if (q.get('plant') !== 'idle') b.click()
   }
   return true
 }
@@ -145,7 +150,8 @@ plant(q.get('plant'))
 await nap(200)
 measure()
 read()
-for (const words of [f.has ?? []].flat()) if (!document.querySelector('.p')!.textContent!.includes(words)) fault(`"${words}" is not there`)
+for (const w of words) if (!there(w)) fault(`"${w}" is not there`)
+if (early) fault('its words were there before the last press')
 // The last press may do nothing, and only its words tell
 if (f.press && f.has === undefined) fault('the frame does not say what it must show')
 parent.postMessage({ frame: q.get('frame'), faults }, location.origin)
