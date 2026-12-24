@@ -501,8 +501,7 @@ async function applyRole(state: LogState, record: RoleRecord, hash: string, sign
   if (record.epoch && record.recoveryKeys) {
     const remaining = newState.machines.filter(m => isCurrent(m, seq - 1))
     checkEpochRules(state, record.epoch, remaining)
-    const newKeys = new Set<string>()
-    await checkRecoveryKeys(state, record.recoveryKeys, newKeys)
+    await checkRecoveryKeys(state, record.recoveryKeys)
     newState.recoveryKeys = record.recoveryKeys
     newState.usedKeys.push(record.recoveryKeys.sign, record.recoveryKeys.box)
     newState.epochs.push({ number: record.epoch.number, seq, check: record.epoch.check })
@@ -554,8 +553,7 @@ async function applyRemove(state: LogState, record: RemoveRecord, hash: string, 
   newState.epochs.push({ number: record.epoch.number, seq, check: record.epoch.check })
   
   if (record.recoveryKeys) {
-    const newKeys = new Set<string>()
-    await checkRecoveryKeys(state, record.recoveryKeys, newKeys)
+    await checkRecoveryKeys(state, record.recoveryKeys)
     newState.recoveryKeys = record.recoveryKeys
     newState.usedKeys.push(record.recoveryKeys.sign, record.recoveryKeys.box)
   }
@@ -578,8 +576,7 @@ async function applyRekey(state: LogState, record: RekeyRecord, hash: string, si
   }
   
   if (record.recoveryKeys) {
-    const newKeys = new Set<string>()
-    await checkRecoveryKeys(state, record.recoveryKeys, newKeys)
+    await checkRecoveryKeys(state, record.recoveryKeys)
     newState.recoveryKeys = record.recoveryKeys
     newState.usedKeys.push(record.recoveryKeys.sign, record.recoveryKeys.box)
   }

@@ -2,9 +2,8 @@
 
 import { Refused } from './refused'
 import { fromB64 } from './bytes'
-import { signPayload, readPayload } from './signed'
+import { signPayload, readPayload, type Signed } from './signed'
 import { type SignKey } from './crypto'
-import { type Signed } from './signed'
 
 export type Auth = {
   v: number
@@ -52,14 +51,17 @@ export function readAuth(s: unknown): Auth {
     throw new Refused('unknown_version', 'v')
   }
 
-  // Check required fields
-  if (typeof value['nonce'] !== 'string') throw new Refused('invalid', 'nonce')
-  fromB64(value['nonce'], 32)
+  // Check required fields: nonce, team, host
+  const nonce = value['nonce']
+  if (typeof nonce !== 'string') throw new Refused('invalid', 'nonce')
+  fromB64(nonce, 32)
 
-  if (typeof value['team'] !== 'string') throw new Refused('invalid', 'team')
-  fromB64(value['team'], 32)
+  const team = value['team']
+  if (typeof team !== 'string') throw new Refused('invalid', 'team')
+  fromB64(team, 32)
 
-  if (typeof value['host'] !== 'string' || value['host'] === '') {
+  const host = value['host']
+  if (typeof host !== 'string' || host === '') {
     throw new Refused('invalid', 'host')
   }
 
@@ -72,16 +74,23 @@ export function readAuth(s: unknown): Auth {
   const hasId = Object.hasOwn(value, 'id')
   const hasCode = Object.hasOwn(value, 'code')
 
+  let id: string | undefined
+  let code: string | undefined
+
   if (role === 'machine' || role === 'invite') {
     // id required, code forbidden
-    if (!hasId || typeof value['id'] !== 'string') throw new Refused('invalid', 'id')
+    const idVal = value['id']
+    if (!hasId || typeof idVal !== 'string') throw new Refused('invalid', 'id')
     if (hasCode) throw new Refused('invalid', 'code')
-    fromB64(value['id'], 16)
+    fromB64(idVal, 16)
+    id = idVal
   } else {
     // recovery: code required, id forbidden
-    if (!hasCode || typeof value['code'] !== 'string') throw new Refused('invalid', 'code')
-    if (value['code'] === '') throw new Refused('invalid', 'code')
+    const codeVal = value['code']
+    if (!hasCode || typeof codeVal !== 'string') throw new Refused('invalid', 'code')
+    if (codeVal === '') throw new Refused('invalid', 'code')
     if (hasId) throw new Refused('invalid', 'id')
+    code = codeVal
   }
 
   // Check for unknown fields
@@ -93,15 +102,9 @@ export function readAuth(s: unknown): Auth {
   }
 
   // Build result
-  const result: Auth = {
-    v: 1,
-    nonce: value['nonce'] as string,
-    team: value['team'] as string,
-    host: value['host'] as string,
-    role,
-  }
-  if (hasId) result.id = value['id'] as string
-  if (hasCode) result.code = value['code'] as string
+  const result: Auth = { v: 1, nonce, team, host, role }
+  if (id !== undefined) result.id = id
+  if (code !== undefined) result.code = code
 
   return result
 }
