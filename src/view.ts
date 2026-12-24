@@ -82,7 +82,7 @@ const ofFolder = (n: Look['notes'][number]) => n.why !== 'old' && n.why !== 'nod
 /** *Delete this copy*, of that team and for that reason. `null` while the team is there. */
 export function gonePress(p: Plugin): Press | null {
   const last = p.farewell()
-  if (last) return screenOf(p) === 'gone' ? pressOf('farewell', last.team, last.by?.name ?? null, last.at) : null
+  if (last) return screenOf(p) === 'gone' ? pressOf('farewell', last.how, last.team, last.by?.name ?? null, last.at) : null
   const [g, s] = [p.team.gone(), p.team.state()]
   return screenOf(p) === 'gone' && g ? pressOf('erase', s?.team ?? null, s?.hash ?? null, g.how, g.by, g.at) : null
 }
@@ -110,9 +110,10 @@ function pendingText(state: LogState | null, w: ReturnType<Changes['waiting']>, 
 /** The first that applies */
 export function screenOf(p: Plugin): Screen {
   if (!p.started()) return 'loading'
+  // Also while its keys do not go: what they opened is not here any more
+  if (p.farewell()) return 'gone'
   const vault = p.vault.state()
   if (vault === 'locked') return 'locked'
-  if (p.farewell()) return 'gone'
   const inTeam = p.entering.inTeam()
   if (service() === null && !inTeam) return 'closed'
   if (vault === 'missing') return 'no_store'
@@ -128,10 +129,12 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   // Everything that a button stands on is read at one moment, before anything is waited for
   const setup = setupView(p, look)
   const last = p.farewell()
-  const gone = screen !== 'gone' ? null : last ? { how: 'deleted' as const, by: last.by && called({ id: '', ...last.by }), at: last.at, erased: last.erased }
+  const gone = screen !== 'gone' ? null : last ? { how: last.how, by: last.by && called({ id: '', ...last.by }), at: last.at, erased: last.erased }
     : ((g) => g && { ...g, by: g.by === null ? null : called(who(g.by)), erased: false })(p.team.gone())
   const says: Partial<Record<Screen, string>> = { closed: NOTICE.closed, locked: NOTICE.locked }
-  const notices = screen === 'team' ? noticesOf(p) : []
+  // The code that opens the team again if it comes back, before its copy goes. It is not said to be ready then.
+  const code = () => noticesOf(p).filter((n) => n.kind === 'recovery_code').map((n) => ({ ...n, title: null }))
+  const notices = screen === 'team' ? noticesOf(p) : gone?.how === 'unknown' ? code() : []
   const enter = screen === 'enter' ? enterView(p) : null
   const team = screen === 'team' && state ? teamView(p, state, who) : null
   const online = p.connection.line().state === 'ready'

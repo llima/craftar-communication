@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { randomBytes } from '../protocol/index'
-import { Changes } from './changes'
+import { Changes, Stopped } from './changes'
 import { openChannel, type Channel } from './channel'
 import { TeamClock } from './clock'
 import { answer } from './commands'
@@ -27,7 +27,7 @@ import { Setup, type Parts as SetupParts } from './setup'
 import { item, Notices } from './status'
 import { addresses } from './shown-text'
 import { Store } from './store'
-import { Team } from './team'
+import { Team, type Gone } from './team'
 import { Vault } from './vault'
 
 /** What a test holds in its hand: the home, the time, and which Node there is */
@@ -58,7 +58,7 @@ type Its = {
   notices: Notices; ending: Ending
 }
 
-type Farewell = { team: string; by: { name: string; short: string | null } | null; at: string | null }
+type Farewell = { how: Gone['how']; team: string; by: { name: string; short: string | null } | null; at: string | null }
 
 export class Plugin {
   readonly vault: Vault
@@ -85,7 +85,7 @@ export class Plugin {
   private entered = false
   /** An erase that did not end. It is made again before anything is opened: nobody gets back what they erased. */
   private unerased: { key: string | null } | null = null
-  /** The team that a signed record deleted here: who and when, in memory only, until the person goes on */
+  /** The team whose copy is erased: why, who and when, in memory only. Of one that was deleted, until the person goes on. */
   private last: Farewell | null = null
   /** What the settings said last. Without an answer nothing is shown. */
   private notify = false
@@ -141,9 +141,10 @@ export class Plugin {
 
   private async enters(work: (e: Entering) => Promise<Entry>): Promise<Entry> {
     this.entered = true
-    this.forget()
     const { its } = await this.turn.run(async () => {
       if (this.unerased) await this.erased()
+      // Whoever enters is told of that, and not of the team before
+      this.forget()
       const its = work(this.entering)
       its.catch(() => {})
       return { its }
@@ -203,10 +204,15 @@ export class Plugin {
   }
 
   /** The storage, then the key store, then every part again. Only after the person's press, or the signed record that the team was deleted. */
-  erase(): Promise<void> {
+  erase(stands: () => boolean = () => true): Promise<void> {
     if (this.erasing && !this.entered) return this.erasing
     this.entered = false
-    const its = this.turn.run(() => this.erased()).finally(() => { if (this.erasing === its) this.erasing = null })
+    const its = this.turn.run(async () => {
+      // What was pressed may have changed while it waited
+      if (!stands()) throw new Stopped('changed')
+      this.part()
+      await this.erased()
+    }).finally(() => { if (this.erasing === its) this.erasing = null })
     return (this.erasing = its)
   }
 
@@ -343,10 +349,7 @@ export class Plugin {
     if (!how || this.entering.waiting() !== null) return false
     this.connection.as(null)
     // Not waited for: it waits for the handler that this may be called from
-    if (how === 'deleted' && !this.erasing) {
-      this.part()
-      void this.quietly(() => this.erase())
-    }
+    if (how === 'deleted' && !this.erasing) void this.quietly(() => this.erase())
     return true
   }
 
@@ -354,14 +357,14 @@ export class Plugin {
     const [state, gone] = [this.team.state(), this.team.gone()]
     if (!state || !gone) return
     const a = addresses(state.persons).get(gone.by ?? '')
-    this.last = { team: state.teamName, by: a ? { name: a.name, short: a.short } : null, at: gone.at }
+    this.last = { how: gone.how, team: state.teamName, by: a ? { name: a.name, short: a.short } : null, at: gone.at }
   }
 
-  /** `erased`: what was here is gone too. Another team that is entered ends it. */
+  /** `erased`: what was here is gone too, which is told of a team that was deleted. A press to enter ends it. */
   farewell(): (Farewell & { erased: boolean }) | null {
     if (!this.last) return null
     if (this.unerased) return { ...this.last, erased: false }
-    return this.entering.inTeam() || this.entering.waiting() !== null ? null : { ...this.last, erased: true }
+    return this.last.how === 'deleted' ? { ...this.last, erased: true } : null
   }
 
   forget(): void {

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { newMachine } from '../test-support/acme-team'
 import { invitation } from '../test-support/acme-computer'
 import { nonJsonPath } from '../test-support/orca-json'
-import { BASE, P, acme, drafted, endWorlds, member, orca, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
+import { BASE, P, acme, drafted, endWorlds, enter, member, orca, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
 import type { Did, Rows, Talk, Text } from './requests'
 import { sameName } from './requests'
 import { NOTICE, SAY } from './sentences'
@@ -661,4 +661,192 @@ test('which rows of a history are gone: deleted, or past the retention, and neve
   assert.deepEqual(await gone(''), { ids: [] })
   await (w.plugin.mail as any).deleted(m.id)
   assert.deepEqual(await gone(mine), { ids: [m.id] })
+})
+
+const unknownNow = async (a: Acme, w: Orca) => {
+  a.s.says = 'not_found'
+  a.s.drop()
+  await until(async () => (await view(w)).gone?.how === 'unknown')
+}
+const knownAgain = async (a: Acme, w: Orca) => {
+  a.s.says = null
+  a.s.drop()
+  await w.pass(5 * 60_000)
+}
+
+test('a copy that is being erased, or was not: the page stays the one of before, and never the team', async () => {
+  for (const how of ['removed', 'unknown', 'deleted'] as const) {
+    const a = await acme()
+    const w = await member(a)
+    const { store } = w.plugin
+    const erase = store.erase.bind(store)
+    let fail = () => {}
+    store.erase = () => new Promise<void>((_, no) => { fail = () => no(new Error('no')) })
+    let first: Promise<Did> | null = null
+    if (how === 'deleted') await record(a, a.t.add('team-deleted', a.ana))
+    else {
+      if (how === 'unknown') await unknownNow(a, w)
+      else await record(a, a.t.remove(a.ana, { persons: [w.plugin.team.me().person!] }))
+      await until(async () => (await view(w)).gone?.how === how)
+      first = asks<Did>(w, 'cc.erase', { press: (await view(w)).gone!.press })
+    }
+    await until(() => !w.plugin.team.state())
+    const is = async () => { const v = await view(w); return [v.screen, v.teamName, v.gone?.how, v.gone?.by, v.gone?.erased, v.inbox] }
+    const same = ['gone', 'acme', how, how === 'unknown' ? null : 'Ana', false, null]
+    assert.deepEqual(await is(), same, how + ', meanwhile')
+    fail()
+    await quiet()
+    if (first) assert.equal((await first).ok, false)
+    assert.deepEqual(await is(), same, how + ', after it failed')
+    store.erase = erase
+    assert.deepEqual(await asks(w, 'cc.erase', { press: (await view(w)).gone!.press }), { ok: true }, how)
+    assert.deepEqual([(await view(w)).screen, w.plugin.vault.state()], ['enter', 'none'])
+    await endWorlds()
+  }
+})
+
+test('an erase that failed ends by itself a minute later, and only a deleted team still says so', async () => {
+  for (const how of ['removed', 'deleted'] as const) {
+    const a = await acme()
+    const w = await member(a)
+    const { store } = w.plugin
+    const erase = store.erase.bind(store)
+    store.erase = () => Promise.reject(new Error('no'))
+    await record(a, how === 'deleted' ? a.t.add('team-deleted', a.ana) : a.t.remove(a.ana, { persons: [w.plugin.team.me().person!] }))
+    await until(async () => (await view(w)).gone?.how === how)
+    if (how === 'removed') await asks(w, 'cc.erase', { press: (await view(w)).gone!.press })
+    await until(() => w.timers.some((t) => t.ms === 60_000))
+    store.erase = erase
+    await w.pass(60_000)
+    await until(() => w.plugin.vault.state() === 'none')
+    const v = await view(w)
+    assert.deepEqual([v.screen, v.gone?.erased], how === 'deleted' ? ['gone', true] : ['enter', undefined])
+    await endWorlds()
+  }
+})
+
+test('a key store that does not answer never says that it is locked over a team that was deleted', async () => {
+  const a = await acme()
+  const secret = { value: null as string | null }
+  const w = await member(a, 'Ben', { results: {
+    'secrets.get': () => ({ value: secret.value }), 'secrets.set': ({ value }: any) => { secret.value = value; return { ok: true } }, 'secrets.delete': () => { throw new Error('no') },
+  } })
+  await record(a, a.t.add('team-deleted', a.ana))
+  await until(() => w.plugin.vault.state() === 'locked')
+  await quiet()
+  const v = await view(w)
+  assert.deepEqual([v.screen, v.gone?.how, v.gone?.erased], ['gone', 'deleted', false])
+})
+
+test('Delete this copy is asked about again when its turn comes: a team that is back is not erased', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await sends(a, w, { title: 'kept' })
+  await until(() => w.plugin.mail.toHand().length === 1)
+  await unknownNow(a, w)
+  const { press } = (await view(w)).gone!
+  let go = () => {}
+  void (w.plugin as any).turn.run(() => new Promise<void>((r) => { go = r }))
+  const did = asks<Did>(w, 'cc.erase', { press })
+  await knownAgain(a, w)
+  await until(async () => (await view(w)).screen === 'team')
+  go()
+  assert.deepEqual(await did, CHANGED)
+  assert.equal((await view(w)).inbox!.toHand.length, 1)
+})
+
+test('a recovery code that was not saved stays on the page of a team that the service does not know', async () => {
+  const a = await acme()
+  const w = await owner(a)
+  assert.deepEqual(await act(w, 'recovery', null, (await view(w)).team!.press.recovery), { ok: true })
+  const code = (await view(w)).notices.find((n) => n.kind === 'recovery_code')!.code!
+  assert.ok(code)
+  await unknownNow(a, w)
+  const { notices } = await view(w)
+  assert.deepEqual(notices.map((n) => [n.kind, n.code, n.title]), [['recovery_code', code, null]])
+  assert.deepEqual(await asks(w, 'cc.saved', { code }), { ok: true })
+  assert.deepEqual((await view(w)).notices, [])
+})
+
+test('a press about one team that is gone is never one about another, nor of another moment', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await unknownNow(a, w)
+  const first = (await view(w)).gone!.press
+  await knownAgain(a, w)
+  await until(async () => (await view(w)).screen === 'team')
+  await record(a, a.t.add('role', a.ana, { person: w.plugin.team.me().person, role: 'owner' }))
+  await until(async () => (await view(w)).team?.owner)
+  await unknownNow(a, w)
+  assert.deepEqual(await asks(w, 'cc.erase', { press: first }), CHANGED, 'the log is another one')
+  await knownAgain(a, w)
+  await until(async () => (await view(w)).screen === 'team')
+  await record(a, a.t.add('team-deleted', a.ana))
+  await until(async () => (await view(w)).gone?.erased)
+  const last = (await view(w)).gone!.press
+  // Another team, with no press on that page: what was said of the first one goes
+  const b = await acme('Cat')
+  setServiceForTests(b.s.url)
+  await enter(b, w)
+  assert.deepEqual([(await view(w)).screen, w.plugin.farewell()], ['team', null])
+  assert.deepEqual(await asks(w, 'cc.erase', { press: last }), CHANGED)
+  await record(b, b.t.add('team-deleted', b.ana))
+  await until(async () => (await view(w)).gone?.erased)
+  assert.equal((await view(w)).gone!.by, 'Cat')
+  assert.deepEqual(await asks(w, 'cc.erase', { press: last }), CHANGED)
+})
+
+test('who enters after a team was deleted is told how that went, and not of the team before', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await record(a, a.t.add('team-deleted', a.ana))
+  await until(async () => (await view(w)).gone?.erased)
+  await assert.rejects(w.plugin.join({ code: 'no', name: 'Ben', label: 'Computer 1' }))
+  assert.deepEqual([(await view(w)).screen, w.plugin.farewell()], ['enter', null])
+})
+
+test('nothing is sent or handed over for a team that is gone, on a page of before', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  const m = await sends(a, w, { title: 'one' })
+  await until(() => w.plugin.mail.toHand().length === 1)
+  const d = await drafted(w.plugin, a.ana.person, 'title', 'text')
+  const { press } = (await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id }))
+  const [row] = (await asks<Rows>(w, 'cc.rows', { message: m.id })).rows
+  await record(a, a.t.remove(a.ana, { persons: [w.plugin.team.me().person!] }))
+  await until(async () => (await view(w)).screen === 'gone')
+  const before = sentTo(w).length
+  assert.deepEqual(await asks(w, 'cc.send', { draft: d.id, press, text: null }), CHANGED)
+  assert.deepEqual(await asks(w, 'cc.hand', { message: m.id, terminal: row.terminal, press: row.press }), CHANGED)
+  assert.deepEqual([sentTo(w).length, w.plugin.outbox.waiting().length, w.plugin.drafts.all().length], [before, 0, 1])
+})
+
+test('a name of only spaces is not taken', async () => {
+  const a = await acme()
+  setServiceForTests(a.s.url)
+  const w = await orca()
+  const { code } = await invitation(a.g, a.ana)
+  for (const o of [{ label: '  ' }, { name: ' ' }]) {
+    assert.deepEqual(await asks(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, ...o }), { ok: false, say: null, marked: null })
+  }
+  assert.equal(w.plugin.entering.inTeam(), false)
+})
+
+test('Delete this copy is not taken from a page of before while the key store is locked', async () => {
+  const a = await acme()
+  const lock = { on: false }
+  const secret = { value: null as string | null }
+  const w = await member(a, 'Ben', { results: {
+    'secrets.get': () => ({ value: secret.value }), 'secrets.set': ({ value }: any) => { if (lock.on) throw new Error('no'); secret.value = value; return { ok: true } },
+    'secrets.delete': () => { secret.value = null; return { ok: true } },
+  } })
+  await record(a, a.t.remove(a.ana, { persons: [w.plugin.team.me().person!] }))
+  await until(async () => (await view(w)).screen === 'gone')
+  const { press } = (await view(w)).gone!
+  lock.on = true
+  await assert.rejects(w.plugin.vault.keep((s) => ({ ...s })))
+  assert.equal((await view(w)).screen, 'locked')
+  assert.deepEqual(await asks(w, 'cc.erase', { press }), CHANGED)
+  assert.ok(secret.value)
 })

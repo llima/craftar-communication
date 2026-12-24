@@ -129,7 +129,7 @@ export class Requests {
   async send({ draft, press, text }: { draft: string; press: string; text: string | null }): Promise<Did> {
     return this.did('send', async () => {
       const d = this.draft(draft)
-      if (!d || sendPress(d) !== press) throw new Stopped('changed')
+      if (this.p.team.gone() || !d || sendPress(d) !== press) throw new Stopped('changed')
       const same = text === null || text === markCharacters(d.text)
       const leaves = same ? d.text : text
       if (!same) {
@@ -198,7 +198,7 @@ export class Requests {
       const { rows, cut } = await this.p.rows()
       const row = rows.find((r) => r.terminal === terminal)
       if (!row) return no(cut ? SAY.orca : SAY.changed)
-      if ((await this.rowPress(message, row)) !== press || offReason(row, on) !== null) throw new Stopped('changed')
+      if (this.p.team.gone() || (await this.rowPress(message, row)) !== press || offReason(row, on) !== null) throw new Stopped('changed')
       const { deliveries, mail } = this.p
       const handed = await handOver({
         message, row, deliveries, program: this.p.setup.program(), there: () => mail.item(message) !== null, send: (f) => this.p.run(f),
@@ -286,6 +286,7 @@ export class Requests {
   }
 
   async enter(i: { code: string; teamName: string | null; name: string | null; label: string; recovery: string | null }): Promise<Did> {
+    if ([i.label, i.name, i.teamName].some((s) => s !== null && s.trim() === '')) return no(null)
     const kind = await this.p.entering.whatIs(i.code)
     const during = kind === 'team' ? 'create' : kind === 'owner' ? 'recover' : 'join'
     return this.did(during, async () => {
@@ -320,8 +321,9 @@ export class Requests {
 
   erase({ press }: { press: string }): Promise<Did> {
     return this.did('send', async () => {
-      if (gonePress(this.p) !== press) throw new Stopped('changed')
-      await this.p.erase()
+      const still = () => gonePress(this.p) === press
+      if (!still()) throw new Stopped('changed')
+      await this.p.erase(still)
       this.p.forget()
       return DONE
     })
