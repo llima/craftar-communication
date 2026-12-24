@@ -1314,6 +1314,10 @@ function generateLogJson() {
   refuse('a field of another type', 'unknown_field', two, settings(two, 'alice1', 30), p => { p.persons = [] })
   refuse('v 2', 'unknown_version', two, settings(two, 'alice1', 30), p => { p.v = 2 })
   refuse('v 2 with a type and fields of its own', 'unknown_version', two, settings(two, 'alice1', 30), p => { p.v = 2; p.type = 'archive'; p.extra = 1 })
+  refuse('v 0', 'unknown_version', two, settings(two, 'alice1', 30), p => { p.v = 0 })
+  refuse('v 1.5', 'invalid@number', two, settings(two, 'alice1', 30), p => { p.v = 1.5 })
+  refuse('a seq of 1e+21', 'invalid@number', two, settings(two, 'alice1', 30), p => { p.seq = 1e21 })
+  refuse('a seq of 0', 'invalid@seq', two, settings(two, 'alice1', 30), p => { p.seq = 0 })
   refuse('v that is not a number', 'invalid', two, settings(two, 'alice1', 30), p => { p.v = '1' })
 
   // the order of the checks: two things wrong, and the first one is the answer
@@ -1531,6 +1535,10 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   }
   shape('another team', 'invalid', { tweak: p => { p.team = zero32 } })
   shape('v 2', 'unknown_version', { tweak: p => { p.v = 2; p.extra = 1 } })
+  shape('v 0', 'unknown_version', { tweak: p => { p.v = 0 } })
+  shape('v 1.5', 'invalid', { tweak: p => { p.v = 1.5 }, where: 'number' })
+  shape('a v that is text', 'invalid', { tweak: p => { p.v = '1' }, where: 'v' })
+  shape('a head at 1e+21', 'invalid', { tweak: p => { p.head.seq = 1e21 }, where: 'number' })
   shape('an extra field', 'unknown_field', { tweak: p => { p.extra = 1 } })
   shape('a title in the header', 'unknown_field', { tweak: p => { p.title = 'Lunch' } })
   shape('an extra field in from', 'unknown_field', { tweak: p => { p.from.name = 'Alice' } })
@@ -1786,6 +1794,7 @@ function generateFramesJson({ actors, machine, four }) {
   badAuth('an unknown role', 'machine', a => { a.role = 'operator' })
   badAuth('an unknown field', 'machine', a => { a.extra = 1 }, 'unknown_field', 'field')
   badAuth('v 2', 'machine', a => { a.v = 2; a.extra = 1 }, 'unknown_version')
+  badAuth('v 1.5', 'machine', a => { a.v = 1.5 }, 'invalid', 'number')
   badAuth('v 0', 'machine', a => { a.v = 0 }, 'unknown_version')
   badAuth('a team of 31 bytes', 'machine', a => { a.team = toB64(fromB64(a.team).slice(0, 31)) }, 'invalid', 'b64')
   badAuth('an id of 15 bytes', 'machine', a => { a.id = toB64(fromB64(a.id).slice(0, 15)) }, 'invalid', 'b64')
@@ -1962,6 +1971,13 @@ function generateEncodingJson() {
   }
   deeper('17 levels after a string that ends in a backslash', '["\\\\",' + lists(16) + ']')
   reads('40 lists side by side', JSON.stringify(Array.from({ length: 40 }, () => [])))
+
+  // ---- every number is whole, from 0 to 2^53 less 1, and written with digits only
+  for (const n of ['0', '9007199254740991']) reads(`the number ${n}`, `{"a":${n}}`)
+  for (const n of ['1e+21', '1e-7', '1.5', '9007199254740992', '-5', '-9007199254740992']) {
+    cases.push({ name: `json the number ${n} invalid`, op: 'json', in: { text: `{"a":${n}}` }, refuse: 'invalid', where: 'number' })
+  }
+  cases.push({ name: 'json a number in a list in an object invalid', op: 'json', in: { text: '{"a":[0,{"b":-1}]}' }, refuse: 'invalid', where: 'number' })
 
   for (const text of ['AI', 'AAC']) cases.push({ name: `b64 ${text} (one spare bit set) invalid`, op: 'b64', in: { text }, refuse: 'invalid' })
   for (const [name, one, other, same] of [['equal', 'AQID', 'AQID', true], ['one byte differs', 'AQID', 'AQIE', false], ['a shorter one', 'AQID', 'AQI', false], ['a longer one', 'AQI', 'AQID', false]]) {

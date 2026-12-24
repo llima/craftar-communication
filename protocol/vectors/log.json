@@ -6992,6 +6992,77 @@
       "at": 4
     },
     {
+      "name": "v 0",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjowLCJ0eXBlIjoic2V0dGluZ3MiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwicmV0ZW50aW9uRGF5cyI6MzB9",
+            "sig": "e-mTWQaeTutXMSJmCHQorgtDp-nzwG9LhUygLexXsrq4VM09bilNpS3azvoesbblQzQRj6-o24Ngy6mXvXdzDg"
+          }
+        ]
+      },
+      "refuse": "unknown_version",
+      "at": 4
+    },
+    {
+      "name": "v 1.5",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLjUsInR5cGUiOiJzZXR0aW5ncyIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjo0LCJwcmV2IjoibG1FdmJCb05RVnhXbWxKTFlmd3d0dURoaFY0bFNRbmtmdU5YeFhfeVRGWSIsImF0IjoiMjAyNi0wMS0wNVQxMDowNDowMFoiLCJieSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJyZXRlbnRpb25EYXlzIjozMH0",
+            "sig": "03W6PXdksUsjxQ6BLszRbzsQdFwArtnII2a41fcpdKzu0Cb-OXQX9qtrMMOCh3y-q-SDuLZ7ivRl3dDDjQ5tBw"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "number",
+      "at": 4
+    },
+    {
+      "name": "a seq of 1e+21",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoic2V0dGluZ3MiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6MWUrMjEsInByZXYiOiJsbUV2YkJvTlFWeFdtbEpMWWZ3d3R1RGhoVjRsU1Fua2Z1Tlh4WF95VEZZIiwiYXQiOiIyMDI2LTAxLTA1VDEwOjA0OjAwWiIsImJ5Ijoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsInJldGVudGlvbkRheXMiOjMwfQ",
+            "sig": "rh2mBmq4ZMByOZzCBGrX2Yi3J6EvOucGuzUjPQS7YFFQi_f3U39VWtITB9PfLPSvvD72pCOggj0M0tRhIj2cDw"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "number",
+      "at": 4
+    },
+    {
+      "name": "a seq of 0",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoic2V0dGluZ3MiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6MCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwicmV0ZW50aW9uRGF5cyI6MzB9",
+            "sig": "_XAcRe05nzCTeEXOQvNOq4f6gc_6nMemvJ0VLSi6Qj4LknPeQxSmkru0NSUvRRDXcKxSJUo57VoBbu1b7ymuCA"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "seq",
+      "at": 4
+    },
+    {
       "name": "v that is not a number",
       "op": "chain",
       "in": {

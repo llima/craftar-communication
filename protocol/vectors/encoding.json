@@ -675,6 +675,85 @@
       "out": {}
     },
     {
+      "name": "json the number 0",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":0}"
+      },
+      "out": {}
+    },
+    {
+      "name": "json the number 9007199254740991",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":9007199254740991}"
+      },
+      "out": {}
+    },
+    {
+      "name": "json the number 1e+21 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":1e+21}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number 1e-7 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":1e-7}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number 1.5 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":1.5}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number 9007199254740992 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":9007199254740992}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number -5 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":-5}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number -9007199254740992 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":-9007199254740992}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json a number in a list in an object invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":[0,{\"b\":-1}]}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
       "name": "b64 AI (one spare bit set) invalid",
       "op": "b64",
       "in": {

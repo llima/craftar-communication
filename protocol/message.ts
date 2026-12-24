@@ -1,8 +1,8 @@
 // Messages: sealed and checked
 
 import { Refused } from './refused'
-import { toB64, fromB64, utf8, fromUtf8, readJson, type Bytes } from './bytes'
-import { checkTitle, checkText, checkTime, checkFields } from './text'
+import { toB64, fromB64, utf8, readJson, isWhole, type Bytes } from './bytes'
+import { checkTitle, checkText, checkTime, checkFields, checkVersion } from './text'
 import { seal, open, type SignKey } from './crypto'
 import { signPayload, verifyPayload, type Signed } from './signed'
 import { isCurrent, type LogState } from './log'
@@ -93,11 +93,7 @@ export function readMessage(s: unknown): MessagePayload {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Refused('invalid', 'payload')
   const val = value as Record<string, unknown>
 
-  const v = val['v']
-  if (v !== 1) {
-    if (typeof v === 'number' && v > 1) throw new Refused('unknown_version', 'v')
-    throw new Refused('invalid', 'v')
-  }
+  checkVersion(val['v'])
 
   const hasInReplyTo = Object.hasOwn(val, 'inReplyTo')
   const optional = hasInReplyTo ? ['inReplyTo'] : []
@@ -118,12 +114,12 @@ export function readMessage(s: unknown): MessagePayload {
   fromB64(fromObj['machine'], 16)
 
   const headObj = checkFields(obj['head'], ['seq', 'hash'], [])
-  if (typeof headObj['seq'] !== 'number' || !Number.isInteger(headObj['seq']) || headObj['seq'] < 1) {
+  if (!isWhole(headObj['seq'], 1)) {
     throw new Refused('invalid', 'head.seq')
   }
   fromB64(headObj['hash'], 32)
 
-  if (typeof obj['epoch'] !== 'number' || !Number.isInteger(obj['epoch']) || obj['epoch'] < 1) {
+  if (!isWhole(obj['epoch'], 1)) {
     throw new Refused('invalid', 'epoch')
   }
 

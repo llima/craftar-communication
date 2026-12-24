@@ -2122,6 +2122,18 @@
       "refuse": "unknown_version"
     },
     {
+      "name": "readAuth: v 1.5",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLjUsIm5vbmNlIjoiNmU3YUR3WldtUkN2amliSDgwR3RhV1lNQXNGem91NTJMUWp1TWlIaElWTSIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwiaG9zdCI6ImNoYXQuYWNtZS5leGFtcGxlIiwicm9sZSI6Im1hY2hpbmUiLCJpZCI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifQ",
+          "sig": "bmQdEPNXmutiVm94USEj9oNzcF-eIVCoujfEcGOHUFrcv0je78FCAp-Ctvj4bRx4a2KpBOkpfNXeyWpOSnIhDg"
+        }
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
       "name": "readAuth: v 0",
       "op": "readAuth",
       "in": {

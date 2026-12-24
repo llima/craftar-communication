@@ -1,7 +1,7 @@
 // Frames: what travels on the connection, each known field checked and each unknown one dropped
 
 import { Refused } from './refused'
-import { fromB64, utf8, parseJson } from './bytes'
+import { fromB64, utf8, parseJson, isWhole } from './bytes'
 import { checkTime, checkName } from './text'
 import { type SignedRecord } from './log'
 import { type Signed } from './signed'
@@ -66,8 +66,8 @@ function text(value: unknown, where: string): string {
   return value
 }
 
-function whole(value: unknown, where: string, min: number, max = Number.MAX_SAFE_INTEGER): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw new Refused('invalid', where)
+function whole(value: unknown, where: string, min: number, max?: number): number {
+  if (!isWhole(value, min, max)) throw new Refused('invalid', where)
   return value
 }
 
@@ -151,7 +151,7 @@ function readFrame<T>(source: string, read: (f: Fields) => T): T {
     return read(f)
   } catch (e) {
     const n = f['n']
-    if (e instanceof Refused && typeof n === 'number' && Number.isSafeInteger(n) && n >= 1) throw new Refused(e.reason, e.where, n)
+    if (e instanceof Refused && isWhole(n, 1)) throw new Refused(e.reason, e.where, n)
     throw e
   }
 }

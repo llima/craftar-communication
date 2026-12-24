@@ -1,8 +1,8 @@
 // Team log records and rules
 
 import { Refused } from './refused'
-import { toB64, fromB64, fromUtf8, parseJson, readJson, type Bytes } from './bytes'
-import { checkName, checkTime, checkFields } from './text'
+import { toB64, fromB64, fromUtf8, parseJson, readJson, isWhole, type Bytes } from './bytes'
+import { checkName, checkTime, checkFields, checkVersion } from './text'
 import { sha256, checkSignPub, checkBoxPub } from './crypto'
 import { verifyPayload, type Signed } from './signed'
 import { type BoxWrap } from './keys'
@@ -97,7 +97,7 @@ function checkBoxWrap(w: Record<string, unknown>): BoxWrap {
 
 function checkEpoch(e: unknown): Epoch {
   const obj = checkFields(e, ['number', 'check', 'wraps', 'recoveryWrap'], [])
-  if (typeof obj['number'] !== 'number' || !Number.isInteger(obj['number']) || obj['number'] < 1) {
+  if (!isWhole(obj['number'], 1)) {
     throw new Refused('invalid', 'epoch.number')
   }
   fromB64(obj['check'], 32)
@@ -201,11 +201,7 @@ export async function readRecord(r: unknown): Promise<{ record: LogRecord; hash:
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Refused('invalid', 'payload')
   const val = value as Record<string, unknown>
 
-  const v = val['v']
-  if (v !== 1) {
-    if (typeof v === 'number' && v > 1) throw new Refused('unknown_version', 'v')
-    throw new Refused('invalid', 'v')
-  }
+  checkVersion(val['v'])
 
   const type = val['type']
   if (typeof type !== 'string') throw new Refused('invalid', 'type')
@@ -227,7 +223,7 @@ export async function readRecord(r: unknown): Promise<{ record: LogRecord; hash:
 
 function parseRecord(val: Record<string, unknown>, type: string, machineSig: unknown): LogRecord {
   const base = { v: 1 as const, seq: val['seq'] as number, at: val['at'] as string, by: val['by'] as string }
-  if (typeof base.seq !== 'number' || !Number.isInteger(base.seq) || base.seq < 1) throw new Refused('invalid', 'seq')
+  if (!isWhole(base.seq, 1)) throw new Refused('invalid', 'seq')
   checkTime(base.at)
   fromB64(base.by, 16)
 
@@ -301,7 +297,7 @@ function parseRecord(val: Record<string, unknown>, type: string, machineSig: unk
       const obj = checkFields(val, ['v', 'type', 'team', 'seq', 'prev', 'at', 'by', 'retentionDays'], [])
       fromB64(obj['team'], 32); fromB64(obj['prev'], 32)
       const rd = obj['retentionDays']
-      if (rd !== null && (typeof rd !== 'number' || !Number.isInteger(rd) || rd < RETENTION_MIN || rd > RETENTION_MAX)) throw new Refused('invalid', 'retentionDays')
+      if (rd !== null && !isWhole(rd, RETENTION_MIN, RETENTION_MAX)) throw new Refused('invalid', 'retentionDays')
       return { ...base, type: 'settings', team: obj['team'] as string, prev: obj['prev'] as string, retentionDays: rd as number | null }
     }
     case 'recover': {

@@ -1,7 +1,7 @@
 // Epoch creation and opening
 
 import { Refused } from './refused'
-import { type Bytes } from './bytes'
+import { isWhole, type Bytes } from './bytes'
 import { type BoxKey } from './crypto'
 import { type Epoch } from './log'
 import { keyCheck, wrapForBox, openBox, packKeys, unpackKeys, aad, recoveryKeys, type BoxWrap } from './keys'
@@ -18,7 +18,7 @@ export type MakeEpochParams = {
 
 export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
   // Validate before drawing random
-  if (!Number.isInteger(p.number) || p.number < 1) {
+  if (!isWhole(p.number, 1)) {
     throw new Refused('invalid', 'number')
   }
   if (p.keys.length !== p.number - 1) {

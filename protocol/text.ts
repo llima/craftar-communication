@@ -1,7 +1,7 @@
 // Text validation
 
 import { Refused } from './refused'
-import { utf8 } from './bytes'
+import { utf8, isWhole } from './bytes'
 import { TEXT_BYTES, TITLE_CHARS, NAME_CHARS } from './limits'
 
 export function countCharacters(s: string): number {
@@ -108,6 +108,12 @@ export function checkTime(s: unknown): string {
   }
 
   return s
+}
+
+// Any other whole number is a version of its own, which this code does not know
+export function checkVersion(v: unknown): void {
+  if (!isWhole(v)) throw new Refused('invalid', 'v')
+  if (v !== 1) throw new Refused('unknown_version', 'v')
 }
 
 export function checkFields(

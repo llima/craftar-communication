@@ -1,6 +1,7 @@
 // Connection authentication
 
 import { Refused } from './refused'
+import { checkVersion } from './text'
 import { fromB64 } from './bytes'
 import { signPayload, readPayload, type Signed } from './signed'
 import { type SignKey } from './crypto'
@@ -31,14 +32,7 @@ export async function signAuth(a: Auth, key: SignKey): Promise<Signed> {
 export function readAuth(s: unknown): Auth {
   const { value } = readPayload(s)
 
-  // v first: absent or not a whole number is 'invalid'; another whole number is 'unknown_version'
-  const v = value['v']
-  if (typeof v !== 'number' || !Number.isInteger(v)) {
-    throw new Refused('invalid', 'v')
-  }
-  if (v !== 1) {
-    throw new Refused('unknown_version', 'v')
-  }
+  checkVersion(value['v'])
 
   // Check required fields: nonce, team, host
   const nonce = value['nonce']

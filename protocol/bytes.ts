@@ -162,10 +162,21 @@ export function parseJson(text: string): unknown {
   }
 }
 
-// In the one written form of a payload: parsing and writing again gives the same text
+export function isWhole(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
+}
+
+// The depth is bounded by now, so this may call itself
+function checkNumbers(value: unknown): void {
+  if (typeof value === 'number' && !isWhole(value)) throw new Refused('invalid', 'number')
+  if (value !== null && typeof value === 'object') for (const item of Object.values(value)) checkNumbers(item)
+}
+
+// In the one written form of a payload: parsing and writing again gives the same text, and every number is whole
 export function readJson(b: Uint8Array): unknown {
   const text = fromUtf8(b)
   const value = parseJson(text)
   if (JSON.stringify(value) !== text) throw new Refused('invalid', 'json')
+  checkNumbers(value)
   return value
 }
