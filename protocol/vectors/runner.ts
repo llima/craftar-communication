@@ -26,6 +26,7 @@ import {
 } from '../codes'
 import {
   applyRecord,
+  readRecord,
   openInvites,
   type LogState
 } from '../log'
@@ -44,10 +45,12 @@ type VectorCase = {
   in: Record<string, unknown>
   out?: Record<string, unknown>
   refuse?: Reason
+  at?: number
 }
 
 type VectorFile = {
   actors?: Record<string, unknown>
+  records?: unknown[]   // log.json: a number in a chain is a place here
   cases: VectorCase[]
 }
 
@@ -76,6 +79,57 @@ function expandValue(v: unknown): unknown {
     result[k] = expandValue(val)
   }
   return result
+}
+
+// the place in its chain of a record that was refused
+const refusedAt = new WeakMap<Refused, number>()
+
+function deepFreeze<T>(v: T): T {
+  if (v !== null && typeof v === 'object') {
+    Object.freeze(v)
+    Object.values(v).forEach(deepFreeze)
+  }
+  return v
+}
+
+// the same JSON whatever the order of the fields
+function sorted(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sorted)
+  if (v === null || typeof v !== 'object') return v
+  return Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sorted(x)]))
+}
+
+async function largeEpoch(persons: number, machines: number, epochs: number): Promise<unknown> {
+  const bytes = (kind: number, n: number, length: number) => {
+    const b = new Uint8Array(length)
+    b.set([kind, n >> 8, n & 255])
+    return b
+  }
+  const id = (kind: number, n: number) => toB64(bytes(kind, n, 16))
+  const signer = await signKey(bytes(9, 0, 32))
+  const rows: LogState['machines'] = []
+  for (let n = 0; n < machines; n++) {
+    const box = await boxKey(bytes(3, n, 32))
+    rows.push({ id: id(2, n), person: id(1, n % persons), label: 'Computer', sign: n === 0 ? signer.pub : `key ${n}`, box: box.pub, invite: null, from: 1, to: null })
+  }
+  const recovery = await boxKey(bytes(4, 0, 32))
+  const zeros = toB64(new Uint8Array(32))
+  const state: LogState = {
+    team: zeros, teamName: 'Acme', seq: epochs, hash: zeros, retentionDays: 365, deleted: false,
+    recoveryKeys: { sign: 'recovery sign', box: recovery.pub },
+    epochs: Array.from({ length: epochs }, (_, i) => ({ number: i + 1, seq: i + 1, check: zeros })),
+    persons: Array.from({ length: persons }, (_, n) => ({ id: id(1, n), name: 'Acme', role: 'owner' as const, from: 1, to: null })),
+    machines: rows, invites: [], usedKeys: []
+  }
+  let drawn = 0
+  const epoch = await makeEpoch({
+    team: zeros, number: epochs + 1, key: bytes(5, 0, 32), keys: Array.from({ length: epochs }, () => null),
+    machines: rows, recoveryBox: recovery.pub, random: n => bytes(6, drawn++, n)
+  })
+  const record = await signPayload('log', signer, { v: 1, type: 'rekey', team: zeros, seq: epochs + 1, prev: zeros, at: '2026-01-05T10:00:00Z', by: id(2, 0), epoch })
+  const after = await applyRecord(state, record)
+  const frame = JSON.stringify({ type: 'append', ref: 'x'.repeat(64), record })
+  return { accepted: after.state.epochs.length === epochs + 1, fits: new TextEncoder().encode(frame).length < FRAME_BYTES }
 }
 
 async function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
@@ -285,11 +339,20 @@ async function runOp(op: string, input: Record<string, unknown>): Promise<unknow
     case 'chain': {
       const records = input['records'] as unknown[]
       let state: LogState | null = null
-      for (const r of records) {
-        const result = await applyRecord(state, r)
-        state = result.state
+      for (const [i, r] of records.entries()) {
+        try {
+          const before: LogState | null = state && deepFreeze(state)   // applyRecord never changes the state it is given
+          state = (await applyRecord(before, r)).state
+        } catch (e) {
+          if (e instanceof Refused) refusedAt.set(e, i + 1)
+          throw e
+        }
       }
-      return Promise.resolve({ state })
+      return { state }
+    }
+    case 'readRecord': {
+      const { record, hash, bytes } = await readRecord(input['record'])
+      return { record, hash, bytes: toB64(bytes) }
     }
     case 'makeEpoch': {
       const team = input['team'] as string
@@ -330,15 +393,8 @@ async function runOp(op: string, input: Record<string, unknown>): Promise<unknow
       const invites = openInvites(state)
       return Promise.resolve({ invites })
     }
-    case 'largeEpoch': {
-      const persons = input['persons'] as number
-      const machines = input['machines'] as number
-      // Build a plain LogState with the specified number of persons and machines
-      // Then apply a rekey and check it fits in a frame
-      // This is handled specially in the runner since we need to build the state
-      // and then sign a rekey record
-      throw new Error('largeEpoch not implemented in runner')
-    }
+    case 'largeEpoch':
+      return largeEpoch(input['persons'] as number, input['machines'] as number, input['epochs'] as number)
     default:
       throw new Error(`unknown op: ${op}`)
   }
@@ -356,6 +412,9 @@ export function cases(load: (file: string) => unknown): Case[] {
         name: c.name,
         async run() {
           const input = expandValue(c.in) as Record<string, unknown>
+          if (c.op === 'chain') {
+            input['records'] = (input['records'] as unknown[]).map(r => (typeof r === 'number' ? data.records![r] : r))
+          }
           if (c.refuse !== undefined) {
             try {
               await runOp(c.op, input)
@@ -365,6 +424,9 @@ export function cases(load: (file: string) => unknown): Case[] {
                 if (e.reason !== c.refuse) {
                   throw new Error(`expected ${c.refuse}, got ${e.reason}`)
                 }
+                if (refusedAt.get(e) !== c.at) {
+                  throw new Error(`expected the refusal at ${c.at}, got ${refusedAt.get(e)}`)
+                }
               } else {
                 throw e
               }
@@ -372,7 +434,7 @@ export function cases(load: (file: string) => unknown): Case[] {
           } else {
             const got = await runOp(c.op, input)
             const expected = expandValue(c.out)
-            if (JSON.stringify(got) !== JSON.stringify(expected)) {
+            if (JSON.stringify(sorted(got)) !== JSON.stringify(sorted(expected))) {
               throw new Error(
                 `mismatch:\n  got: ${JSON.stringify(got)}\n  expected: ${JSON.stringify(expected)}`
               )

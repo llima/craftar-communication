@@ -791,419 +791,579 @@ function generateCodesJson() {
   return { actors: {}, cases }
 }
 
-// Generate log.json with chain test cases
+// The team log: every chain is built here, from what each record says, never by running protocol/
 function generateLogJson() {
   const cases = []
-  
-  // Create actors with proper ids and keys
+  const names = new Set()
+  const addCase = c => {
+    if (names.has(c.name)) throw new Error(`two cases named ${c.name}`)
+    names.add(c.name)
+    cases.push(c)
+  }
+  const digest = label => sha256(Buffer.from('acme ' + label))
+  const idOf = label => toB64(digest(label).slice(0, 16))
+  const seedOf = label => toB64(digest(label + ' sign'))
+  const signPub = seed => ed25519FromSeed(fromB64(seed)).pub
+  const b64Text = text => toB64(Buffer.from(text))
+
+  // actors: machines by label, invitations as `invite <label>`, recovery codes as `recovery <n>`
   const actors = {}
-  const names = ['acme', 'alice', 'bob', 'carol', 'mallory']
-  for (const name of names) {
-    const id = toB64(sha256(Buffer.from('acme ' + name)).slice(0, 16))
-    const signSeed = sha256(Buffer.from('acme ' + name + ' sign'))
-    const boxSecret = sha256(Buffer.from('acme ' + name + ' box'))
-    const { pub: signPub } = ed25519FromSeed(signSeed)
-    const { pub: boxPub } = x25519FromSecret(boxSecret)
-    actors[name] = { id, sign: toB64(signSeed), box: toB64(boxSecret), signPub, boxPub }
+  const publics = {}
+  const machine = label => {
+    if (!actors[label]) {
+      const box = toB64(digest(label + ' box'))
+      actors[label] = { id: idOf(label), sign: seedOf(label), box }
+      publics[label] = { id: idOf(label), sign: signPub(seedOf(label)), box: x25519FromSecret(fromB64(box)).pub }
+    }
+    return publics[label]
   }
-  
-  // Helper to create a time string based on seq
-  function timeAt(seq) {
-    const base = new Date('2026-01-05T10:00:00Z')
-    base.setMinutes(base.getMinutes() + seq)
-    return base.toISOString().replace('.000Z', 'Z')
+  const boxOfId = id => Object.values(publics).find(m => m.id === id).box
+  const inviteOf = label => {
+    const name = `invite ${label}`
+    if (!actors[name]) actors[name] = { id: idOf(name), sign: seedOf(name), box: null }
+    return { id: idOf(name), key: signPub(seedOf(name)), seed: seedOf(name) }
   }
-  
-  // Helper to sign a payload
-  function signRecord(kind, seed, payload) {
-    const payloadBytes = Buffer.from(JSON.stringify(payload))
-    const payloadB64 = toB64(payloadBytes)
-    const data = Buffer.from(`${PREFIX}${kind}\n${payloadBytes}`)
-    const { privateKey } = ed25519FromSeed(fromB64(seed))
-    const sig = ed25519Sign(privateKey, data)
-    return { payload: payloadB64, sig: toB64(sig) }
+  const recoveryOf = n => {
+    const first20 = digest(`recovery ${n}`).slice(0, 20)
+    const r = recoveryKeys(first20)
+    actors[`recovery ${n}`] = { id: null, sign: r.signSeed, box: r.boxSecret }
+    return { first20, seed: r.signSeed, pub: { sign: r.sign, box: r.box } }
   }
-  
-  // Create key derivations for epochs
-  function makeKeyCheck(key, epochNum) {
-    const salt = Buffer.from(String(epochNum))
-    return toB64(hkdf(key, salt, 'key-check'))
+  const person = label => ({ id: idOf('person ' + label), name: label[0].toUpperCase() + label.slice(1) + ' Acme' })
+  const labelled = label => ({ ...machine(label), label: 'Computer ' + label.slice(-1) })
+  const teamKey = n => digest(`team key ${n}`)
+  const timeAt = seq => new Date(Date.UTC(2026, 0, 5, 10, seq)).toISOString().replace('.000Z', 'Z')
+
+  function randomFrom(label) {
+    let n = 0
+    const drawn = []
+    const next = size => {
+      const part = digest(`${label} random ${n++}`).slice(0, size)
+      drawn.push(part)
+      return part
+    }
+    next.all = () => toB64(Buffer.concat(drawn))
+    return next
   }
-  
-  // Create a wrap for a machine
-  function makeMachineWrap(teamOrGenesis, epochNum, machineId, machineBoxPub, teamKey, random) {
-    const aad = `${PREFIX}machine-wrap\n${teamOrGenesis}\n${epochNum}\n${machineId}`
+
+  // keys: K(1) to K(number), null for one not held
+  function epochOf({ team, number, machines, recovery, keys, random }) {
+    const key = keys[number - 1]
+    const wraps = machines.map(m => {
+      const eph = random(32)
+      return { machine: m.id, ...wrapForBox(m.box, key, aadMachine(team, number, m.id), eph, random(12)) }
+    })
     const eph = random(32)
-    const nonce = random(12)
-    const ephKey = x25519FromSecret(eph)
-    const shared = x25519Agree(ephKey.privateKey, machineBoxPub)
-    const salt = Buffer.concat([fromB64(ephKey.pub), fromB64(machineBoxPub)])
-    const wrapKey = hkdf(shared, salt, 'box-wrap')
-    const ct = seal(wrapKey, nonce, teamKey, aad)
-    return { machine: machineId, eph: ephKey.pub, nonce: toB64(nonce), ct: toB64(ct) }
+    const recoveryWrap = wrapForBox(recovery, packKeys(keys), aadRecovery(team, number), eph, random(12))
+    return { number, check: keyCheck(key, number), wraps, recoveryWrap }
   }
-  
-  // Create a recovery wrap
-  function makeRecoveryWrap(teamOrGenesis, epochNum, recoveryBoxPub, keys, random) {
-    const aad = `${PREFIX}recovery-wrap\n${teamOrGenesis}\n${epochNum}`
-    const keyList = packKeys(keys)
-    const eph = random(32)
-    const nonce = random(12)
-    const ephKey = x25519FromSecret(eph)
-    const shared = x25519Agree(ephKey.privateKey, recoveryBoxPub)
-    const salt = Buffer.concat([fromB64(ephKey.pub), fromB64(recoveryBoxPub)])
-    const wrapKey = hkdf(shared, salt, 'box-wrap')
-    const ct = seal(wrapKey, nonce, keyList, aad)
-    return { eph: ephKey.pub, nonce: toB64(nonce), ct: toB64(ct) }
+
+  const copy = v => JSON.parse(JSON.stringify(v))
+  const current = t => t.st.machines.filter(m => m.to === null)
+  const upTo = n => Array.from({ length: n }, (_, i) => teamKey(i + 1))
+
+  // the next epoch of a team, for the machines given
+  function nextEpoch(t, machines, recovery) {
+    const number = t.st.epochs.length + 1
+    return epochOf({ team: t.st.team, number, machines, recovery, keys: upTo(number), random: randomFrom(`epoch ${number} of ${t.st.seq + 1}`) })
   }
-  
-  // Create a deterministic random function from a seed
-  function makeRandom(label) {
-    let counter = 0
-    return (n) => {
-      const result = sha256(Buffer.from(`acme ${label} random ${counter}`)).slice(0, n)
-      counter++
-      return result
+  const enterEpoch = (st, epoch, seq) => st.epochs.push({ number: epoch.number, seq, check: epoch.check })
+  const enterRecovery = (st, keys) => { st.recoveryKeys = keys; st.usedKeys.push(keys.sign, keys.box) }
+
+  // a draft: the payload, who signs it, and what an accepted one changes in the state
+  function draft(t, type, by, fields, change, signers = {}) {
+    const head = { v: 1, type, team: t.st.team, seq: t.st.seq + 1, prev: t.st.hash, at: timeAt(t.st.seq + 1), by: machine(by).id }
+    return { payload: { ...head, ...fields }, seed: actors[by].sign, ...signers, change }
+  }
+  function signed(d) {
+    const { payload, sig } = signPayload('log', d.seed, d.payload)
+    const out = { payload, sig }
+    if (d.machineSeed) out.machineSig = signPayload('log', d.machineSeed, d.payload).sig
+    return out
+  }
+  function add(t, d) {
+    const record = signed(d)
+    const st = copy(t.st)
+    st.seq += 1
+    st.hash = toB64(sha256(fromB64(record.payload)))
+    d.change(st, st.seq)
+    return { st, records: [...t.records, record], recovery: d.recovery ?? t.recovery }
+  }
+  // each accepted record is written once, in `records`; a chain names it by its place there
+  const pool = []
+  const place = record => {
+    const text = JSON.stringify(record)
+    const at = pool.findIndex(r => JSON.stringify(r) === text)
+    return at === -1 ? pool.push(record) - 1 : at
+  }
+  const accept = (name, t) => addCase({ name, op: 'chain', in: { records: t.records.map(place) }, out: { state: t.st } })
+  // tweak edits the payload before it is signed, wire edits the signed record
+  function refuse(name, reason, t, d, tweak, wire) {
+    const changed = { ...d, payload: copy(d.payload) }
+    if (tweak) tweak(changed.payload, changed)
+    let record = signed(changed)
+    if (wire) record = wire(record) ?? record
+    const records = t ? t.records : []
+    addCase({ name, op: 'chain', in: { records: [...records.map(place), record] }, refuse: reason, at: records.length + 1 })
+  }
+
+  // ---- one builder for each type
+  const recovery1 = recoveryOf(1)
+  function genesisDraft() {
+    const m = labelled('alice1')
+    const p = person('alice')
+    const epoch = epochOf({ team: 'genesis', number: 1, machines: [m], recovery: recovery1.pub.box, keys: upTo(1), random: randomFrom('genesis') })
+    return {
+      seed: actors.alice1.sign,
+      payload: { v: 1, type: 'genesis', seq: 1, at: timeAt(1), by: m.id, teamName: 'Acme', person: p, machine: m, retentionDays: 365, recoveryKeys: recovery1.pub, epoch }
     }
   }
-  
-  // === ACCEPTED CHAIN: Genesis alone ===
-  const chain1Random = makeRandom('chain1')
-  const chain1TeamKey = sha256(Buffer.from('acme chain1 key 1'))
-  const chain1RecoveryFirst20 = sha256(Buffer.from('acme chain1 recovery')).slice(0, 20)
-  const chain1RecoverySignSeed = hkdf(chain1RecoveryFirst20, Buffer.alloc(0), 'recovery-sign')
-  const chain1RecoveryBoxSecret = hkdf(chain1RecoveryFirst20, Buffer.alloc(0), 'recovery-box')
-  const { pub: chain1RecoverySignPub } = ed25519FromSeed(chain1RecoverySignSeed)
-  const { pub: chain1RecoveryBoxPub } = x25519FromSecret(chain1RecoveryBoxSecret)
-  
-  const chain1Epoch1 = {
-    number: 1,
-    check: makeKeyCheck(chain1TeamKey, 1),
-    wraps: [makeMachineWrap('genesis', 1, actors.alice.id, actors.alice.boxPub, chain1TeamKey, chain1Random)],
-    recoveryWrap: makeRecoveryWrap('genesis', 1, chain1RecoveryBoxPub, [chain1TeamKey], chain1Random)
-  }
-  
-  const chain1GenesisPayload = {
-    v: 1,
-    type: 'genesis',
-    seq: 1,
-    at: timeAt(1),
-    by: actors.alice.id,
-    teamName: 'Acme Team',
-    person: { id: actors.acme.id, name: 'Acme Owner' },
-    machine: { id: actors.alice.id, sign: actors.alice.signPub, box: actors.alice.boxPub, label: 'Computer 1' },
-    retentionDays: 365,
-    recoveryKeys: { sign: chain1RecoverySignPub, box: chain1RecoveryBoxPub },
-    epoch: chain1Epoch1
-  }
-  
-  const chain1GenesisSigned = signRecord('log', actors.alice.sign, chain1GenesisPayload)
-  const chain1GenesisHash = toB64(sha256(fromB64(chain1GenesisSigned.payload)))
-  
-  // Calculate expected state after genesis
-  const chain1FinalState = {
-    team: chain1GenesisHash,
-    teamName: 'Acme Team',
-    seq: 1,
-    hash: chain1GenesisHash,
-    retentionDays: 365,
-    deleted: false,
-    recoveryKeys: { sign: chain1RecoverySignPub, box: chain1RecoveryBoxPub },
-    epochs: [{ number: 1, seq: 1, check: chain1Epoch1.check }],
-    persons: [{ id: actors.acme.id, name: 'Acme Owner', role: 'owner', from: 1, to: null }],
-    machines: [{ id: actors.alice.id, person: actors.acme.id, label: 'Computer 1', sign: actors.alice.signPub, box: actors.alice.boxPub, invite: null, from: 1, to: null }],
-    invites: [],
-    usedKeys: [actors.alice.signPub, actors.alice.boxPub, chain1RecoverySignPub, chain1RecoveryBoxPub],
-    usedIds: [actors.acme.id, actors.alice.id]
-  }
-  
-  cases.push({
-    name: 'genesis alone',
-    op: 'chain',
-    in: { records: [chain1GenesisSigned] },
-    out: { state: chain1FinalState }
-  })
-  
-  // === REFUSED: v 2 ===
-  const badVersionPayload = { ...chain1GenesisPayload, v: 2 }
-  const badVersionSigned = signRecord('log', actors.alice.sign, badVersionPayload)
-  cases.push({
-    name: 'unknown version v 2',
-    op: 'chain',
-    in: { records: [badVersionSigned] },
-    refuse: 'unknown_version',
-    at: 1
-  })
-  
-  // === REFUSED: unknown type ===
-  const unknownTypePayload = { ...chain1GenesisPayload, type: 'unknown' }
-  const unknownTypeSigned = signRecord('log', actors.alice.sign, unknownTypePayload)
-  cases.push({
-    name: 'unknown type',
-    op: 'chain',
-    in: { records: [unknownTypeSigned] },
-    refuse: 'unknown_type',
-    at: 1
-  })
-  
-  // === REFUSED: seq skipped ===
-  const seqSkippedPayload = { ...chain1GenesisPayload, seq: 2 }
-  const seqSkippedSigned = signRecord('log', actors.alice.sign, seqSkippedPayload)
-  cases.push({
-    name: 'seq skipped',
-    op: 'chain',
-    in: { records: [seqSkippedSigned] },
-    refuse: 'log_conflict',
-    at: 1
-  })
-  
-  // === REFUSED: not genesis on null state ===
-  const notGenesisPayload = {
-    v: 1,
-    type: 'settings',
-    team: chain1GenesisHash,
-    seq: 1,
-    prev: chain1GenesisHash,
-    at: timeAt(1),
-    by: actors.alice.id,
-    retentionDays: 30
-  }
-  const notGenesisSigned = signRecord('log', actors.alice.sign, notGenesisPayload)
-  cases.push({
-    name: 'not genesis on null state',
-    op: 'chain',
-    in: { records: [notGenesisSigned] },
-    refuse: 'log_conflict',
-    at: 1
-  })
-  
-  // === REFUSED: genesis retentionDays not 365 ===
-  const badRetentionPayload = { ...chain1GenesisPayload, retentionDays: 30 }
-  const badRetentionSigned = signRecord('log', actors.alice.sign, badRetentionPayload)
-  cases.push({
-    name: 'genesis retentionDays not 365',
-    op: 'chain',
-    in: { records: [badRetentionSigned] },
-    refuse: 'invalid',
-    at: 1
-  })
-  
-  // === REFUSED: genesis bad signature ===
-  const badSigGenesis = { ...chain1GenesisSigned, sig: toB64(Buffer.alloc(64)) }
-  cases.push({
-    name: 'genesis bad signature',
-    op: 'chain',
-    in: { records: [badSigGenesis] },
-    refuse: 'unauthenticated',
-    at: 1
-  })
-  
-  // === REFUSED: genesis signed by wrong key ===
-  const wrongKeySigned = signRecord('log', actors.bob.sign, chain1GenesisPayload)
-  cases.push({
-    name: 'genesis signed by wrong key',
-    op: 'chain',
-    in: { records: [wrongKeySigned] },
-    refuse: 'unauthenticated',
-    at: 1
-  })
-  
-  // === REFUSED: genesis epoch number != 1 ===
-  const badEpochNumberPayload = {
-    ...chain1GenesisPayload,
-    epoch: { ...chain1Epoch1, number: 2 }
-  }
-  const badEpochNumberSigned = signRecord('log', actors.alice.sign, badEpochNumberPayload)
-  cases.push({
-    name: 'genesis epoch number not 1',
-    op: 'chain',
-    in: { records: [badEpochNumberSigned] },
-    refuse: 'invalid',
-    at: 1
-  })
-  
-  // === REFUSED: genesis person.id == machine.id ===
-  const duplicateIdPayload = {
-    ...chain1GenesisPayload,
-    person: { id: actors.alice.id, name: 'Acme Owner' }
-  }
-  const duplicateIdSigned = signRecord('log', actors.alice.sign, duplicateIdPayload)
-  cases.push({
-    name: 'genesis person id equals machine id',
-    op: 'chain',
-    in: { records: [duplicateIdSigned] },
-    refuse: 'invalid',
-    at: 1
-  })
-  
-  // === ACCEPTED: genesis then settings ===
-  const chain2SettingsPayload = {
-    v: 1,
-    type: 'settings',
-    team: chain1GenesisHash,
-    seq: 2,
-    prev: chain1GenesisHash,
-    at: timeAt(2),
-    by: actors.alice.id,
-    retentionDays: 30
-  }
-  const chain2SettingsSigned = signRecord('log', actors.alice.sign, chain2SettingsPayload)
-  const chain2SettingsHash = toB64(sha256(fromB64(chain2SettingsSigned.payload)))
-  
-  const chain2FinalState = {
-    ...chain1FinalState,
-    seq: 2,
-    hash: chain2SettingsHash,
-    retentionDays: 30
-  }
-  
-  cases.push({
-    name: 'genesis then settings',
-    op: 'chain',
-    in: { records: [chain1GenesisSigned, chain2SettingsSigned] },
-    out: { state: chain2FinalState }
-  })
-  
-  // === REFUSED: settings wrong prev ===
-  const wrongPrevPayload = {
-    v: 1,
-    type: 'settings',
-    team: chain1GenesisHash,
-    seq: 2,
-    prev: toB64(Buffer.alloc(32)),  // Wrong prev
-    at: timeAt(2),
-    by: actors.alice.id,
-    retentionDays: 30
-  }
-  const wrongPrevSigned = signRecord('log', actors.alice.sign, wrongPrevPayload)
-  cases.push({
-    name: 'settings wrong prev',
-    op: 'chain',
-    in: { records: [chain1GenesisSigned, wrongPrevSigned] },
-    refuse: 'log_conflict',
-    at: 2
-  })
-  
-  // === REFUSED: genesis on existing state ===
-  cases.push({
-    name: 'genesis on existing state',
-    op: 'chain',
-    in: { records: [chain1GenesisSigned, chain1GenesisSigned] },
-    refuse: 'log_conflict',
-    at: 2
-  })
-  
-  // === makeEpoch test ===
-  const makeEpochRandom = makeRandom('makeEpoch')
-  const makeEpochKey = sha256(Buffer.from('acme makeEpoch key'))
-  const makeEpochTeam = 'genesis'
-  const makeEpochNumber = 1
-  const makeEpochMachines = [{ id: actors.alice.id, box: actors.alice.boxPub }]
-  const makeEpochRecoveryBox = chain1RecoveryBoxPub
-  
-  // We need to collect random bytes to pass to the test
-  const makeEpochRandomBytes = []
-  // 32 for machine eph, 12 for machine nonce, 32 for recovery eph, 12 for recovery nonce = 88 total
-  for (let i = 0; i < 88; i++) {
-    makeEpochRandomBytes.push(sha256(Buffer.from(`acme makeEpoch random ${Math.floor(i / 32)}`)).slice(i % 32, (i % 32) + 1)[0])
-  }
-  const makeEpochRandomBuf = Buffer.from(makeEpochRandomBytes.slice(0, 88))
-  
-  // Build expected epoch manually
-  const meRandom = makeRandom('makeEpoch')
-  const meCheck = makeKeyCheck(makeEpochKey, 1)
-  const meMachineWrap = makeMachineWrap('genesis', 1, actors.alice.id, actors.alice.boxPub, makeEpochKey, meRandom)
-  const meRecoveryWrap = makeRecoveryWrap('genesis', 1, chain1RecoveryBoxPub, [makeEpochKey], meRandom)
-  
-  cases.push({
-    name: 'makeEpoch',
-    op: 'makeEpoch',
-    in: {
-      team: makeEpochTeam,
-      number: makeEpochNumber,
-      key: toB64(makeEpochKey),
-      keys: [toB64(makeEpochKey)],
-      machines: makeEpochMachines,
-      recoveryBox: makeEpochRecoveryBox,
-      random: toB64(Buffer.concat([
-        sha256(Buffer.from('acme makeEpoch random 0')).slice(0, 32),
-        sha256(Buffer.from('acme makeEpoch random 1')).slice(0, 12),
-        sha256(Buffer.from('acme makeEpoch random 2')).slice(0, 32),
-        sha256(Buffer.from('acme makeEpoch random 3')).slice(0, 12)
-      ]))
-    },
-    out: {
-      epoch: {
-        number: 1,
-        check: meCheck,
-        wraps: [meMachineWrap],
-        recoveryWrap: meRecoveryWrap
+  function genesis() {
+    const d = genesisDraft()
+    const record = signed(d)
+    const hash = toB64(sha256(fromB64(record.payload)))
+    const { person: p, machine: m, epoch } = d.payload
+    return {
+      recovery: recovery1,
+      records: [record],
+      st: {
+        team: hash, teamName: 'Acme', seq: 1, hash, retentionDays: 365, deleted: false,
+        recoveryKeys: recovery1.pub,
+        epochs: [{ number: 1, seq: 1, check: epoch.check }],
+        persons: [{ id: p.id, name: p.name, role: 'owner', from: 1, to: null }],
+        machines: [{ id: m.id, person: p.id, label: m.label, sign: m.sign, box: m.box, invite: null, from: 1, to: null }],
+        invites: [],
+        usedKeys: [m.sign, m.box, recovery1.pub.sign, recovery1.pub.box]
       }
     }
+  }
+  const personOf = (t, by) => t.st.machines.find(m => m.id === machine(by).id)?.person ?? null
+  function invite(t, by, label, forPerson) {
+    const i = inviteOf(label)
+    const kind = forPerson ? 'machine' : 'member'
+    const target = forPerson ? person(forPerson).id : null
+    const expiresAt = '2026-01-05T10:59:00Z'
+    const fields = { invite: i.id, key: i.key, kind, ...(target ? { person: target } : {}), expiresAt }
+    return draft(t, 'invite', by, fields, st => {
+      st.invites.push({ id: i.id, key: i.key, kind, person: target, by: personOf(t, by), expiresAt, epoch: st.epochs.length, state: 'open' })
+      st.usedKeys.push(i.key)
+    })
+  }
+  const revoke = (t, by, label) => draft(t, 'invite-revoked', by, { invite: inviteOf(label).id }, st => {
+    st.invites.find(i => i.id === inviteOf(label).id).state = 'revoked'
   })
-  
-  // === openEpoch test ===
-  cases.push({
-    name: 'openEpoch',
-    op: 'openEpoch',
-    in: {
-      box: actors.alice.box,
-      machine: actors.alice.id,
-      team: 'genesis',
-      epoch: chain1Epoch1
-    },
-    out: { key: toB64(chain1TeamKey) }
+  function join(t, label, machineLabel, newPerson) {
+    const i = inviteOf(label)
+    const m = labelled(machineLabel)
+    const fields = { invite: i.id, machine: m, ...(newPerson ? { person: person(newPerson) } : {}) }
+    return draft(t, 'join', machineLabel, fields, (st, seq) => {
+      const open = st.invites.find(x => x.id === i.id)
+      open.state = 'used'
+      if (newPerson) st.persons.push({ ...person(newPerson), role: 'member', from: seq, to: null })
+      st.machines.push({ id: m.id, person: newPerson ? person(newPerson).id : open.person, label: m.label, sign: m.sign, box: m.box, invite: i.id, from: seq, to: null })
+      st.usedKeys.push(m.sign, m.box)
+    }, { seed: i.seed, machineSeed: actors[machineLabel].sign })
+  }
+  const promote = (t, by, who) => draft(t, 'role', by, { person: person(who).id, role: 'owner' }, st => {
+    st.persons.find(p => p.id === person(who).id).role = 'owner'
   })
-  
-  // === openEpoch for wrong machine (returns null) ===
-  cases.push({
-    name: 'openEpoch wrong machine',
-    op: 'openEpoch',
-    in: {
-      box: actors.bob.box,
-      machine: actors.bob.id,
-      team: 'genesis',
-      epoch: chain1Epoch1
-    },
-    out: { key: null }
-  })
-  
-  // === openRecovery test ===
-  cases.push({
-    name: 'openRecovery',
-    op: 'openRecovery',
-    in: {
-      first20: toB64(chain1RecoveryFirst20),
-      team: 'genesis',
-      epoch: chain1Epoch1,
-      checks: [chain1Epoch1.check]
-    },
-    out: { keys: [toB64(chain1TeamKey)] }
-  })
-  
-  // === openRecovery with wrong first20 (returns nulls) ===
-  const wrongFirst20 = sha256(Buffer.from('acme wrong recovery')).slice(0, 20)
-  cases.push({
-    name: 'openRecovery wrong key',
-    op: 'openRecovery',
-    in: {
-      first20: toB64(wrongFirst20),
-      team: 'genesis',
-      epoch: chain1Epoch1,
-      checks: [chain1Epoch1.check]
-    },
-    out: { keys: [null] }
-  })
-  
-  // === openInvites on state with no invites ===
-  cases.push({
-    name: 'openInvites empty',
-    op: 'openInvites',
-    in: { state: chain1FinalState },
-    out: { invites: [] }
-  })
+  function demote(t, by, who, recovery) {
+    const epoch = nextEpoch(t, current(t), recovery.pub.box)
+    return draft(t, 'role', by, { person: person(who).id, role: 'member', epoch, recoveryKeys: recovery.pub }, (st, seq) => {
+      st.persons.find(p => p.id === person(who).id).role = 'member'
+      enterEpoch(st, epoch, seq)
+      enterRecovery(st, recovery.pub)
+    }, { recovery })
+  }
+  function remove(t, by, who, whichMachines, recovery) {
+    const persons = who.map(p => person(p).id)
+    const machines = whichMachines.map(m => machine(m).id)
+    const leaves = m => persons.includes(m.person) || machines.includes(m.id)
+    const epoch = nextEpoch(t, current(t).filter(m => !leaves(m)), (recovery ?? t.recovery).pub.box)
+    const fields = { persons, machines, epoch, ...(recovery ? { recoveryKeys: recovery.pub } : {}) }
+    return draft(t, 'remove', by, fields, (st, seq) => {
+      for (const p of st.persons) if (p.to === null && persons.includes(p.id)) p.to = seq
+      for (const m of st.machines) if (m.to === null && leaves(m)) m.to = seq
+      enterEpoch(st, epoch, seq)
+      if (recovery) enterRecovery(st, recovery.pub)
+    }, { recovery })
+  }
+  function rekey(t, by, recovery) {
+    const epoch = nextEpoch(t, current(t), (recovery ?? t.recovery).pub.box)
+    return draft(t, 'rekey', by, { epoch, ...(recovery ? { recoveryKeys: recovery.pub } : {}) }, (st, seq) => {
+      enterEpoch(st, epoch, seq)
+      if (recovery) enterRecovery(st, recovery.pub)
+    }, { recovery })
+  }
+  const settings = (t, by, retentionDays) => draft(t, 'settings', by, { retentionDays }, st => { st.retentionDays = retentionDays })
+  function recover(t, who, machineLabel, recovery) {
+    const m = labelled(machineLabel)
+    const p = person(who).id
+    const old = current(t).filter(x => x.person === p)
+    const epoch = nextEpoch(t, [...current(t).filter(x => x.person !== p), m], recovery.pub.box)
+    const fields = { person: p, machine: m, machines: old.map(x => x.id), recoveryKeys: recovery.pub, epoch }
+    return draft(t, 'recover', machineLabel, fields, (st, seq) => {
+      for (const x of st.machines) if (x.to === null && x.person === p) x.to = seq
+      st.machines.push({ id: m.id, person: p, label: m.label, sign: m.sign, box: m.box, invite: null, from: seq, to: null })
+      st.usedKeys.push(m.sign, m.box)
+      enterRecovery(st, recovery.pub)
+      enterEpoch(st, epoch, seq)
+    }, { seed: t.recovery.seed, machineSeed: actors[machineLabel].sign, recovery })
+  }
+  const end = (t, by) => draft(t, 'team-deleted', by, {}, st => { st.deleted = true })
 
-  return { actors, cases }
+  const recovery2 = recoveryOf(2)
+  const recovery3 = recoveryOf(3)
+
+  // ---- accepted chains, which the refused ones start from
+  const one = genesis()                                                             // Alice, owner, alice1
+  accept('genesis alone', one)
+  const invited = add(one, invite(one, 'alice1', 'bob'))
+  accept('an owner invites a member', invited)
+  const two = add(invited, join(invited, 'bob', 'bob1', 'bob'))                      // Bob, member, bob1
+  const bobInvites = add(two, invite(two, 'bob1', 'bob2', 'bob'))
+  const three = add(bobInvites, join(bobInvites, 'bob2', 'bob2'))                    // and bob2
+  accept('a member joins, invites their own second machine and it joins', three)
+  const carolInvited = add(three, invite(three, 'alice1', 'carol'))
+  const four = add(carolInvited, join(carolInvited, 'carol', 'carol1', 'carol'))     // Carol, member, carol1
+  const owners = add(four, promote(four, 'alice1', 'bob'))                           // Bob is an owner
+  accept('a member becomes an owner', owners)
+  const demoted = add(owners, demote(owners, 'alice1', 'bob', recovery2))
+  accept('an owner becomes a member, with a new epoch and recovery keys', demoted)
+  const revoked = add(carolInvited, revoke(carolInvited, 'alice1', 'carol'))
+  accept('an owner revokes an invitation', revoked)
+  const bobRevokes = add(bobInvites, revoke(bobInvites, 'bob1', 'bob2'))
+  accept('a member revokes the invitation they issued', bobRevokes)
+  const aliceRevokes = add(bobInvites, revoke(bobInvites, 'alice1', 'bob2'))
+  accept('an owner revokes an invitation a member issued', aliceRevokes)
+  const carolGone = add(four, remove(four, 'alice1', ['carol'], []))
+  accept('an owner removes a member', carolGone)
+  const bobGone = add(owners, remove(owners, 'alice1', ['bob'], [], recovery2))
+  accept('an owner removes another owner and both their machines', bobGone)
+  const lostSecond = add(three, remove(three, 'bob1', [], ['bob2']))
+  accept('a member removes their own second machine', lostSecond)
+  const mixed = add(four, remove(four, 'alice1', ['carol'], ['bob2']))
+  accept('a person and another person\'s machine removed together', mixed)
+  const machineless = add(three, remove(three, 'alice1', [], ['bob1', 'bob2']))
+  accept('an owner removes every machine of a member', machineless)
+  const backInvited = add(machineless, invite(machineless, 'alice1', 'bob3', 'bob'))
+  const back = add(backInvited, join(backInvited, 'bob3', 'bob3'))
+  accept('an owner brings back a person with no machine', back)
+  const rekeyed = add(two, rekey(two, 'alice1'))
+  accept('rekey, the recovery keys kept', rekeyed)
+  const rekeyedNew = add(two, rekey(two, 'alice1', recovery2))
+  accept('rekey with new recovery keys', rekeyedNew)
+  accept('settings 30', add(two, settings(two, 'alice1', 30)))
+  accept('settings 36500', add(two, settings(two, 'alice1', 36500)))
+  accept('settings null', add(two, settings(two, 'alice1', null)))
+  const recovered = add(two, recover(two, 'alice', 'alice2', recovery2))
+  accept('recover ends the owner\'s earlier machine', recovered)
+  const twiceRecovered = add(recovered, recover(recovered, 'alice', 'alice3', recovery3))
+  accept('recover again, by the new recovery key', twiceRecovered)
+  const bobBare = add(owners, remove(owners, 'alice1', [], ['bob1', 'bob2']))
+  accept('an owner removes every machine of another owner, who stays an owner', bobBare)
+  accept('recover where no machine was left', add(bobBare, recover(bobBare, 'bob', 'bob3', recovery2)))
+  const staleInvite = add(carolInvited, rekey(carolInvited, 'alice1'))
+  accept('an invitation of an older epoch keeps its record', staleInvite)
+  const deleted = add(two, end(two, 'alice1'))
+  accept('team deleted', deleted)
+  const later = add(carolGone, settings(carolGone, 'alice1', 90))
+  accept('the log goes on after a removal', later)
+
+  // ---- refused, each with one thing wrong
+  const zero32 = toB64(Buffer.alloc(32))
+  const smallOrder = toB64(Buffer.concat([Buffer.from([1]), Buffer.alloc(31)]))
+  const oneSpare = id => id.slice(0, -1) + String.fromCharCode(id.charCodeAt(id.length - 1) + 1) // the same bytes, spelt another way
+
+  // seq and prev
+  refuse('seq skipped', 'log_conflict', two, settings(two, 'alice1', 30), p => { p.seq += 1 })
+  refuse('seq repeated', 'log_conflict', two, settings(two, 'alice1', 30), p => { p.seq -= 1 })
+  refuse('prev of another record', 'log_conflict', two, settings(two, 'alice1', 30), p => { p.prev = two.st.team })
+  refuse('genesis with seq 2', 'log_conflict', null, genesisDraft(), p => { p.seq = 2 })
+  refuse('a second genesis', 'log_conflict', one, genesisDraft())
+  refuse('a first record that is not genesis', 'log_conflict', null, settings(one, 'alice1', 30), p => { p.seq = 1 })
+
+  // rights
+  refuse('a member invites a member', 'forbidden', two, invite(two, 'bob1', 'carol'))
+  refuse('a member invites a machine for an owner', 'forbidden', two, invite(two, 'bob1', 'x', 'alice'))
+  refuse('a member invites a machine for a member with none', 'forbidden', add(four, remove(four, 'alice1', [], ['carol1'])),
+    invite(add(four, remove(four, 'alice1', [], ['carol1'])), 'bob1', 'x', 'carol'))
+  refuse('a member promotes', 'forbidden', four, promote(four, 'bob1', 'carol'))
+  refuse('a member promotes themselves', 'forbidden', two, promote(two, 'bob1', 'bob'))
+  refuse('a member rekeys', 'forbidden', two, rekey(two, 'bob1'))
+  refuse('a member changes the settings', 'forbidden', two, settings(two, 'bob1', 30))
+  refuse('a member deletes the team', 'forbidden', two, end(two, 'bob1'))
+  refuse('a member removes another person', 'forbidden', four, remove(four, 'bob1', ['carol'], []))
+  refuse('a member removes another person\'s machine', 'forbidden', four, remove(four, 'bob1', [], ['carol1']))
+  refuse('a member revokes an owner\'s invitation', 'forbidden', carolInvited, revoke(carolInvited, 'bob1', 'carol'))
+  refuse('an owner who became a member rekeys', 'forbidden', demoted, rekey(demoted, 'bob1'))
+  refuse('an owner removes themselves', 'forbidden', owners, remove(owners, 'alice1', ['alice'], [], recovery2))
+  refuse('an owner demotes themselves', 'forbidden', owners, demote(owners, 'alice1', 'alice', recovery2))
+  refuse('a remove that lists the signing machine', 'forbidden', three, remove(three, 'bob1', [], ['bob1']))
+  refuse('an owner invites a machine for a person who has one', 'forbidden', two, invite(two, 'alice1', 'x', 'bob'))
+  refuse('an owner invites a machine for a removed person', 'invalid', carolGone, invite(carolGone, 'alice1', 'x', 'carol'))
+  refuse('an owner invites a machine for an unknown person', 'invalid', two, invite(two, 'alice1', 'x', 'mallory'))
+
+  // signers
+  refuse('signed by a removed machine', 'unauthenticated', lostSecond, invite(lostSecond, 'bob2', 'x', 'bob'))
+  refuse('signed by a machine of a removed person', 'unauthenticated', bobGone, settings(bobGone, 'bob1', 30))
+  refuse('signed by a machine never seen', 'unauthenticated', two, settings(two, 'mallory1', 30))
+  refuse('signed with another machine\'s key', 'unauthenticated', two, settings(two, 'alice1', 30), (p, d) => { d.seed = actors.bob1.sign })
+  refuse('genesis signed with another key', 'unauthenticated', null, genesisDraft(), (p, d) => { d.seed = actors.bob1.sign })
+  refuse('a signature made for a message', 'unauthenticated', two, settings(two, 'alice1', 30), null,
+    r => ({ ...r, sig: signPayload('message', actors.alice1.sign, settings(two, 'alice1', 30).payload).sig }))
+  refuse('genesis by another id', 'invalid', null, genesisDraft(), p => { p.by = machine('bob1').id })
+  refuse('join by another id', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.by = machine('alice1').id })
+  refuse('recover by another id', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.by = machine('alice1').id })
+
+  // invitations and joining
+  refuse('join twice on one invitation', 'invite_closed', two, join(two, 'bob', 'mallory1', 'mallory'))
+  refuse('join on a revoked invitation', 'invite_closed', revoked, join(revoked, 'carol', 'carol1', 'carol'))
+  refuse('join on an invitation of an older epoch', 'invite_closed', staleInvite, join(staleInvite, 'carol', 'carol1', 'carol'))
+  refuse('join on an unknown invitation', 'invite_closed', two, join(two, 'nobody', 'carol1', 'carol'))
+  refuse('join signed by another invitation\'s key', 'unauthenticated', invited, join(invited, 'bob', 'bob1', 'bob'), (p, d) => { d.seed = inviteOf('carol').seed })
+  refuse('join with no machineSig', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), (p, d) => { d.machineSeed = null })
+  refuse('join with another machine\'s machineSig', 'unauthenticated', invited, join(invited, 'bob', 'bob1', 'bob'), (p, d) => { d.machineSeed = actors.alice1.sign })
+  refuse('join with a person, for a machine invitation', 'invalid', bobInvites, join(bobInvites, 'bob2', 'bob2'), p => { p.person = person('mallory') })
+  refuse('join with no person, for a member invitation', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { delete p.person })
+  refuse('join with an unknown field', 'unknown_field', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.role = 'owner' })
+  refuse('join with an unknown field in its machine', 'unknown_field', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.os = 'x' })
+  refuse('join with an unknown field in its person', 'unknown_field', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.person.role = 'owner' })
+  refuse('invite-revoked of an unknown invitation', 'invite_closed', two, revoke(two, 'alice1', 'nobody'))
+  refuse('invite-revoked of a used invitation', 'invite_closed', two, revoke(two, 'alice1', 'bob'))
+  refuse('invite-revoked of a revoked invitation', 'invite_closed', revoked, revoke(revoked, 'alice1', 'carol'))
+  refuse('invite-revoked of an older epoch\'s invitation', 'invite_closed', staleInvite, revoke(staleInvite, 'alice1', 'carol'))
+  refuse('a member invitation that names a person', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.person = person('bob').id })
+  refuse('a machine invitation with no person', 'invalid', two, invite(two, 'bob1', 'bob2', 'bob'), p => { delete p.person })
+  refuse('an invitation of an unknown kind', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.kind = 'owner' })
+  refuse('an invitation with a date that does not exist', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.expiresAt = '2026-02-30T10:00:00Z' })
+
+  // machineSig and the outer record
+  for (const [name, t, d] of [['settings', two, settings(two, 'alice1', 30)], ['genesis', null, genesisDraft()], ['invite', two, invite(two, 'alice1', 'carol')]]) {
+    refuse(`machineSig on ${name}`, 'unknown_field', t, d, (p, x) => { x.machineSeed = actors.alice1.sign })
+  }
+  refuse('another field beside payload and sig', 'unknown_field', two, settings(two, 'alice1', 30), null, r => ({ ...r, extra: 1 }))
+  refuse('no sig', 'invalid', two, settings(two, 'alice1', 30), null, r => ({ payload: r.payload }))
+  refuse('a sig of 63 bytes', 'invalid', two, settings(two, 'alice1', 30), null, r => ({ ...r, sig: toB64(fromB64(r.sig).slice(0, 63)) }))
+  refuse('a machineSig of 63 bytes', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), null, r => ({ ...r, machineSig: toB64(fromB64(r.machineSig).slice(0, 63)) }))
+
+  // ids and keys are new
+  refuse('a machine id seen before', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.id = machine('alice1').id; p.by = p.machine.id })
+  refuse('a removed machine\'s id', 'invalid', add(carolGone, invite(carolGone, 'alice1', 'x')), join(add(carolGone, invite(carolGone, 'alice1', 'x')), 'x', 'mallory1', 'mallory'),
+    p => { p.machine.id = machine('carol1').id; p.by = p.machine.id })
+  refuse('a removed person\'s id', 'invalid', add(carolGone, invite(carolGone, 'alice1', 'x')), join(add(carolGone, invite(carolGone, 'alice1', 'x')), 'x', 'mallory1', 'mallory'),
+    p => { p.person.id = person('carol').id })
+  refuse('a person id that is a machine\'s', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.person.id = machine('alice1').id })
+  refuse('an invitation id seen before', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.invite = inviteOf('bob').id })
+  refuse('an invitation id that is a person\'s', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.invite = person('bob').id })
+  refuse('a machine id that is its own invitation\'s', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.id = p.invite; p.by = p.invite })
+  refuse('one id for the person and the machine of a join', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.person.id = p.machine.id })
+  refuse('one id for the person and the machine of a genesis', 'invalid', null, genesisDraft(), p => { p.person.id = p.machine.id })
+  refuse('recover with a machine id seen before', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => {
+    p.machine.id = machine('alice1').id; p.by = p.machine.id; p.epoch.wraps.at(-1).machine = p.machine.id
+  })
+  refuse('an id spelt another way', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.person.id = oneSpare(p.person.id) })
+  refuse('an id of 15 bytes', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.invite = toB64(fromB64(p.invite).slice(0, 15)) })
+  refuse('by that is not an id', 'invalid', two, settings(two, 'alice1', 30), p => { p.by = 'alice' })
+  refuse('a box key seen before', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.box = machine('alice1').box })
+  refuse('a sign key seen before', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), (p, d) => { p.machine.sign = machine('alice1').sign; d.machineSeed = actors.alice1.sign })
+  refuse('a removed machine\'s sign key', 'invalid', add(carolGone, invite(carolGone, 'alice1', 'x')), join(add(carolGone, invite(carolGone, 'alice1', 'x')), 'x', 'mallory1', 'mallory'),
+    (p, d) => { p.machine.sign = machine('carol1').sign; d.machineSeed = actors.carol1.sign })
+  refuse('a machine with the key of its invitation', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), (p, d) => { p.machine.sign = inviteOf('bob').key; d.machineSeed = inviteOf('bob').seed })
+  refuse('an invitation with a machine\'s key', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.key = machine('bob1').sign })
+  refuse('recovery keys used before', 'invalid', two, rekey(two, 'alice1', recovery2), p => { p.recoveryKeys = recovery1.pub })
+  // a key that is a valid Ed25519 point and also stands as an X25519 one: any 32 bytes do for the second
+  for (const [name, t, d] of [
+    ['genesis', null, genesisDraft()], ['rekey', two, rekey(two, 'alice1', recovery2)], ['role', owners, demote(owners, 'alice1', 'bob', recovery2)],
+    ['remove', owners, remove(owners, 'alice1', ['bob'], [], recovery2)], ['recover', two, recover(two, 'alice', 'alice2', recovery2)]
+  ]) refuse(`recovery sign equal to its box, in ${name}`, 'invalid', t, d, p => { p.recoveryKeys.box = p.recoveryKeys.sign })
+  refuse('machine sign equal to its box, in join', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.box = p.machine.sign })
+  refuse('recover with one box key for the machine and the recovery', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.recoveryKeys.box = p.machine.box })
+  refuse('recover with the machine\'s sign key as the recovery one', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.recoveryKeys.sign = p.machine.sign })
+  refuse('genesis with one box key for the machine and the recovery', 'invalid', null, genesisDraft(), p => { p.recoveryKeys.box = p.machine.box })
+
+  // small order keys
+  refuse('small order sign key in a machine', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.sign = smallOrder })
+  refuse('small order sign key in an invitation', 'invalid', two, invite(two, 'alice1', 'carol'), p => { p.key = smallOrder })
+  refuse('small order box key in a machine', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.box = zero32 })
+  refuse('small order box key in the machine of a genesis', 'invalid', null, genesisDraft(), p => { p.machine.box = zero32 })
+  refuse('small order box key in the machine of a recover', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.machine.box = zero32 })
+  for (const [name, t, d] of [
+    ['genesis', null, genesisDraft()], ['rekey', two, rekey(two, 'alice1', recovery2)], ['role', owners, demote(owners, 'alice1', 'bob', recovery2)],
+    ['remove', owners, remove(owners, 'alice1', ['bob'], [], recovery2)], ['recover', two, recover(two, 'alice', 'alice2', recovery2)]
+  ]) {
+    refuse(`small order recovery sign, in ${name}`, 'invalid', t, d, p => { p.recoveryKeys.sign = smallOrder })
+    refuse(`small order recovery box, in ${name}`, 'invalid', t, d, p => { p.recoveryKeys.box = zero32 })
+  }
+
+  // epochs
+  for (const [name, t, d] of [
+    ['rekey', two, rekey(two, 'alice1')], ['role', owners, demote(owners, 'alice1', 'bob', recovery2)],
+    ['remove', four, remove(four, 'alice1', ['carol'], [])], ['recover', two, recover(two, 'alice', 'alice2', recovery2)]
+  ]) {
+    refuse(`wraps without one remaining machine, in ${name}`, 'invalid', t, d, p => { p.epoch.wraps.shift() })
+    refuse(`wraps with one machine twice, in ${name}`, 'invalid', t, d, p => { p.epoch.wraps.push(p.epoch.wraps[0]) })
+    refuse(`wraps for a machine never seen, in ${name}`, 'invalid', t, d, p => { p.epoch.wraps.push({ ...p.epoch.wraps[0], machine: machine('mallory1').id }) })
+    refuse(`epoch number skipped, in ${name}`, 'invalid', t, d, p => { p.epoch.number += 1 })
+    refuse(`epoch number repeated, in ${name}`, 'invalid', t, d, p => { p.epoch.number -= 1 })
+    refuse(`an unknown field in the epoch, in ${name}`, 'unknown_field', t, d, p => { p.epoch.extra = 1 })
+  }
+  refuse('wraps for the person removed', 'invalid', four, remove(four, 'alice1', ['carol'], []), p => { p.epoch.wraps.push({ ...p.epoch.wraps[0], machine: machine('carol1').id }) })
+  refuse('wraps for a machine removed before', 'invalid', carolGone, rekey(carolGone, 'alice1'), p => { p.epoch.wraps.push({ ...p.epoch.wraps[0], machine: machine('carol1').id }) })
+  refuse('wraps without the new machine, in recover', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.epoch.wraps.pop() })
+  refuse('wraps with the machine that recover ends', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.epoch.wraps.push({ ...p.epoch.wraps[0], machine: machine('alice1').id }) })
+  refuse('genesis with epoch 2', 'invalid', null, genesisDraft(), p => { p.epoch.number = 2 })
+  refuse('genesis with no wrap', 'invalid', null, genesisDraft(), p => { p.epoch.wraps = [] })
+  refuse('a wrap whose nonce has 11 bytes', 'invalid', two, rekey(two, 'alice1'), p => { p.epoch.wraps[0].nonce = toB64(Buffer.alloc(11)) })
+
+  // the fields' own rules
+  refuse('a genesis that keeps 30 days', 'invalid', null, genesisDraft(), p => { p.retentionDays = 30 })
+  for (const [name, days] of [['29', 29], ['36501', 36501], ['30.5', 30.5], ['a string', '30'], ['0', 0]]) {
+    refuse(`settings ${name}`, 'invalid', two, settings(two, 'alice1', 30), p => { p.retentionDays = days })
+  }
+  refuse('settings with no retentionDays', 'invalid', two, settings(two, 'alice1', 30), p => { delete p.retentionDays })
+  refuse('another team\'s id', 'invalid', two, settings(two, 'alice1', 30), p => { p.team = zero32 })
+  refuse('a role that changes nothing', 'invalid', owners, promote(owners, 'alice1', 'bob'))
+  refuse('a demotion of a member', 'invalid', four, demote(four, 'alice1', 'bob', recovery2))
+  refuse('a role for an unknown person', 'invalid', two, promote(two, 'alice1', 'mallory'))
+  refuse('a role for a removed person', 'invalid', carolGone, promote(carolGone, 'alice1', 'carol'))
+  refuse('an unknown role', 'invalid', two, promote(two, 'alice1', 'bob'), p => { p.role = 'admin' })
+  refuse('a promotion with an epoch and recovery keys', 'invalid', four, promote(four, 'alice1', 'bob'), p => { Object.assign(p, copy({ epoch: rekey(four, 'alice1', recovery2).payload.epoch, recoveryKeys: recovery2.pub })) })
+  refuse('a promotion with an epoch', 'invalid', four, promote(four, 'alice1', 'bob'), p => { p.epoch = rekey(four, 'alice1').payload.epoch })
+  refuse('a promotion with recovery keys', 'invalid', four, promote(four, 'alice1', 'bob'), p => { p.recoveryKeys = recovery2.pub })
+  refuse('a demotion with no epoch', 'invalid', owners, demote(owners, 'alice1', 'bob', recovery2), p => { delete p.epoch })
+  refuse('a demotion with no recovery keys', 'invalid', owners, demote(owners, 'alice1', 'bob', recovery2), p => { delete p.recoveryKeys })
+  refuse('a remove of an owner with no recovery keys', 'invalid', owners, remove(owners, 'alice1', ['bob'], [], recovery2), p => { delete p.recoveryKeys })
+  refuse('a remove of a member with recovery keys', 'invalid', four, remove(four, 'alice1', ['carol'], []), p => { p.recoveryKeys = recovery2.pub })
+  refuse('a remove of an owner\'s machine with recovery keys', 'invalid', owners, remove(owners, 'alice1', [], ['bob2']), p => { p.recoveryKeys = recovery2.pub })
+  refuse('a remove of nobody', 'invalid', two, remove(two, 'alice1', [], []))
+  refuse('a remove with one person twice', 'invalid', four, remove(four, 'alice1', ['carol'], []), p => { p.persons.push(p.persons[0]) })
+  refuse('a remove with one machine twice', 'invalid', three, remove(three, 'alice1', [], ['bob2']), p => { p.machines.push(p.machines[0]) })
+  refuse('a remove with a machine beside its person', 'invalid', four, remove(four, 'alice1', ['carol'], []), p => { p.machines.push(machine('carol1').id) })
+  refuse('a remove of an unknown person', 'invalid', two, remove(two, 'alice1', ['mallory'], []))
+  refuse('a remove of a person already removed', 'invalid', carolGone, remove(carolGone, 'alice1', ['carol'], []))
+  refuse('a remove of an unknown machine', 'invalid', two, remove(two, 'alice1', [], ['mallory1']))
+  refuse('a remove of a machine already removed', 'invalid', lostSecond, remove(lostSecond, 'alice1', [], ['bob2']))
+  refuse('a remove whose persons is not a list', 'invalid', two, remove(two, 'alice1', ['bob'], []), p => { p.persons = p.persons[0] })
+  refuse('a name of 61 characters', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.person.name = 'a'.repeat(61) })
+  refuse('a label with a newline', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.label = 'Computer\n1' })
+  refuse('an empty team name', 'invalid', null, genesisDraft(), p => { p.teamName = '' })
+  refuse('an at that is not a time', 'invalid', two, settings(two, 'alice1', 30), p => { p.at = 'today' })
+  refuse('a seq that is not a whole number', 'invalid', two, settings(two, 'alice1', 30), p => { p.seq = String(p.seq) })
+
+  // recovery
+  refuse('recover by the old recovery key', 'unauthenticated', rekeyedNew, recover(rekeyedNew, 'alice', 'alice2', recovery3), (p, d) => { d.seed = recovery1.seed })
+  refuse('recover for a member', 'forbidden', two, recover(two, 'bob', 'bob2', recovery2))
+  refuse('recover for an unknown person', 'invalid', two, recover(two, 'mallory', 'mallory1', recovery2))
+  refuse('recover for a removed person', 'invalid', bobGone, recover(bobGone, 'bob', 'bob3', recovery3))
+  refuse('recover that misses an earlier machine', 'invalid', owners, recover(owners, 'bob', 'bob3', recovery2), p => { p.machines.pop() })
+  refuse('recover that lists a machine twice', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.machines.push(p.machines[0]) })
+  refuse('recover that lists another person\'s machine', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.machines.push(machine('bob1').id) })
+  refuse('recover that lists a machine already removed', 'invalid', recovered, recover(recovered, 'alice', 'alice3', recovery3), p => { p.machines.push(machine('alice1').id) })
+  refuse('recover with no machineSig', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), (p, d) => { d.machineSeed = null })
+  refuse('recover with another machine\'s machineSig', 'unauthenticated', two, recover(two, 'alice', 'alice2', recovery2), (p, d) => { d.machineSeed = actors.bob1.sign })
+  refuse('recover with no recovery keys', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { delete p.recoveryKeys })
+
+  // after the end, and versions
+  refuse('settings after team-deleted', 'team_deleted', deleted, settings(deleted, 'alice1', 30))
+  refuse('recover after team-deleted', 'team_deleted', deleted, recover(deleted, 'alice', 'alice2', recovery2))
+  refuse('a wrong seq after team-deleted', 'team_deleted', deleted, settings(deleted, 'alice1', 30), p => { p.seq += 5 })
+  refuse('an unknown type', 'unknown_type', two, settings(two, 'alice1', 30), p => { p.type = 'archive' })
+  refuse('an unknown field', 'unknown_field', two, settings(two, 'alice1', 30), p => { p.extra = 1 })
+  refuse('a field of another type', 'unknown_field', two, settings(two, 'alice1', 30), p => { p.persons = [] })
+  refuse('v 2', 'unknown_version', two, settings(two, 'alice1', 30), p => { p.v = 2 })
+  refuse('v 2 with a type and fields of its own', 'unknown_version', two, settings(two, 'alice1', 30), p => { p.v = 2; p.type = 'archive'; p.extra = 1 })
+  refuse('v that is not a number', 'invalid', two, settings(two, 'alice1', 30), p => { p.v = '1' })
+
+  // the order of the checks: two things wrong, and the first one is the answer
+  refuse('order: an unknown field before the seq', 'unknown_field', two, settings(two, 'alice1', 30), p => { p.extra = 1; p.seq += 1 })
+  refuse('order: a bad time before the signature', 'invalid', two, settings(two, 'alice1', 30), (p, d) => { p.at = 'today'; d.seed = actors.bob1.sign })
+  refuse('order: the seq before the signature', 'log_conflict', two, settings(two, 'alice1', 30), (p, d) => { p.seq += 1; d.seed = actors.bob1.sign })
+  refuse('order: the signature before the right', 'unauthenticated', two, settings(two, 'bob1', 30), (p, d) => { d.seed = actors.alice1.sign })
+  refuse('order: the right before the epoch', 'forbidden', two, rekey(two, 'bob1'), p => { p.epoch.number += 1 })
+  refuse('order: the right before who is removed', 'forbidden', two, remove(two, 'bob1', ['mallory'], []))
+  refuse('order: the invitation before its signature', 'invite_closed', two, join(two, 'bob', 'mallory1', 'mallory'), (p, d) => { d.seed = actors.bob1.sign })
+  refuse('order: the signature before the new ids', 'unauthenticated', invited, join(invited, 'bob', 'bob1', 'bob'), (p, d) => { p.person.id = person('alice').id; d.seed = actors.bob1.sign })
+
+  // sizes, by padding inside the JSON; signed over the padded bytes
+  function padded(name, reason, d, size) {
+    const text = JSON.stringify(d.payload)
+    const fill = size - Buffer.byteLength(text)
+    const bytes = text[0] + ' '.repeat(fill) + text.slice(1)
+    const data = Buffer.from(`${PREFIX}log\n${bytes}`)
+    const sig = toB64(ed25519Sign(ed25519FromSeed(fromB64(d.seed)).privateKey, data))
+    const payload = { $b64: { $concat: [text[0], { $repeat: [' ', fill] }, text.slice(1)] } }
+    addCase({ name, op: 'chain', in: { records: [...two.records.map(place), { payload, sig }] }, refuse: reason, at: two.records.length + 1 })
+  }
+  padded('a rekey of 720001 bytes', 'too_large', rekey(two, 'alice1'), 720001)
+  padded('a rekey of 720000 bytes, padded', 'invalid', rekey(two, 'alice1'), 720000)
+  padded('a settings of 4097 bytes', 'too_large', settings(two, 'alice1', 30), 4097)
+  padded('a settings of 4096 bytes, padded', 'invalid', settings(two, 'alice1', 30), 4096)
+  refuse('a payload that is not JSON', 'invalid', two, settings(two, 'alice1', 30), null, r => ({ ...r, payload: b64Text('{') }))
+  refuse('a payload that is a list', 'invalid', two, settings(two, 'alice1', 30), null, r => ({ ...r, payload: b64Text('[]') }))
+
+  // ---- readRecord: the shape alone, with no state and no signature looked at
+  const wire = signed({ ...settings(two, 'alice1', 30), seed: actors.bob1.sign })
+  addCase({ name: 'readRecord reads the shape and the hash', op: 'readRecord', in: { record: wire },
+    out: { record: settings(two, 'alice1', 30).payload, hash: toB64(sha256(fromB64(wire.payload))), bytes: wire.payload } })
+  addCase({ name: 'readRecord of an unknown field', op: 'readRecord', in: { record: signed({ seed: actors.alice1.sign, payload: { ...settings(two, 'alice1', 30).payload, extra: 1 } }) }, refuse: 'unknown_field' })
+
+  // ---- epochs
+  const team = two.st.team
+  const [a, b] = [machine('alice1'), machine('bob1')]
+  const held = [teamKey(1), null, teamKey(3)]
+  const random = randomFrom('makeEpoch')
+  const epoch3 = epochOf({ team, number: 3, machines: [a, b], recovery: recovery1.pub.box, keys: held, random })
+  const checks = [1, 2, 3].map(n => keyCheck(teamKey(n), n))
+  addCase({
+    name: 'makeEpoch 3, with epoch 2 not held: the new key is added as the last', op: 'makeEpoch',
+    in: { team, number: 3, key: toB64(teamKey(3)), keys: [toB64(teamKey(1)), null], machines: [a, b].map(m => ({ id: m.id, box: m.box })), recoveryBox: recovery1.pub.box, random: random.all() },
+    out: { epoch: epoch3 }
+  })
+  const first = genesisDraft().payload.epoch
+  const drawn = randomFrom('genesis')
+  for (const n of [32, 12, 32, 12]) drawn(n)
+  addCase({
+    name: 'makeEpoch 1, for a genesis', op: 'makeEpoch',
+    in: { team: 'genesis', number: 1, key: toB64(teamKey(1)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: drawn.all() },
+    out: { epoch: first }
+  })
+  const opens = (name, label, epoch, key, forTeam = team) =>
+    addCase({ name, op: 'openEpoch', in: { box: actors[label].box, machine: machine(label).id, team: forTeam, epoch }, out: { key: key && toB64(key) } })
+  opens('openEpoch, the first machine', 'alice1', epoch3, teamKey(3))
+  opens('openEpoch, the second machine', 'bob1', epoch3, teamKey(3))
+  opens('openEpoch of a genesis', 'alice1', first, teamKey(1), 'genesis')
+  opens('openEpoch with no wrap for it', 'carol1', epoch3, null)
+  opens('openEpoch in another team', 'alice1', epoch3, null, zero32)
+  const other = randomFrom('another key')
+  const wrongKey = { machine: a.id, ...wrapForBox(a.box, teamKey(9), aadMachine(team, 3, a.id), other(32), other(12)) }
+  opens('openEpoch of a wrap that holds another key', 'alice1', { ...epoch3, wraps: [wrongKey, epoch3.wraps[1]] }, null)
+  const shortKey = { machine: a.id, ...wrapForBox(a.box, teamKey(3).slice(0, 31), aadMachine(team, 3, a.id), other(32), other(12)) }
+  opens('openEpoch of a wrap that holds 31 bytes', 'alice1', { ...epoch3, wraps: [shortKey] }, null)
+  opens('openEpoch of a wrap of random bytes', 'alice1', { ...epoch3, wraps: [{ ...epoch3.wraps[0], ct: toB64(Buffer.concat([digest('r1'), digest('r2').slice(0, 16)])) }] }, null)
+  opens('openEpoch of a wrap with a small order eph', 'alice1', { ...epoch3, wraps: [{ ...epoch3.wraps[0], eph: zero32 }] }, null)
+  opens('openEpoch where the check is another', 'alice1', { ...epoch3, check: checks[0] }, null)
+  const opensAll = (name, first20, epoch, keys, sums = checks) =>
+    addCase({ name, op: 'openRecovery', in: { first20: toB64(first20), team, epoch, checks: sums }, out: { keys: keys.map(k => k && toB64(k)) } })
+  opensAll('openRecovery gives every key held', recovery1.first20, epoch3, held)
+  opensAll('openRecovery by another code', recovery2.first20, epoch3, [null, null, null])
+  opensAll('openRecovery where one key does not match its check', recovery1.first20, epoch3, [null, null, teamKey(3)], [checks[1], checks[1], checks[2]])
+  const short = randomFrom('short list')
+  opensAll('openRecovery of a list that is too short', recovery1.first20,
+    { ...epoch3, recoveryWrap: wrapForBox(recovery1.pub.box, packKeys(held.slice(0, 2)), aadRecovery(team, 3), short(32), short(12)) }, [null, null, null])
+
+  // ---- openInvites: used, revoked and older ones are out
+  let t = add(two, invite(two, 'alice1', 'old'))
+  t = add(t, rekey(t, 'alice1'))
+  t = add(t, invite(t, 'alice1', 'gone'))
+  t = add(t, revoke(t, 'alice1', 'gone'))
+  t = add(t, invite(t, 'alice1', 'carol'))
+  addCase({ name: 'openInvites gives only the open ones of this epoch', op: 'openInvites', in: { state: t.st }, out: { invites: [t.st.invites.at(-1)] } })
+
+  // the runner builds the state: every place taken, and a long history of epochs
+  addCase({ name: 'a rekey for 500 machines after 10000 epochs', op: 'largeEpoch', in: { persons: 100, machines: 500, epochs: 10000 }, out: { accepted: true, fits: true } })
+
+  return { actors, records: pool, cases }
 }
 
 // Write a file, checking in --check mode
