@@ -1,6 +1,6 @@
 # protocol/
 
-The formats that the plugin and its server agree on, the code that writes, reads and checks them, run by both, and the vectors. It imports nothing from outside, so it runs in Node, in Orca's worker and in Cloudflare Workers.
+The formats that the plugin and its server agree on, the code that writes, reads and checks them, run by both, and the vectors. It imports nothing from outside and uses only what Node, Orca's worker and Cloudflare Workers all have. Its imports carry no file extension, so plain Node needs a loader or a bundler; Orca and the server's build bring their own.
 
 **Not audited:** the algorithms are standard, their combination is ours, and nobody outside has reviewed it.
 
@@ -10,7 +10,9 @@ Binary values are base64url with no padding. A value has exactly one spelling: d
 
 A time is `YYYY-MM-DDTHH:MM:SS`, optionally a point and three digits, then `Z`. It is UTC, a date that exists, seconds from 00 to 59. Otherwise `invalid`.
 
-A payload is written in one way: no space between tokens, no name twice in an object, whole numbers in decimal digits, only the escapes JSON requires, in their short form, no byte order mark, valid UTF-8. The order of the fields is free. Otherwise `invalid`.
+A payload is written in one way: no space between tokens, no name twice in an object, every number whole, from 0 to 2^53 less 1, in decimal digits with no sign, only the escapes JSON requires, in their short form, no byte order mark, valid UTF-8. The order of the fields is free. Otherwise `invalid`. The numbers of a frame have the same bounds.
+
+A payload, a message's content, a frame and the body of a `POST` hold at most 16 levels of objects and lists, the outermost being the first. This is counted in the text, before anything walks the value. One more is `invalid`.
 
 A signature covers `craftar-communication/v1/<kind>`, a newline, then the payload bytes. `<kind>` is `log`, `message` or `auth`.
 
@@ -20,9 +22,9 @@ A signature covers `craftar-communication/v1/<kind>`, a newline, then the payloa
 |------|-----------|----------|-----------|
 | Machine signing key | Ed25519 | signs messages, log records and the connection | the machine |
 | Machine box key | X25519 | receives a new team key | the machine |
-| Team key `K(n)` | random 32 bytes | root of the epoch's message keys | every machine that remains after epoch `n` starts |
+| Team key `K(n)` | random 32 bytes | root of the epoch's message keys | every machine that remains after epoch `n` starts, whoever joins later, and whoever recovers the team |
 | Key check of `K(n)` | HKDF | proves a received key is the right one | public |
-| Message key | HKDF | one message | sender and recipient |
+| Message key | HKDF | one message | any machine that holds `K(n)`: what keeps a message from the other members is that the server hands it to its two persons only |
 | Invitation keys | HKDF | an Ed25519 seed that signs the entry, and an AES key | the invitation issuer and the person who joins |
 | Recovery keys | HKDF | an Ed25519 seed and an X25519 private key | whoever holds the recovery code |
 
@@ -41,6 +43,8 @@ Every HKDF uses SHA-256, the prefix `craftar-communication/v1/`, and outputs 32 
 Wrapping for a public box key: an ephemeral X25519 key pair; an AES key from HKDF(the shared secret, salt = ephemeral then recipient, `box-wrap`); AES-256-GCM with 12 byte nonce and 16 byte tag. An all zero shared secret is refused. On the wire: `{eph, nonce, ct}`.
 
 Weak public keys are refused: a small order Ed25519 key, or one not on the curve or not canonical; an X25519 key whose shared secret with any private key is all zero.
+
+An X25519 key, a wrap's `eph` included, has one spelling: its 32 bytes, read as a little endian number with the top bit counted, are less than 2^255 less 19. Otherwise `invalid`. In a log record, an `eph` in that form whose shared secret is all zero is accepted: that wrap opens for nobody, and the machine that got it says so.
 
 | What is encrypted | Associated data |
 |-------------------|-----------------|
@@ -83,11 +87,15 @@ Every payload has `v` (1), `type`, `team` (absent in `genesis`), `seq` (from 1, 
 
 A `machineSig` signs exactly what `sig` signs: the same payload bytes under the same `log` prefix.
 
+### An open invitation
+
+It is not used, not revoked, and of the current epoch. One of kind `machine` that someone else issued is open only while the person it names has no machine, so the first machine that enters closes the others. `openInvites` gives the open ones; expiry is left to the server. A `join` or an `invite-revoked` for one that is not open is `invite_closed`.
+
 ### Epoch
 
 `epoch` is `{number, check, wraps: [{machine, eph, nonce, ct}], recoveryWrap: {eph, nonce, ct}}`. `wraps` names every machine that remains, the new one included, exactly once.
 
-The key list in `recoveryWrap` is `K(1)` to `K(n)`, 32 bytes each, in order; 32 zero bytes stand for a key its author does not hold.
+The key list, in `recoveryWrap` and in the wrap of an invitation, is `K(1)` to `K(n)`, 32 bytes each, in order; 32 zero bytes stand for a key its author does not hold.
 
 ## Message
 
@@ -171,7 +179,7 @@ Address: `wss://<host>/v1/teams/<team id>`.
 | `removed` | the machine was removed |
 | `team_deleted` | the team was deleted |
 | `forbidden` | not allowed by this role or person |
-| `not_found` | the team or conversation is unknown |
+| `not_found` | the team is unknown, or the message id is unknown or another person's |
 | `invalid` | malformed or violates a rule |
 | `too_large` | exceeds a size limit |
 | `log_conflict` | `seq` or `prev` does not match |
@@ -180,9 +188,9 @@ Address: `wss://<host>/v1/teams/<team id>`.
 | `conversation_gone` | the conversation has expired |
 | `not_a_member` | the recipient is not a current member |
 | `clock` | the time is too far from the server's clock |
-| `invite_closed` | the invitation is used, revoked, expired or of an older epoch |
-| `code_invalid` | the operator's code is wrong or expired |
-| `limit_reached` | a rate or count limit was reached |
+| `invite_closed` | the invitation is used, revoked, expired (the server alone judges that) or of an older epoch, or it was made for a person who has a machine again |
+| `code_invalid` | the operator's code is wrong, expired, used or of another kind |
+| `limit_reached` | a limit of the team or the person was reached |
 | `rate_limited` | too many requests; `retryAfter` says how long |
 | `restoring` | the team's database is being restored |
 | `internal` | an error on the server |
@@ -191,6 +199,7 @@ Address: `wss://<host>/v1/teams/<team id>`.
 
 | What | Limit |
 |------|-------|
+| `LEVELS` | 16 |
 | `TEXT_BYTES` | 32,768 |
 | `TITLE_CHARS` | 200 |
 | `NAME_CHARS` | 60 |
@@ -219,17 +228,42 @@ Address: `wss://<host>/v1/teams/<team id>`.
 | `forbidden` | not allowed by this role or person |
 | `log_conflict` | `seq` or `prev` does not match |
 | `stale_epoch` | the message was made in an older epoch |
-| `invite_closed` | the invitation is used, revoked, expired or of an older epoch |
+| `invite_closed` | the invitation is used, revoked, expired (the server alone judges that) or of an older epoch, or it was made for a person who has a machine again |
 | `not_a_member` | the recipient is not a current member |
 | `unauthenticated` | the signature is wrong, or the machine is unknown |
-| `code_invalid` | the operator's code is wrong or expired |
+| `code_invalid` | the text is not a code of any kind, or was mistyped |
 | `team_deleted` | the team was deleted |
-| `unknown_version` | the `v` field is higher than supported |
+| `unknown_version` | `v` is a whole number other than 1 |
 | `unknown_type` | the record type is not known |
-| `unknown_field` | an extra field beside `payload` and `sig` |
+| `unknown_field` | an extra field, beside `payload` and `sig` or inside a payload |
 | `key_not_held` | the epoch's key is missing |
 | `head_ahead` | the message's `head.seq` is beyond the receiver's log |
 | `log_split` | the message's `head.hash` does not match the receiver's log |
+
+## What these functions do not check, and the caller must
+
+**The server:**
+
+- whether a record, a message or an operator's code was already stored, before any other check, so that a repeat gets the same answer;
+- the clock: `at` within 24 hours, except in `genesis`, and `expiresAt`; neither for a `lost` record;
+- that an invitation has not expired, before its key opens a connection or its `join` is taken;
+- the two persons of a conversation, that a message with no `inReplyTo` starts a new one, and `conversation_gone`;
+- that `wrap` comes with every `invite` that is not `lost`, and with nothing else;
+- that what a connection brings is its own: a record's `by`, a message's `from.machine`, the invitation of a `join`;
+- in `auth`: the nonce, the team, the host, and the signature against the key that the role names;
+- an operator's code: that it exists, is in time, and is of the kind asked for, since `codeHash` does not cover the kind;
+- the limits of persons, machines, invitations, records and messages.
+
+**The plugin:**
+
+- that a message did not arrive after the event that removed its sender's machine;
+- the two persons of the conversation, as far as it holds the earlier messages;
+- that the content opens: `checkReceived` never decrypts, so nothing is shown before `openMessage` answers;
+- that a failure to read one message refuses that message only, and the next one is read;
+- that a failure of the key store refuses nothing: the item is read again when the store answers;
+- that a log is never replaced by a shorter one, and that the team id of an invitation or of a recovery code is the one it reads.
+
+Both: a failure that is not a `Refused` is a fault of the reader. It is that item's refusal, and never ends anything else.
 
 ## Vectors
 
@@ -240,6 +274,8 @@ Run them from the repository:
 ```
 orca-ide plugin test .
 ```
+
+`orca-ide` is the name of Orca's command on Linux; elsewhere it is `orca`.
 
 Regenerate them:
 
@@ -267,7 +303,7 @@ A case is `{name, op, in, out}` or `{name, op, in, refuse}`.
 | `refuse` | the expected refusal reason |
 | `at` | for `chain`: the place of the refused record |
 | `n` | for frames: the `n` that the refusal carries |
-| `where` | for `head_ahead`: `signed` or `unsigned` |
+| `where` | what was refused, where a case names it; for `head_ahead`, `signed` or `unsigned` |
 
 `log.json` also has `records`: a number in a chain's `records` is a place in that list.
 
