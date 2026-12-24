@@ -84,14 +84,42 @@ export function shown(s: string): string {
   // Collapse runs of more than 20 spaces
   marked = marked.replace(/ {21,}/g, (match) => `[${match.length} spaces]`)
   
-  // Collapse runs of more than 5 empty lines (6+ consecutive newlines)
-  // 6 newlines = 5 empty lines between content
-  marked = marked.replace(/\n{7,}/g, (match) => {
-    const emptyLines = match.length - 1
-    return `\n[${emptyLines} empty lines]\n`
-  })
+  // Collapse runs of more than 5 empty lines
+  // Work on lines, not on count of newlines
+  const lines = marked.split('\n')
+  const result: string[] = []
+  let emptyCount = 0
   
-  return marked
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line === '') {
+      emptyCount++
+    } else {
+      // We hit a non-empty line, flush any empty lines
+      if (emptyCount > 5) {
+        // Replace with [N empty lines] on its own line
+        result.push(`[${emptyCount} empty lines]`)
+      } else {
+        // Keep the empty lines as is
+        for (let j = 0; j < emptyCount; j++) {
+          result.push('')
+        }
+      }
+      emptyCount = 0
+      result.push(line)
+    }
+  }
+  
+  // Handle trailing empty lines
+  if (emptyCount > 5) {
+    result.push(`[${emptyCount} empty lines]`)
+  } else {
+    for (let j = 0; j < emptyCount; j++) {
+      result.push('')
+    }
+  }
+  
+  return result.join('\n')
 }
 
 // ----- quoted -----
@@ -106,14 +134,11 @@ export function quoted(name: string): string {
 /**
  * Computes the skeleton of a string for confusable detection (UTS 39).
  * Process: NFD normalize, apply confusable mappings, NFD normalize again.
- * Also case-folded with toLowerCase first.
+ * No case folding - skeleton preserves case.
  */
 export function skeleton(s: string): string {
-  // Case fold first
-  let result = s.toLowerCase()
-  
-  // NFD normalize
-  result = result.normalize('NFD')
+  // NFD normalize (no case folding)
+  let result = s.normalize('NFD')
   
   // Apply confusable mappings
   let mapped = ''
@@ -179,7 +204,7 @@ function isNameSafe(name: string, shownName: string): boolean {
 /**
  * Computes addresses for all people.
  * A person gets a short id when:
- * - Their name equals or is confusable to another's (equal skeleton)
+ * - Their name equals or is confusable to another's (share one of skeleton(s), skeleton(s).toLowerCase(), skeleton(s.toLowerCase()))
  * - Their name fails the safe characters check
  * - Their name is 'person' (case insensitive)
  * - shown(name) differs from name (has invisible characters)
@@ -191,25 +216,45 @@ export function addresses(people: Named[]): Map<string, Address> {
   
   // First pass: determine which people need short ids
   const needsShortId = new Set<string>()
+  
+  // For confusable detection, we track three skeleton variants per person
+  // Two names are confusable if they share ANY of:
+  // - skeleton(s)
+  // - skeleton(s).toLowerCase()
+  // - skeleton(s.toLowerCase())
   const skeletons = new Map<string, string[]>() // skeleton -> list of ids
+  const skeletonsLower = new Map<string, string[]>() // skeleton(s).toLowerCase() -> list of ids
+  const skeletonsOfLower = new Map<string, string[]>() // skeleton(s.toLowerCase()) -> list of ids
   
   for (const person of people) {
     const shownName = shown(person.name)
     const skel = skeleton(person.name)
+    const skelLower = skel.toLowerCase()
+    const skelOfLower = skeleton(person.name.toLowerCase())
     
     // Check if name is safe
     if (!isNameSafe(person.name, shownName)) {
       needsShortId.add(person.id)
     }
     
-    // Track skeletons for confusable detection
+    // Track all three skeleton variants for confusable detection
     if (!skeletons.has(skel)) {
       skeletons.set(skel, [])
     }
     skeletons.get(skel)!.push(person.id)
+    
+    if (!skeletonsLower.has(skelLower)) {
+      skeletonsLower.set(skelLower, [])
+    }
+    skeletonsLower.get(skelLower)!.push(person.id)
+    
+    if (!skeletonsOfLower.has(skelOfLower)) {
+      skeletonsOfLower.set(skelOfLower, [])
+    }
+    skeletonsOfLower.get(skelOfLower)!.push(person.id)
   }
   
-  // Mark all people with confusable names
+  // Mark all people with confusable names (any of the three matches)
   for (const [, ids] of skeletons) {
     if (ids.length > 1) {
       for (const id of ids) {
@@ -217,23 +262,32 @@ export function addresses(people: Named[]): Map<string, Address> {
       }
     }
   }
+  for (const [, ids] of skeletonsLower) {
+    if (ids.length > 1) {
+      for (const id of ids) {
+        needsShortId.add(id)
+      }
+    }
+  }
+  for (const [, ids] of skeletonsOfLower) {
+    if (ids.length > 1) {
+      for (const id of ids) {
+        needsShortId.add(id)
+      }
+    }
+  }
   
-  // Check for names that look like short ids (name could be confused with id:name)
+  // Check for names that start with 'id:' (need short id to avoid confusion with id: prefix)
   for (const person of people) {
     // If name starts with 'id:' it needs a short id
     if (person.name.toLowerCase().startsWith('id:')) {
       needsShortId.add(person.id)
     }
-    
-    // If name matches another person's id prefix, mark both
-    for (const other of people) {
-      if (person.id === other.id) continue
-      // If person's name equals the start of other's id, person needs short id
-      if (other.id.startsWith(person.name)) {
-        needsShortId.add(person.id)
-      }
-    }
   }
+  
+  // Note: A name that equals another person's id prefix does NOT need a short id.
+  // The name is used as quoted "name", and findPerson('name') finds the person by name.
+  // findPerson('id:name') would find the person by id prefix, but that's the user's choice.
   
   // Compute short ids for those who need them
   // Short id is first 4 chars of id, extended until unique among all people
@@ -292,9 +346,11 @@ export function findPerson(
     return 'placeholder'
   }
   
-  // Check for id: prefix
+  // Check for id: prefix (must have at least 4 characters after)
   if (to.startsWith('id:')) {
     const shortId = to.slice(3)
+    // id: with fewer than 4 characters is 'none'
+    if (shortId.length < 4) return 'none'
     const matches = people.filter((p) => p.id.startsWith(shortId))
     if (matches.length === 0) return 'none'
     if (matches.length > 1) return 'two'
@@ -380,13 +436,31 @@ export function parts(s: string, room: number): { text: string; cut: boolean }[]
             cutPoint-- // Don't split after high surrogate
           }
           
-          // Don't cut inside a [U+XXXX] mark - check if we're in one
-          // Look backwards for '[U+' and check if we're before the closing ']'
-          const beforeCut = remaining.slice(Math.max(0, cutPoint - 10), cutPoint)
-          const markStart = beforeCut.lastIndexOf('[U+')
-          if (markStart !== -1 && !beforeCut.slice(markStart).includes(']')) {
-            // We're inside a mark, cut before it
-            cutPoint = cutPoint - (beforeCut.length - markStart)
+          // Don't cut inside any of our marks:
+          // - [U+XXXX] with 4 to 6 hex digits
+          // - [N spaces] where N is a number
+          // - [N empty lines] where N is a number
+          const beforeCut = remaining.slice(Math.max(0, cutPoint - 20), cutPoint)
+          
+          // Check for [U+XXXX] marks
+          const uMarkStart = beforeCut.lastIndexOf('[U+')
+          if (uMarkStart !== -1 && !beforeCut.slice(uMarkStart).includes(']')) {
+            // We're inside a [U+XXXX] mark, cut before it
+            cutPoint = cutPoint - (beforeCut.length - uMarkStart)
+          }
+          
+          // Check for [N spaces] marks
+          const spacesMatch = beforeCut.match(/\[\d+ ?s?p?a?c?e?s?$/)
+          if (spacesMatch) {
+            // We're inside a [N spaces] mark, cut before it
+            cutPoint = cutPoint - spacesMatch[0].length
+          }
+          
+          // Check for [N empty lines] marks
+          const emptyMatch = beforeCut.match(/\[\d+ ?e?m?p?t?y? ?l?i?n?e?s?$/)
+          if (emptyMatch) {
+            // We're inside a [N empty lines] mark, cut before it
+            cutPoint = cutPoint - emptyMatch[0].length
           }
           
           if (cutPoint <= 0) cutPoint = 1 // Always cut at least 1 char

@@ -19,7 +19,3 @@ for (const part of parts) {
 export function getConfusable(codePoint: number): string | undefined {
   return confusablesMap.get(codePoint)
 }
-
-export function hasConfusable(codePoint: number): boolean {
-  return confusablesMap.has(codePoint)
-}

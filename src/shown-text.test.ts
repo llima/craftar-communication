@@ -193,6 +193,43 @@ test('shown replaces 7 empty lines with [7 empty lines] on its own line', () => 
   assert.equal(result, 'a\n[7 empty lines]\nb')
 })
 
+test('shown handles 6 empty lines at the very start of text', () => {
+  // 6 empty lines at start means 6 newlines before content
+  // Split: ['', '', '', '', '', '', 'content'] = 6 empty + 1 content
+  const sixEmptyStart = '\n\n\n\n\n\n'
+  const result = shown(sixEmptyStart + 'content')
+  assert.equal(result, '[6 empty lines]\ncontent')
+})
+
+test('shown handles 6 empty lines at the very end of text', () => {
+  // 6 empty lines at end means 6 newlines after content
+  // Split: ['content', '', '', '', '', '', ''] = 1 content + 6 empty
+  const sixEmptyEnd = '\n\n\n\n\n\n'
+  const result = shown('content' + sixEmptyEnd)
+  assert.equal(result, 'content\n[6 empty lines]')
+})
+
+test('shown handles text with only 6 empty lines', () => {
+  // 6 newlines = 7 empty strings when split = 7 empty lines
+  const sixNewlines = '\n\n\n\n\n\n'
+  const result = shown(sixNewlines)
+  assert.equal(result, '[7 empty lines]')
+})
+
+test('shown leaves 5 empty lines at start untouched', () => {
+  // 5 empty lines at start = 5 newlines before content
+  const fiveEmptyStart = '\n\n\n\n\n'
+  const result = shown(fiveEmptyStart + 'content')
+  assert.equal(result, fiveEmptyStart + 'content')
+})
+
+test('shown leaves 5 empty lines at end untouched', () => {
+  // 5 empty lines at end = 5 newlines after content
+  const fiveEmptyEnd = '\n\n\n\n\n'
+  const result = shown('content' + fiveEmptyEnd)
+  assert.equal(result, 'content' + fiveEmptyEnd)
+})
+
 test('shown keeps spaces at the start of a line', () => {
   const result = shown('   indented')
   assert.equal(result, '   indented')
@@ -226,8 +263,15 @@ test('skeleton of Cyrillic A followed by na equals skeleton of Ana', () => {
   assert.equal(skeleton('\u0410na'), skeleton('Ana'))
 })
 
-test('skeleton is case insensitive', () => {
-  assert.equal(skeleton('ANA'), skeleton('ana'))
+test('skeleton preserves case', () => {
+  // skeleton no longer changes case - ANA and ana have different skeletons
+  assert.notEqual(skeleton('ANA'), skeleton('ana'))
+})
+
+test('skeleton of capital I and small L are equal due to confusable', () => {
+  // 'I' maps to 'l' in confusables, so skeleton('Ian') = skeleton('lan')
+  // This is correct - they are confusable
+  assert.equal(skeleton('Ian'), skeleton('lan'))
 })
 
 test('skeleton normalizes accents via NFD', () => {
@@ -261,6 +305,72 @@ test('addresses gives short id when names differ only by case', () => {
   const addr2 = addrs.get('def67890')!
   assert.ok(addr1.short !== null, 'Ana should have short id')
   assert.ok(addr2.short !== null, 'ana should have short id')
+})
+
+test('addresses gives short id for Ian and lan (capital I and small L)', () => {
+  // capital I and small L are confusable via skeleton(s).toLowerCase()
+  const people: Named[] = [
+    { id: 'abc12345', name: 'Ian' },
+    { id: 'def67890', name: 'lan' },
+  ]
+  const addrs = addresses(people)
+  const addr1 = addrs.get('abc12345')!
+  const addr2 = addrs.get('def67890')!
+  assert.ok(addr1.short !== null, 'Ian should have short id')
+  assert.ok(addr2.short !== null, 'lan should have short id')
+})
+
+test('addresses gives short id for Ana and ANA', () => {
+  const people: Named[] = [
+    { id: 'abc12345', name: 'Ana' },
+    { id: 'def67890', name: 'ANA' },
+  ]
+  const addrs = addresses(people)
+  const addr1 = addrs.get('abc12345')!
+  const addr2 = addrs.get('def67890')!
+  assert.ok(addr1.short !== null, 'Ana should have short id')
+  assert.ok(addr2.short !== null, 'ANA should have short id')
+})
+
+test('addresses gives short id for Ana and Cyrillic A in either case', () => {
+  // \u0410 is Cyrillic Capital A, \u0430 is Cyrillic small a
+  const people: Named[] = [
+    { id: 'abc12345', name: 'Ana' },
+    { id: 'def67890', name: '\u0410na' }, // Cyrillic capital A
+  ]
+  const addrs = addresses(people)
+  assert.ok(addrs.get('abc12345')!.short !== null, 'Latin Ana should have short id')
+  assert.ok(addrs.get('def67890')!.short !== null, 'Cyrillic Ana should have short id')
+  
+  // Also with small Cyrillic a
+  const people2: Named[] = [
+    { id: 'abc12345', name: 'ana' },
+    { id: 'def67890', name: '\u0430na' }, // Cyrillic small a
+  ]
+  const addrs2 = addresses(people2)
+  assert.ok(addrs2.get('abc12345')!.short !== null, 'Latin ana should have short id')
+  assert.ok(addrs2.get('def67890')!.short !== null, 'Cyrillic ana should have short id')
+})
+
+test('addresses gives short id for PAUL and Cyrillic P capitals', () => {
+  // \u0420 is Cyrillic Capital P (looks like Latin P)
+  const people: Named[] = [
+    { id: 'abc12345', name: 'PAUL' },
+    { id: 'def67890', name: '\u0420AUL' }, // Cyrillic P
+  ]
+  const addrs = addresses(people)
+  assert.ok(addrs.get('abc12345')!.short !== null, 'PAUL should have short id')
+  assert.ok(addrs.get('def67890')!.short !== null, 'Cyrillic PAUL should have short id')
+})
+
+test('addresses gives no short id for Ana and Ben (not confusable)', () => {
+  const people: Named[] = [
+    { id: 'abc12345', name: 'Ana' },
+    { id: 'def67890', name: 'Ben' },
+  ]
+  const addrs = addresses(people)
+  assert.equal(addrs.get('abc12345')!.short, null, 'Ana should not have short id')
+  assert.equal(addrs.get('def67890')!.short, null, 'Ben should not have short id')
 })
 
 test('addresses gives short id for confusable names', () => {
@@ -432,15 +542,38 @@ test('addresses gives short id for name id:7kq2', () => {
   assert.ok(addr.short !== null, 'name starting with id: should have short id')
 })
 
-test('addresses gives short id when one name is 7kq2 and another id starts with 7kq2', () => {
+test('addresses gives to with quoted name for person named 7kq2 beside one whose id begins with 7kq2', () => {
+  // A name that is the beginning of another's id does NOT need a short id
+  // The name 7kq2 is used as "7kq2" (quoted), and findPerson('7kq2') finds this person
   const people: Named[] = [
     { id: '7kq2abcd', name: 'Ben' },
     { id: 'xyz12345', name: '7kq2' },
   ]
   const addrs = addresses(people)
   const addr = addrs.get('xyz12345')!
-  // The name 7kq2 could be confused with id:7kq2, so it needs a short id
-  assert.ok(addr.short !== null, '7kq2 name should have short id when another id starts with it')
+  // The name should be quoted, not id:
+  assert.equal(addr.to, '"7kq2"')
+  assert.equal(addr.short, null, '7kq2 name should not need short id')
+})
+
+test('findPerson finds person named 7kq2 when searching for 7kq2', () => {
+  const people: Named[] = [
+    { id: '7kq2abcd', name: 'Ben' },
+    { id: 'xyz12345', name: '7kq2' },
+  ]
+  // findPerson('7kq2') should find the person named '7kq2', not search by id
+  const result = findPerson(people, '7kq2')
+  assert.deepEqual(result, { id: 'xyz12345' })
+})
+
+test('findPerson with id:7kq2 finds the person whose id starts with 7kq2', () => {
+  const people: Named[] = [
+    { id: '7kq2abcd', name: 'Ben' },
+    { id: 'xyz12345', name: '7kq2' },
+  ]
+  // id:7kq2 finds the person with id starting with 7kq2
+  const result = findPerson(people, 'id:7kq2')
+  assert.deepEqual(result, { id: '7kq2abcd' })
 })
 
 // ----- findPerson tests -----
@@ -486,6 +619,48 @@ test('findPerson returns none for 7kq2 without id: prefix', () => {
   ]
   // 7kq2 alone should not match the id, only names
   const result = findPerson(people, '7kq2')
+  assert.equal(result, 'none')
+})
+
+test('findPerson returns none for id: with no characters after', () => {
+  const people: Named[] = [
+    { id: 'abc12345', name: 'Ana' },
+  ]
+  const result = findPerson(people, 'id:')
+  assert.equal(result, 'none')
+})
+
+test('findPerson returns none for id: with fewer than 4 characters (team of one)', () => {
+  const people: Named[] = [
+    { id: 'abc12345', name: 'Ana' },
+  ]
+  assert.equal(findPerson(people, 'id:a'), 'none')
+  assert.equal(findPerson(people, 'id:ab'), 'none')
+  assert.equal(findPerson(people, 'id:abc'), 'none')
+  // 4 characters is the minimum
+  assert.deepEqual(findPerson(people, 'id:abc1'), { id: 'abc12345' })
+})
+
+test('findPerson returns none for id: with fewer than 4 characters (team of three)', () => {
+  const people: Named[] = [
+    { id: 'abc12345', name: 'Ana' },
+    { id: 'def67890', name: 'Ben' },
+    { id: 'ghi11111', name: 'Cal' },
+  ]
+  assert.equal(findPerson(people, 'id:a'), 'none')
+  assert.equal(findPerson(people, 'id:ab'), 'none')
+  assert.equal(findPerson(people, 'id:abc'), 'none')
+  // 4 characters is the minimum
+  assert.deepEqual(findPerson(people, 'id:abc1'), { id: 'abc12345' })
+})
+
+test('findPerson treats ID:7kq2 as a name, not an id prefix', () => {
+  // ID: (uppercase) is not the id: prefix, it's a name lookup
+  const people: Named[] = [
+    { id: '7kq2abcd', name: 'Ana' },
+  ]
+  // 'ID:7kq2' is a name, which nobody has, so 'none'
+  const result = findPerson(people, 'ID:7kq2')
   assert.equal(result, 'none')
 })
 
@@ -582,6 +757,149 @@ test('parts of line exactly room long returns single part not cut', () => {
   assert.equal(result.length, 1)
   assert.equal(result[0].cut, false)
   assert.equal(result[0].text, line)
+})
+
+test('parts never cuts inside [U+XXXX] mark (4 digits)', () => {
+  // Create a line that would need to be cut, with [U+200B] at positions near the cut
+  const room = 50
+  const prefix = 'a'.repeat(20)
+  const mark = '[U+200B]'
+  const suffix = 'b'.repeat(30)
+  const line = prefix + mark + suffix // 20 + 8 + 30 = 58 chars
+  
+  // Test cut before mark
+  const result1 = parts(prefix + mark + suffix, room)
+  for (const part of result1) {
+    // No part should end with an incomplete mark
+    assert.ok(!part.text.endsWith('[U+'), 'should not cut after [U+')
+    assert.ok(!part.text.endsWith('[U+2'), 'should not cut after [U+2')
+    assert.ok(!part.text.endsWith('[U+20'), 'should not cut after [U+20')
+    assert.ok(!part.text.endsWith('[U+200'), 'should not cut after [U+200')
+    assert.ok(!part.text.endsWith('[U+200B'), 'should not cut after [U+200B')
+  }
+})
+
+test('parts never cuts inside [U+XXXXX] mark (5 digits)', () => {
+  const room = 50
+  const prefix = 'a'.repeat(20)
+  const mark = '[U+E0041]'
+  const suffix = 'b'.repeat(30)
+  const line = prefix + mark + suffix
+  
+  const result = parts(line, room)
+  for (const part of result) {
+    assert.ok(!part.text.endsWith('[U+'), 'should not cut after [U+')
+    assert.ok(!part.text.endsWith('[U+E'), 'should not cut after [U+E')
+    assert.ok(!part.text.endsWith('[U+E0'), 'should not cut after [U+E0')
+    assert.ok(!part.text.endsWith('[U+E00'), 'should not cut after [U+E00')
+    assert.ok(!part.text.endsWith('[U+E004'), 'should not cut after [U+E004')
+    assert.ok(!part.text.endsWith('[U+E0041'), 'should not cut after [U+E0041')
+  }
+})
+
+test('parts never cuts inside [U+XXXXXX] mark (6 digits)', () => {
+  const room = 50
+  const prefix = 'a'.repeat(20)
+  const mark = '[U+10FFFF]'
+  const suffix = 'b'.repeat(30)
+  const line = prefix + mark + suffix
+  
+  const result = parts(line, room)
+  for (const part of result) {
+    assert.ok(!part.text.endsWith('[U+'), 'should not cut after [U+')
+    assert.ok(!part.text.endsWith('[U+1'), 'should not cut after [U+1')
+    assert.ok(!part.text.endsWith('[U+10'), 'should not cut after [U+10')
+    assert.ok(!part.text.endsWith('[U+10F'), 'should not cut after [U+10F')
+    assert.ok(!part.text.endsWith('[U+10FF'), 'should not cut after [U+10FF')
+    assert.ok(!part.text.endsWith('[U+10FFF'), 'should not cut after [U+10FFF')
+    assert.ok(!part.text.endsWith('[U+10FFFF'), 'should not cut after [U+10FFFF')
+  }
+})
+
+test('parts never cuts inside [N spaces] mark', () => {
+  const room = 50
+  const prefix = 'a'.repeat(15)
+  const mark = '[25 spaces]'
+  const suffix = 'b'.repeat(30)
+  const line = prefix + mark + suffix
+  
+  const result = parts(line, room)
+  for (const part of result) {
+    // Should not cut inside the mark
+    assert.ok(!part.text.match(/\[[\d]+ space$/), 'should not cut inside [N spaces]')
+    assert.ok(!part.text.match(/\[[\d]+ spaces$/), 'should not cut before closing ]')
+    assert.ok(!part.text.endsWith('[25'), 'should not cut after [25')
+    assert.ok(!part.text.endsWith('[25 '), 'should not cut after [25 ')
+    assert.ok(!part.text.endsWith('[25 s'), 'should not cut after [25 s')
+  }
+})
+
+test('parts never cuts inside [N empty lines] mark', () => {
+  const room = 50
+  const prefix = 'a'.repeat(15)
+  const mark = '[10 empty lines]'
+  const suffix = 'b'.repeat(30)
+  const line = prefix + mark + suffix
+  
+  const result = parts(line, room)
+  for (const part of result) {
+    // Should not cut inside the mark
+    assert.ok(!part.text.match(/\[[\d]+ empty$/), 'should not cut inside [N empty lines]')
+    assert.ok(!part.text.match(/\[[\d]+ empty lines$/), 'should not cut before closing ]')
+    assert.ok(!part.text.endsWith('[10'), 'should not cut after [10')
+    assert.ok(!part.text.endsWith('[10 '), 'should not cut after [10 ')
+    assert.ok(!part.text.endsWith('[10 e'), 'should not cut after [10 e')
+  }
+})
+
+test('parts handles mark at every offset around the cut for long line', () => {
+  // For each mark type, test with the mark starting at various positions around the cut point
+  const room = 60
+  const maxChars = room - 3 - 11 // 46 chars max before cut
+  
+  const marks = ['[U+200B]', '[U+E0041]', '[U+10FFFF]', '[25 spaces]', '[10 empty lines]']
+  
+  for (const mark of marks) {
+    // Test mark starting at positions: cut-10 to cut+5
+    for (let offset = -10; offset <= 5; offset++) {
+      const startPos = maxChars + offset - mark.length
+      if (startPos < 0) continue
+      
+      const prefix = 'a'.repeat(startPos)
+      const suffix = 'b'.repeat(80)
+      const line = prefix + mark + suffix
+      
+      const result = parts(line, room)
+      const joined = result.map((p, i) => {
+        if (i > 0 && result[i - 1].cut) return p.text
+        return (i > 0 ? '\n' : '') + p.text
+      }).join('')
+      
+      // Verify the joined result equals the input (not on per-line basis since this is a single line)
+      let reconstructed = ''
+      for (let i = 0; i < result.length; i++) {
+        if (i > 0 && !result[i - 1].cut) {
+          reconstructed += '\n'
+        }
+        reconstructed += result[i].text
+      }
+      assert.equal(reconstructed, line, `mark ${mark} at offset ${offset} should reconstruct correctly`)
+      
+      // Check no part ends inside the mark
+      for (const part of result) {
+        if (part.cut) {
+          // The cut part should not end inside any of our marks
+          const text = part.text
+          // Check for incomplete [U+XXXX] marks
+          assert.ok(!text.match(/\[U\+[0-9A-F]{0,5}$/), `part should not end inside [U+XXXX]: "${text.slice(-15)}"`)
+          // Check for incomplete [N spaces] marks
+          assert.ok(!text.match(/\[\d+ ?s?p?a?c?e?s?$/), `part should not end inside [N spaces]: "${text.slice(-15)}"`)
+          // Check for incomplete [N empty lines] marks
+          assert.ok(!text.match(/\[\d+ ?e?m?p?t?y? ?l?i?n?e?s?$/), `part should not end inside [N empty lines]: "${text.slice(-20)}"`)
+        }
+      }
+    }
+  }
 })
 
 // ----- shell safety tests for addresses.to -----
