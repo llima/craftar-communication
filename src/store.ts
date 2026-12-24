@@ -1,11 +1,12 @@
 // What this computer keeps (Spec 69 section 7.2): every entry sealed by the vault but `setup`, within the limits of Orca's storage.
 //
 // One queue writes. A job knows what the disk has, since every job before it ended, and undoes only its own change.
+// A write that failed may have taken effect: its entry is made again as it should be, or deleted, before anything else is written.
 
 import type { StorageApi } from 'orca'
-import { utf8, fromUtf8, type Signed } from '../protocol/index'
+import { fromUtf8, RECORD_BYTES, utf8, type Signed } from '../protocol/index'
 import type { Table } from './deliveries'
-import { hostCall, Queue, StoreFailed } from './host'
+import { HostStore, Queue, StoreFailed } from './host'
 import type { LogEvent } from './log'
 import type { Recorded } from './setup'
 import type { Vault } from './vault'
@@ -20,6 +21,9 @@ const PAGE = 180_000
 /** Orca's 5 MiB, less a margin for how it counts */
 const ALL = 5 * 1024 * 1024 - 64 * 1024
 const MESSAGES = 4 * 1024 * 1024
+/** One more record of the log, the largest there can be, once sealed */
+const RECORD = Math.ceil((RECORD_BYTES * 4) / 3) + 1_024
+const ERASING = 'erasing'
 
 export type Blob<T> = { get(): T | null; put(value: T | null): Promise<void> }
 export type Cards = { setup: boolean; rule: boolean; update: string | null }
@@ -73,8 +77,8 @@ export class Store {
       },
     }
     this.setup = {
-      load: () => this.disk.queue.run(async () => (await hostCall(() => storage.get('setup'))) as Recorded | null),
-      save: (r) => this.disk.queue.run(() => hostCall(() => (r ? storage.set('setup', r) : storage.delete('setup')))),
+      load: () => this.disk.queue.run(async () => (await this.disk.host.read(() => storage.get('setup'))) as Recorded | null),
+      save: (r) => this.disk.queue.run(() => this.disk.host.write(() => (r ? storage.set('setup', r) : storage.delete('setup')))),
     }
   }
 
@@ -83,21 +87,30 @@ export class Store {
     return this.disk.queue.run(async () => (await this.disk.names()).length > 0)
   }
 
-  /** Reads every entry once, after the vault is ready. When Orca refuses a read nothing is open, and it may be called again. */
-  open(): Promise<void> {
+  /** Reads every entry once, after the vault is ready. When Orca refuses a read nothing is open, and it may be called again.
+   * `erased`: the person had erased this copy and a stop cut it. It is done now, and the vault's turn comes. */
+  open(): Promise<'open' | 'erased'> {
     return this.disk.queue.run(async () => {
       this.clear()
+      if (!this.disk.host.settled()) throw new StoreFailed()
+      if ((await this.disk.names()).includes(ERASING)) {
+        await this.disk.empty()
+        return 'erased'
+      }
       try {
         const read = await this.disk.load()
         for (const [name, t] of this.tables) t.load(read.filter((e) => e.name === name))
-        for (const [name, b] of this.blobs) await b.load(read.filter((e) => e.name === name))
+        for (const [name, b] of this.blobs) b.load(read.filter((e) => e.name === name))
         this.kept.load(read.filter((e) => e.name === 'messages'))
         this.disk.ready = true
       } catch {
         this.clear()
         throw new StoreFailed()
       }
+      // What a stop left behind
+      await this.disk.repair().catch(() => {})
       if (anyLost(this.disk.broken)) this.disk.log('store_failed')
+      return 'open'
     })
   }
 
@@ -129,17 +142,15 @@ export class Store {
   erase(): Promise<void> {
     return this.disk.queue.run(async () => {
       this.clear()
-      let failed = false
-      for (const entry of await this.disk.names()) await this.disk.delete(entry).catch(() => (failed = true))
       this.dismissed = { setup: false, rule: false, update: null }
-      if (failed) throw new StoreFailed()
+      await this.disk.empty()
     })
   }
 
   private clear(): void {
     this.disk.ready = false
     for (const t of this.tables.values()) t.load([])
-    for (const b of this.blobs.values()) b.clear()
+    for (const b of this.blobs.values()) b.load([])
     this.kept.load([])
   }
 }
@@ -152,10 +163,15 @@ type Entry = { name: string; entry: string; at: number[]; plain: string | null }
 /** The entries as they are on the disk. Its methods are called by the job that runs, never beside one. */
 class Disk {
   readonly queue = new Queue()
+  readonly host = new HostStore()
   readonly broken = new Set<string>()
+  /** Entries that may not be as they should: their last write failed, or a stop left them */
+  readonly doubtful = new Set<string>()
+  /** What each entry should hold, by the name it begins with; `null` when it should not be there */
+  readonly truth = new Map<string, (entry: string) => string | null>()
   readonly log: (event: LogEvent) => void
   ready = false
-  /** Lets messages leave until this many bytes fit */
+  /** Lets messages leave until this many bytes fit, or throws and lets none leave */
   room: (bytes: number) => Promise<void> = async () => {}
   private readonly storage: StorageApi
   private readonly vault: Vault
@@ -171,24 +187,47 @@ class Disk {
     return this.queue.run(async () => {
       if (!this.ready) throw new StoreFailed()
       try {
+        await this.repair()
         return await work()
       } catch {
         this.log('store_failed')
+        // At once when Orca lets it: a stop could come before the next one
+        await this.repair().catch(() => {})
         throw new StoreFailed()
       }
     })
   }
 
   async names(): Promise<string[]> {
-    return (await hostCall(() => this.storage.keys())).filter((k) => place(k) !== null)
+    return (await this.host.read(() => this.storage.keys())).filter((k) => k === ERASING || place(k) !== null)
+  }
+
+  async repair(): Promise<void> {
+    const wrong = [...this.doubtful].map((entry) => ({ entry, right: this.truth.get(entry.split('/')[0])?.(entry) ?? null }))
+    // Those that go make room for the others
+    for (const { entry, right } of wrong) if (right === null) await this.delete(entry)
+    for (const { entry, right } of wrong) if (right !== null) await this.set(entry, right)
+  }
+
+  /** The mark first and last: a stop in between is ended by the next start */
+  async empty(): Promise<void> {
+    const all = (await this.names()).filter((e) => e !== ERASING)
+    await this.host.write(() => this.storage.set(ERASING, true))
+    for (const entry of all) await this.host.write(() => this.storage.delete(entry))
+    if ((await this.names()).some((e) => e !== ERASING)) throw new StoreFailed()
+    await this.host.write(() => this.storage.delete(ERASING))
+    this.sizes.clear()
+    this.broken.clear()
+    this.doubtful.clear()
   }
 
   async load(): Promise<Entry[]> {
     this.sizes.clear()
     this.broken.clear()
+    this.doubtful.clear()
     const all: Entry[] = []
     for (const entry of await this.names()) {
-      const value = await hostCall(() => this.storage.get(entry))
+      const value = await this.host.read(() => this.storage.get(entry))
       const plain = typeof value === 'string' ? await this.vault.unseal(entry, value) : null
       this.sizes.set(entry, weight(entry, value))
       if (plain === null) this.broken.add(entry)
@@ -200,15 +239,19 @@ class Disk {
   async set(entry: string, plain: string): Promise<void> {
     const value = await this.vault.seal(entry, plain)
     if (!entry.startsWith('messages/')) await this.room(weight(entry, value) - (this.sizes.get(entry) ?? 0))
+    this.doubtful.add(entry)
     // Counted even when it fails: it may be there
     this.sizes.set(entry, Math.max(weight(entry, value), this.sizes.get(entry) ?? 0))
-    await hostCall(() => this.storage.set(entry, value))
+    await this.host.write(() => this.storage.set(entry, value))
+    this.doubtful.delete(entry)
     this.sizes.set(entry, weight(entry, value))
     this.broken.delete(entry)
   }
 
   async delete(entry: string): Promise<void> {
-    await hostCall(() => this.storage.delete(entry))
+    this.doubtful.add(entry)
+    await this.host.write(() => this.storage.delete(entry))
+    this.doubtful.delete(entry)
     this.sizes.delete(entry)
     this.broken.delete(entry)
   }
@@ -225,6 +268,11 @@ class Disk {
     return [...this.sizes.keys()].filter((e) => e.startsWith(name + '/'))
   }
 
+  /** The largest blob, all its parts together */
+  largest(): number {
+    return Math.max(...BLOBS.map((name) => this.used(name, true)))
+  }
+
   used(name: string, its: boolean): number {
     let n = 0
     for (const [entry, size] of this.sizes) if (entry.startsWith(name + '/') === its) n += size
@@ -232,6 +280,8 @@ class Disk {
   }
 }
 
+/** Of a value once sealed: 12 bytes of nonce, 16 of tag, base64url, the mark and the quotes */
+const sealed = (entry: string, bytes: number) => Math.ceil(((bytes + 28) * 4) / 3) + 5 + entry.length + 8
 const weight = (entry: string, value: unknown) => entry.length + JSON.stringify(value ?? null).length + 8
 
 function place(entry: string): { name: string; at: number[] } | null {
@@ -252,10 +302,16 @@ class Pages implements Table<unknown> {
   /** As the disk has it. After a stop in the middle of a move an item is in two pages, and the newer one counts. */
   private pages = new Map<number, Map<string, Cell>>()
   private stamp = 0
+  /** The last change of each item that is still on its way */
+  private readonly turns = new Map<string, object>()
 
   constructor(disk: Disk, name: string) {
     this.disk = disk
     this.name = name
+    disk.truth.set(name, (entry) => {
+      const page = this.pages.get(Number(entry.split('/')[1]))
+      return page ? pageText(page) : null
+    })
   }
 
   load(entries: Entry[]): void {
@@ -284,11 +340,12 @@ class Pages implements Table<unknown> {
   }
 
   put(id: string, value: unknown): Promise<void> {
-    if (!this.disk.ready) return Promise.reject(new StoreFailed())
-    const mine = { text: JSON.stringify(value), stamp: ++this.stamp, value }
-    this.seen.set(id, mine)
-    return this.job(id, mine, async () => {
-      const cell = { text: mine.text, stamp: mine.stamp }
+    const text = JSON.stringify(value) as string | undefined
+    if (!this.disk.ready || text === undefined) return Promise.reject(new StoreFailed())
+    const cell = { text, stamp: ++this.stamp }
+    this.seen.delete(id)
+    this.seen.set(id, { ...cell, value })
+    return this.job(id, async () => {
       const olds = this.having(id)
       const at = this.pageFor(id, cell, olds)
       await this.write(at, new Map(this.pages.get(at)).set(id, cell))
@@ -300,22 +357,28 @@ class Pages implements Table<unknown> {
   remove(id: string): Promise<void> {
     if (!this.disk.ready) return Promise.reject(new StoreFailed())
     this.seen.delete(id)
-    return this.job(id, undefined, async () => {
+    return this.job(id, async () => {
       // The oldest first: a stop in between brings back the newest or nothing
       for (const at of this.having(id)) await this.without(at, id)
     })
   }
 
-  private job(id: string, mine: (Cell & { value: unknown }) | undefined, work: () => Promise<void>): Promise<void> {
-    return this.disk.job(work).catch((e) => {
-      if (this.disk.ready && this.seen.get(id) === mine) {
+  private async job(id: string, work: () => Promise<void>): Promise<void> {
+    const mine = {}
+    this.turns.set(id, mine)
+    try {
+      await this.disk.job(work)
+    } catch (e) {
+      if (this.disk.ready && this.turns.get(id) === mine) {
         const at = this.having(id).at(-1)
         const cell = at === undefined ? undefined : this.pages.get(at)?.get(id)
         if (cell) this.seen.set(id, { ...cell, value: JSON.parse(cell.text) })
         else this.seen.delete(id)
       }
       throw e
-    })
+    } finally {
+      if (this.turns.get(id) === mine) this.turns.delete(id)
+    }
   }
 
   /** The pages with this item, the newest one last */
@@ -357,34 +420,31 @@ class Whole implements Blob<unknown> {
   private readonly disk: Disk
   private readonly name: string
   private seen: { value: unknown } = { value: null }
-  private onDisk = 'null'
+  private onDisk: { text: string; generation: number; parts: number } | null = null
   private generation = 0
 
   constructor(disk: Disk, name: string) {
     this.disk = disk
     this.name = name
+    disk.truth.set(name, (entry) => {
+      const [, generation, part] = entry.split('/').map(Number)
+      if (!this.onDisk || (part !== undefined && generation !== this.onDisk.generation)) return null
+      return part === undefined ? headText(this.onDisk) : (cut(this.onDisk.text)[part - 1] ?? null)
+    })
   }
 
-  clear(): void {
+  load(entries: Entry[]): void {
     this.seen = { value: null }
-    this.onDisk = 'null'
-    this.generation = 0
-  }
-
-  async load(entries: Entry[]): Promise<void> {
-    this.clear()
+    this.onDisk = null
     this.generation = Math.max(0, ...entries.filter((e) => e.at.length === 2).map((e) => e.at[0]))
     const head = entries.find((e) => e.at.length === 1 && e.plain !== null)
-    if (head) {
-      const [generation, parts] = JSON.parse(head.plain as string) as [number, number]
-      const its = Array.from({ length: parts }, (_, i) => entries.find((e) => e.at[0] === generation && e.at[1] === i + 1)?.plain ?? null)
-      if (its.every((x) => x !== null)) {
-        this.onDisk = its.join('')
-        this.seen = { value: JSON.parse(this.onDisk) }
-        // What a stop left behind
-        await this.sweep(generation).catch(() => {})
-      }
-    }
+    if (!head) return
+    const [generation, parts] = JSON.parse(head.plain as string) as [number, number]
+    const its = Array.from({ length: parts }, (_, i) => entries.find((e) => e.at[0] === generation && e.at[1] === i + 1)?.plain ?? null)
+    if (its.some((x) => x === null)) return
+    this.onDisk = { text: its.join(''), generation, parts }
+    this.seen = { value: JSON.parse(this.onDisk.text) }
+    this.leave()
   }
 
   get(): unknown {
@@ -392,32 +452,48 @@ class Whole implements Blob<unknown> {
   }
 
   put(value: unknown): Promise<void> {
-    if (!this.disk.ready) return Promise.reject(new StoreFailed())
+    const text = JSON.stringify(value) as string | undefined
+    if (!this.disk.ready || text === undefined) return Promise.reject(new StoreFailed())
     const mine = { value }
     this.seen = mine
-    const text = JSON.stringify(value)
     return this.disk
       .job(async () => {
-        const generation = value === null ? 0 : ++this.generation
-        const parts = value === null ? [] : cut(text)
-        for (const [i, part] of parts.entries()) await this.disk.set(`${this.name}/${generation}/${i + 1}`, part)
         const head = `${this.name}/0`
-        if (value !== null) await this.disk.set(head, JSON.stringify([generation, parts.length]))
-        else if (this.disk.has(head)) await this.disk.delete(head)
-        this.onDisk = text
-        await this.sweep(generation).catch(() => {})
+        if (value === null) {
+          if (this.disk.has(head)) await this.disk.delete(head)
+          this.onDisk = null
+        } else {
+          const parts = cut(text)
+          const next = { text, generation: ++this.generation, parts: parts.length }
+          const entry = (i: number) => `${this.name}/${next.generation}/${i + 1}`
+          await this.disk.room(parts.reduce((n, part, i) => n + sealed(entry(i), utf8(part).length), sealed(head, 40)))
+          try {
+            for (const [i, part] of parts.entries()) await this.disk.set(entry(i), part)
+            await this.disk.set(head, headText(next))
+          } catch (e) {
+            // The parts that were written go with the failed one
+            this.leave()
+            throw e
+          }
+          this.onDisk = next
+        }
+        this.leave()
+        // It is kept: what stays of the earlier one goes before the next write
+        await this.disk.repair().catch(() => {})
       })
       .catch((e) => {
-        if (this.disk.ready && this.seen === mine) this.seen = { value: JSON.parse(this.onDisk) }
+        if (this.disk.ready && this.seen === mine) this.seen = { value: this.onDisk && JSON.parse(this.onDisk.text) }
         throw e
       })
   }
 
-  private async sweep(generation: number): Promise<void> {
-    const [head, its] = [`${this.name}/0`, `${this.name}/${generation}/`]
-    for (const entry of this.disk.of(this.name)) if (entry !== head && !entry.startsWith(its)) await this.disk.delete(entry)
+  /** Every part of another generation is to go */
+  private leave(): void {
+    for (const entry of this.disk.of(this.name)) if (this.disk.truth.get(this.name)?.(entry) == null) this.disk.doubtful.add(entry)
   }
 }
+
+const headText = (b: { generation: number; parts: number }) => JSON.stringify([b.generation, b.parts])
 
 /** In parts of at most a page of bytes, never inside a letter */
 function cut(text: string): string[] {
@@ -442,8 +518,14 @@ class Messages implements MessageStore {
 
   constructor(disk: Disk) {
     this.disk = disk
+    disk.truth.set('messages', (entry) => {
+      const held = [...this.held.values()].find((h) => `messages/${h.at}` === entry)
+      return held ? messageText(held) : null
+    })
     disk.room = async (bytes) => {
-      for (const id of this.leaving(ALL - bytes - disk.used('messages', false)) ?? this.loose()) await this.drop(id)
+      const leaving = this.leaving(ALL - bytes - disk.used('messages', false))
+      if (!leaving) throw new StoreFailed()
+      for (const id of leaving) await this.drop(id)
     }
   }
 
@@ -453,7 +535,8 @@ class Messages implements MessageStore {
     for (const { at, plain } of entries) {
       if (plain === null) continue
       const [k, pinned] = JSON.parse(plain) as [Kept, boolean]
-      this.held.set(k.id, { k, pinned, at: at[0] })
+      if (this.held.has(k.id)) this.disk.doubtful.add(`messages/${at[0]}`)
+      else this.held.set(k.id, { k, pinned, at: at[0] })
     }
   }
 
@@ -474,20 +557,22 @@ class Messages implements MessageStore {
     return this.disk.job(async () => {
       const old = this.held.get(mine.id)
       const at = old?.at ?? this.free()
-      const text = JSON.stringify([mine, pinned])
-      if (utf8(text).length > PAGE) throw new StoreFailed()
-      // As it will be once sealed: 12 bytes of nonce, 16 of tag, base64url, the mark and the quotes
-      const size = Math.ceil(((utf8(text).length + 28) * 4) / 3) + 5 + `messages/${at}`.length + 8
-      const limit = Math.min(MESSAGES, ALL - this.disk.used('messages', false))
-      const leaving = this.leaving(limit - size, mine.id)
-      if (!leaving) {
+      const held = { k: mine, pinned, at }
+      const bytes = utf8(messageText(held)).length
+      if (bytes > PAGE) throw new StoreFailed()
+      const size = sealed(`messages/${at}`, bytes)
+      const others = this.disk.used('messages', false)
+      const leaving = this.leaving(Math.min(MESSAGES, ALL - others) - size, mine.id)
+      // What may not leave never takes the room that the log needs to be written again beside its earlier copy, with one more record
+      const fits = !pinned || this.pinned(mine.id) + size <= ALL - others - this.disk.largest() - RECORD
+      if (!leaving || !fits) {
         this.full = true
         return false
       }
       const last = leaving.at(-1)
       if (!old && !pinned && last !== undefined && before(mine, this.get(last) as Kept)) return true
       for (const id of leaving) await this.drop(id)
-      await this.write({ k: mine, pinned, at }, text)
+      await this.write(held)
       this.full = false
       return true
     })
@@ -500,13 +585,13 @@ class Messages implements MessageStore {
   unpin(id: string): Promise<void> {
     return this.disk.job(async () => {
       const old = this.held.get(id)
-      if (old?.pinned) await this.write({ ...old, pinned: false }, JSON.stringify([old.k, false]))
+      if (old?.pinned) await this.write({ ...old, pinned: false })
       this.full = false
     })
   }
 
-  private async write(held: Held, text: string): Promise<void> {
-    await this.disk.set(`messages/${held.at}`, text)
+  private async write(held: Held): Promise<void> {
+    await this.disk.set(`messages/${held.at}`, messageText(held))
     this.held.set(held.k.id, held)
   }
 
@@ -540,6 +625,12 @@ class Messages implements MessageStore {
     return used <= limit ? out : null
   }
 
+  private pinned(but: string): number {
+    let n = 0
+    for (const h of this.held.values()) if (h.pinned && h.k.id !== but) n += this.disk.size(`messages/${h.at}`)
+    return n
+  }
+
   private free(): number {
     let at = 1
     while (this.disk.has(`messages/${at}`)) at++
@@ -547,5 +638,6 @@ class Messages implements MessageStore {
   }
 }
 
+const messageText = (h: Held) => JSON.stringify([h.k, h.pinned])
 /** By the service's time, then by its order */
 const before = (a: Kept, b: Kept) => (a.receivedAt !== b.receivedAt ? a.receivedAt < b.receivedAt : a.event < b.event)

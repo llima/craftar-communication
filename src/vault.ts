@@ -2,7 +2,7 @@
 
 import type { SecretsApi } from 'orca'
 import { concat, fromB64, fromUtf8, open, randomBytes, seal, toB64, utf8 } from '../protocol/index'
-import { hostCall, Queue, StoreFailed } from './host'
+import { HostStore, Queue, StoreFailed } from './host'
 
 export type Secret = {
   v: 1
@@ -27,8 +27,13 @@ export class Vault {
   private readonly secrets: SecretsApi
   private readonly protection: () => Promise<'os-keyring' | 'unavailable'>
   private readonly queue = new Queue()
+  private readonly host = new HostStore()
   private now: VaultState = 'missing'
   private held: Secret | null = null
+  /** The store holds something else than `held`, which is then the only good copy */
+  private unsaved = false
+  /** A `create` of this run failed: what cannot be read there is its own */
+  private halfMade = false
 
   constructor(secrets: SecretsApi, protection: () => Promise<'os-keyring' | 'unavailable'>) {
     this.secrets = secrets
@@ -39,18 +44,24 @@ export class Vault {
     return this.now
   }
 
-  /** One read, which never writes. `sealed`: the storage holds something of ours, so an empty key store is not a new computer. */
+  /** One read. `sealed`: the storage holds something of ours, so an empty key store is not a new computer. */
   open(sealed: boolean): Promise<VaultState> {
     return this.queue.run(async () => {
-      this.held = null
-      const kept = await hostCall(this.protection).catch(() => 'unavailable')
-      if (kept !== 'os-keyring') return (this.now = sealed ? 'locked' : 'missing')
-      try {
-        this.held = readSecret(await hostCall(() => this.secrets.get(NAME)))
-      } catch {
-        return (this.now = sealed ? 'locked' : 'missing')
+      if (this.unsaved) {
+        this.unsaved = !(await this.write(JSON.stringify(this.held)).catch(() => false))
+        return this.now
       }
-      return (this.now = this.held ? 'ready' : sealed ? 'locked' : 'none')
+      const no = sealed ? 'locked' : 'missing'
+      this.held = null
+      this.now = no
+      // A write on its way could still change what is read
+      if (!this.host.settled()) return no
+      if ((await this.host.read(this.protection).catch(() => 'unavailable')) !== 'os-keyring') return no
+      const text = await this.host.read(() => this.secrets.get(NAME)).catch(() => undefined)
+      if (text === undefined) return no
+      this.held = readSecret(text)
+      const empty = text === null || this.halfMade
+      return (this.now = this.held ? 'ready' : empty && !sealed ? 'none' : 'locked')
     })
   }
 
@@ -58,13 +69,11 @@ export class Vault {
     return this.queue.run(async () => {
       if (this.now !== 'none') throw new StoreFailed()
       const text = written(s)
-      try {
-        await this.write(text)
-      } catch {
-        this.now = 'missing'
-        throw new StoreFailed()
-      }
-      this.held = JSON.parse(text)
+      this.halfMade = true
+      this.now = 'missing'
+      if (!(await this.write(text))) throw new StoreFailed()
+      this.halfMade = false
+      this.held = readSecret(text)
       this.now = 'ready'
     })
   }
@@ -72,10 +81,17 @@ export class Vault {
   /** For a new team key, or to enter again: nobody is told of the change before it was read back */
   keep(change: (s: Secret) => Secret): Promise<void> {
     return this.queue.run(async () => {
-      const text = written(change(structuredClone(this.secret())))
-      // One read back different stays `ready`: the next change writes a whole secret again
-      if (!(await this.write(text).catch(() => this.stopped()))) throw new StoreFailed()
-      this.held = JSON.parse(text)
+      const before = this.secret()
+      const next = change(structuredClone(before))
+      // Everything stored is sealed with it
+      if (next.storage !== before.storage) throw new StoreFailed()
+      const text = written(next)
+      if (!(await this.write(text).catch(() => this.stopped()))) {
+        this.unsaved = !(await this.write(JSON.stringify(before)).catch(() => false))
+        throw new StoreFailed()
+      }
+      this.unsaved = false
+      this.held = readSecret(text)
     })
   }
 
@@ -83,7 +99,9 @@ export class Vault {
   erase(): Promise<void> {
     return this.queue.run(async () => {
       this.secret()
-      await hostCall(() => this.secrets.delete(NAME)).catch(() => this.stopped())
+      this.unsaved = false
+      await this.host.write(() => this.secrets.delete(NAME)).catch(() => this.stopped())
+      if ((await this.host.read(() => this.secrets.get(NAME)).catch(() => this.stopped())) !== null) this.stopped()
       this.held = null
       this.now = 'none'
     })
@@ -112,11 +130,10 @@ export class Vault {
     }
   }
 
+  /** Whether it was read back as written */
   private async write(text: string): Promise<boolean> {
-    await hostCall(() => this.secrets.set(NAME, text))
-    if ((await hostCall(() => this.secrets.get(NAME))) === text) return true
-    if (this.now === 'none') throw new StoreFailed()
-    return false
+    await this.host.write(() => this.secrets.set(NAME, text))
+    return (await this.host.read(() => this.secrets.get(NAME))) === text
   }
 
   private stopped(): never {
@@ -139,7 +156,9 @@ function readSecret(text: string | null): Secret | null {
     if (s.v !== 1 || !(s.team === null || typeof s.team === 'string') || typeof s.machine.id !== 'string' || s.machine.id === '') return null
     if (!Array.isArray(s.keys)) return null
     for (const k of [s.machine.sign, s.machine.box, s.storage, ...s.keys.filter((x: unknown) => x !== null)]) key(k)
-    return s
+    Object.freeze(s.machine)
+    Object.freeze(s.keys)
+    return Object.freeze(s)
   } catch {
     return null
   }

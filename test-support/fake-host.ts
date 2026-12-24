@@ -23,6 +23,10 @@ export function fakeStorage(data = new Map<string, string>()) {
     left: Infinity,
     /** What a call does instead, when it gives something */
     instead: (_: 'get' | 'set' | 'delete' | 'keys', _key: string): Error | null => null,
+    /** An error that comes after the write took effect */
+    although: (_: 'set' | 'delete', _key: string): Error | null => null,
+    /** What a write waits for before it takes effect */
+    late: (_: 'set' | 'delete', _key: string): Promise<void> | null => null,
     largest: 0,
     used: () => [...data].reduce((n, [k, v]) => n + k.length + Buffer.byteLength(v), 0),
   }
@@ -34,6 +38,11 @@ export function fakeStorage(data = new Map<string, string>()) {
     if (w.left <= 0) return new Promise<never>(() => {})
     w.left--
     w.writes.push(key)
+    await w.late(method, key)
+  }
+  const then = (method: 'set' | 'delete', key: string) => {
+    const error = w.although(method, key)
+    if (error) throw error
   }
   const api: StorageApi = {
     async get(key) {
@@ -47,10 +56,12 @@ export function fakeStorage(data = new Map<string, string>()) {
       if (Buffer.byteLength(text) > VALUE_BYTES) throw new HostSays('invalid_params')
       if (w.used() - Buffer.byteLength(data.get(key) ?? '') + Buffer.byteLength(text) > TOTAL_BYTES) throw new HostSays('action_failed')
       data.set(key, text)
+      then('set', key)
     },
     async delete(key) {
       await may('delete', key)
       data.delete(key)
+      then('delete', key)
     },
     async keys() {
       await may('keys')
@@ -70,6 +81,15 @@ export function fakeSecrets(data = new Map<string, string>()) {
     fails: false,
     /** What a read gives in place of what is there */
     reads: undefined as string | null | undefined,
+    /** What the next write or delete waits for before it takes effect */
+    late: null as Promise<void> | null,
+    /** What a write keeps in place of what it was given */
+    keeps: (value: string) => value,
+  }
+  const wait = async () => {
+    const late = w.late
+    w.late = null
+    await late
   }
   const api: SecretsApi = {
     async get(key) {
@@ -80,11 +100,13 @@ export function fakeSecrets(data = new Map<string, string>()) {
       w.writes++
       if (w.fails) throw new HostSays('action_failed')
       if (value.length > 65_536) throw new HostSays('invalid_params')
-      data.set(key, value)
+      await wait()
+      data.set(key, w.keeps(value))
     },
     async delete(key) {
       w.deletes++
       if (w.fails) throw new HostSays('action_failed')
+      await wait()
       data.delete(key)
     },
   }

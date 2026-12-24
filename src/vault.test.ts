@@ -1,9 +1,18 @@
-import { test } from 'node:test'
+import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeSecrets, HostSays } from '../test-support/fake-host'
 import { randomBytes, toB64 } from '../protocol/index'
-import { StoreFailed } from './host'
+import { setWaitForTests, StoreFailed } from './host'
 import { Vault, type Secret } from './vault'
+
+afterEach(() => setWaitForTests(null))
+/** A write that the store takes when the test says so, after the plugin stopped waiting for it */
+function lateWrite() {
+  setWaitForTests(20)
+  let land = () => {}
+  const landing = new Promise<void>((r) => (land = r))
+  return { landing, land: async () => { land(); await new Promise((r) => setTimeout(r, 5)) } }
+}
 
 const seed = () => toB64(randomBytes(32))
 const secret = (team: string | null = null): Secret => ({ v: 1, team, machine: { id: 'm1', sign: seed(), box: seed() }, keys: [seed(), null], storage: seed() })
@@ -15,7 +24,7 @@ test('what the state is, for each answer of the key store: a team is never taken
   for (const [protection, reads, sealed, state] of [
     ['unavailable', good, false, 'missing'], ['unavailable', good, true, 'locked'],
     ['os-keyring', good, false, 'ready'], ['os-keyring', good, true, 'ready'],
-    ['os-keyring', null, false, 'none'], ['os-keyring', '{"v":2}', false, 'none'], ['os-keyring', 'x', false, 'none'],
+    ['os-keyring', null, false, 'none'], ['os-keyring', '{"v":2}', false, 'locked'], ['os-keyring', 'x', false, 'locked'],
     ['os-keyring', null, true, 'locked'], ['os-keyring', '{"v":2}', true, 'locked'],
     ['os-keyring', 'error', true, 'locked'], ['os-keyring', 'error', false, 'missing'],
   ] as const) {
@@ -72,9 +81,12 @@ test('a store that gives back another value: not created, nothing deleted, and T
   assert.equal(vault.state(), 'missing')
   assert.equal(f.w.deletes, 0)
   f.w.reads = undefined
-  f.w.data.clear()
+  // What it holds is what this run wrote, so it may be written again
+  f.w.data.set('machine', 'half of it')
   assert.equal(await vault.open(false), 'none')
   await vault.create(secret())
+  f.w.data.set('machine', 'half of it')
+  assert.equal(await new Vault(f.api, f.protection).open(false), 'locked')
 })
 
 test('a new team key is kept only once it was read back, and a store that stops loses nothing', async () => {
@@ -143,4 +155,79 @@ test('erased only when ready, and there is none after it', async () => {
   assert.equal(vault.state(), 'none')
   assert.equal(f.w.data.size, 0)
   assert.throws(() => vault.secret(), FAILED)
+})
+
+test('a create that lands late never replaces another: until it is settled nothing more is written', async () => {
+  const { f, vault } = make()
+  await vault.open(false)
+  const { landing, land } = lateWrite()
+  f.w.late = landing
+  const first = secret()
+  await assert.rejects(vault.create(first), FAILED)
+  assert.equal(await vault.open(false), 'missing')
+  await assert.rejects(vault.create(secret()), FAILED)
+  assert.equal(f.w.writes, 1)
+  await land()
+  assert.equal(await vault.open(false), 'ready')
+  assert.deepEqual(vault.secret(), first)
+})
+
+test('a new key or an erase that lands late undoes nothing that was confirmed', async () => {
+  const { f, vault } = make()
+  await vault.open(false)
+  await vault.create(secret('t1'))
+  const late = lateWrite()
+  f.w.late = late.landing
+  await assert.rejects(vault.keep((s) => ({ ...s, team: 't2' })), FAILED)
+  assert.equal(await vault.open(true), 'locked')
+  await late.land()
+  assert.equal(await vault.open(true), 'ready')
+  assert.equal(vault.secret().team, 't2')
+
+  const second = lateWrite()
+  f.w.late = second.landing
+  await assert.rejects(vault.erase(), FAILED)
+  assert.equal(await vault.open(true), 'locked')
+  await assert.rejects(vault.keep((s) => s), FAILED)
+  await second.land()
+  assert.equal(await vault.open(false), 'none')
+})
+
+test('after Orca itself says timeout nobody knows when it lands: no more writes in this run', async () => {
+  const { f, vault } = make()
+  await vault.open(false)
+  f.w.late = Promise.reject(new HostSays('timeout'))
+  await assert.rejects(vault.create(secret()), FAILED)
+  await assert.rejects(vault.create(secret()), FAILED)
+  assert.equal(await vault.open(false), 'missing')
+  assert.equal(f.w.writes, 1)
+  assert.equal(await new Vault(f.api, f.protection).open(false), 'none')
+})
+
+test('a new key that the store keeps wrong: the earlier secret is put back, or else held until it is', async () => {
+  const { f, vault } = make()
+  await vault.open(false)
+  await vault.create(secret('t1'))
+  let wrong = 1
+  f.w.keeps = (v) => (wrong-- > 0 ? v.slice(0, 50) : v)
+  await assert.rejects(vault.keep((s) => ({ ...s, team: 't2' })), FAILED)
+  assert.equal(JSON.parse(f.w.data.get('machine')!).team, 't1')
+  wrong = 2
+  await assert.rejects(vault.keep((s) => ({ ...s, team: 't2' })), FAILED)
+  assert.equal(vault.secret().team, 't1')
+  // The only good copy is here: a new look writes it, and does not drop it
+  assert.equal(await vault.open(true), 'ready')
+  assert.equal(JSON.parse(f.w.data.get('machine')!).team, 't1')
+})
+
+test('an erase that erased nothing is not one, the storage key never changes, and nobody changes the secret from outside', async () => {
+  const { f, vault } = make()
+  await vault.open(false)
+  await vault.create(secret('t1'))
+  await assert.rejects(vault.keep((s) => ({ ...s, storage: seed() })), FAILED)
+  assert.throws(() => vault.secret().keys.push('x'), TypeError)
+  assert.throws(() => { vault.secret().machine.id = 'x' }, TypeError)
+  f.w.reads = f.w.data.get('machine')
+  await assert.rejects(vault.erase(), FAILED)
+  assert.notEqual(vault.state(), 'none')
 })

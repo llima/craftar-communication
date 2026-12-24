@@ -1,11 +1,13 @@
-import { test } from 'node:test'
+import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeSecrets, fakeStorage, HostSays, TOTAL_BYTES, VALUE_BYTES } from '../test-support/fake-host'
 import { randomBytes, toB64 } from '../protocol/index'
-import { StoreFailed } from './host'
+import { setWaitForTests, StoreFailed } from './host'
 import { Store, type Kept } from './store'
 import { Vault } from './vault'
 
+afterEach(() => setWaitForTests(null))
+const soon = (ms = 5) => new Promise((r) => setTimeout(r, ms))
 const seed = () => toB64(randomBytes(32))
 const MB = 1024 * 1024
 
@@ -86,7 +88,7 @@ test('a write that fails is undone, never over a newer one, and never on the dis
   assert.deepEqual((await s.again()).store.table('drafts').all(), [6])
 
   // The newer one fails too: what the disk has, not the one before it
-  fails = 2
+  s.disk.instead = (m) => (m === 'set' ? new HostSays('action_failed') : null)
   await Promise.allSettled([t.put('c', 7), t.put('c', 8)])
   assert.equal(t.get('c'), 6)
 })
@@ -352,8 +354,230 @@ test('an erase that Orca stops in the middle says so, and the next one ends it',
   await s.store.blob('log').put('x')
   s.disk.instead = (m, key) => (m === 'delete' && key === 'drafts/1' ? new HostSays('action_failed') : null)
   await assert.rejects(s.store.erase(), StoreFailed)
-  assert.deepEqual([...s.data.keys()], ['drafts/1'])
+  assert.ok(s.data.has('drafts/1'))
+  assert.equal(await s.store.hasSealed(), true)
   s.disk.instead = () => null
+  await s.store.erase()
+  assert.equal(s.data.size, 0)
+})
+
+/** The next write of this kind is refused although it took effect */
+const although = (s: { disk: ReturnType<typeof fakeStorage>['w'] }, times = 1) =>
+  void (s.disk.although = (m) => (m === 'set' && times-- > 0 ? new HostSays('action_failed') : null))
+
+test('a write that was refused although it landed does not come back once its item is removed', async () => {
+  const s = await setup()
+  const t = s.store.table<string>('deliveries')
+  although(s)
+  await assert.rejects(t.put('a', 'a'))
+  await t.remove('a')
+  await t.put('b', 'b')
+  although(s)
+  await assert.rejects(t.put('c', 'c'))
+  await t.remove('c')
+  // On its way to another page
+  await t.put('d', 'd'.repeat(100_000))
+  although(s)
+  await assert.rejects(t.put('d', 'e'.repeat(179_000)))
+  await t.remove('d')
+  assert.deepEqual((await s.again()).store.table('deliveries').all(), ['b'])
+
+  although(s)
+  await assert.rejects(s.store.messages.put(message(1), true))
+  await s.store.messages.put(message(1), true)
+  await s.store.messages.remove('m1')
+  assert.deepEqual((await s.again()).store.messages.newest(), [])
+})
+
+test('a failed write is made good at once, so that a stop right after it brings nothing back', async () => {
+  const s = await setup()
+  await s.store.table('drafts').put('a', 1)
+  although(s)
+  await assert.rejects(s.store.table('drafts').put('a', 2))
+  although(s)
+  await assert.rejects(s.store.messages.put(message(1), true))
+  although(s)
+  await assert.rejects(s.store.blob('ids').put('x'))
+  const { store } = await s.again()
+  assert.deepEqual([store.table('drafts').all(), store.messages.newest(), store.blob('ids').get()], [[1], [], null])
+  assert.deepEqual([...s.data.keys()], ['drafts/1'])
+})
+
+test('a delete that was refused although it landed: what was not removed is still there', async () => {
+  const s = await setup()
+  await s.store.table('drafts').put('a', 1)
+  await s.store.messages.put(message(1), true)
+  await s.store.blob('log').put('x')
+  for (const act of [() => s.store.table('drafts').remove('a'), () => s.store.messages.remove('m1'), () => s.store.blob('log').put(null)]) {
+    let once = 1
+    s.disk.although = (m) => (m === 'delete' && once-- > 0 ? new HostSays('action_failed') : null)
+    await assert.rejects(act())
+  }
+  const { store } = await s.again()
+  assert.deepEqual([store.table('drafts').all(), store.messages.newest().length, store.blob('log').get()], [[1], 1, 'x'])
+})
+
+test('refused writes take no room: no message leaves for them, and the next one is kept', async () => {
+  const s = await setup()
+  for (let n = 1; n <= 10; n++) await s.store.messages.put(message(n, 75_000), false)
+  const before = s.store.size().messages
+  let left = 60
+  s.disk.instead = (m, key) => (m === 'set' && key !== 'log/0' && left-- > 0 ? new HostSays('action_failed') : null)
+  for (let n = 11; n <= 70; n++) await assert.rejects(s.store.messages.put(message(n, 75_000), false))
+  s.disk.instead = (m, key) => (m === 'set' && key === 'log/0' ? new HostSays('action_failed') : null)
+  for (let i = 0; i < 6; i++) await assert.rejects(s.store.blob('log').put('l'.repeat(700_000)))
+  assert.equal(s.store.messages.newest().length, 10)
+  assert.deepEqual(s.store.size(), { log: 0, messages: before, full: false })
+  s.disk.instead = () => null
+  assert.equal(await s.store.messages.put(message(99), true), true)
+  assert.equal(s.data.size, 11)
+})
+
+test('a write that lands late changes nothing written after it, since nothing is until it is settled', async () => {
+  for (const what of ['page', 'blob', 'erase'] as const) {
+    const s = await setup()
+    const t = s.store.table<number>('drafts')
+    const b = s.store.blob<string>('cursor')
+    await t.put('a', 1)
+    await b.put('one')
+    setWaitForTests(30)
+    let land = () => {}
+    const landing = new Promise<void>((r) => (land = r))
+    let once = 1
+    s.disk.late = (m, key) => (m === 'set' && key === (what === 'blob' ? 'cursor/0' : 'drafts/1') && once-- > 0 ? landing : null)
+    await assert.rejects(what === 'blob' ? b.put('two') : t.put('b', 2))
+    const writes = s.disk.writes.length
+    await assert.rejects(t.put('c', 3))
+    await assert.rejects(b.put('three'))
+    await assert.rejects(s.store.erase())
+    await assert.rejects(s.store.open(), StoreFailed, 'nor read')
+    assert.equal(s.disk.writes.length, writes)
+    land()
+    await soon()
+    if (what === 'erase') {
+      await s.store.erase()
+      assert.equal(s.data.size, 0)
+      continue
+    }
+    await s.store.open()
+    if (what === 'blob') await b.put('three')
+    else await t.remove('b')
+    await t.put('c', 3)
+    const { store } = await s.again()
+    assert.deepEqual([store.table('drafts').all(), store.blob('cursor').get()], [[1, 3], what === 'blob' ? 'three' : 'one'])
+  }
+})
+
+test('two changes of one item at once, the first of them failing: the second one holds', async () => {
+  const s = await setup()
+  const t = s.store.table<number>('drafts')
+  await t.put('a', 1)
+  let fails = 1
+  s.disk.instead = (m) => (m === 'delete' && fails-- > 0 ? new HostSays('action_failed') : null)
+  const [bad, good] = [t.remove('a'), t.remove('a')]
+  await assert.rejects(bad)
+  await good
+  assert.deepEqual([t.get('a'), s.data.size], [null, 0])
+  const b = s.store.blob<string>('ids')
+  let sets = 1
+  s.disk.instead = (m) => (m === 'set' && sets-- > 0 ? new HostSays('action_failed') : null)
+  const [first, second] = [b.put('one'), b.put('two')]
+  await assert.rejects(first)
+  assert.equal(b.get(), 'two')
+  await second
+  assert.equal((await s.again()).store.blob('ids').get(), 'two')
+})
+
+test('messages that may not leave always leave room for the team\'s log to be written again', async () => {
+  const s = await setup()
+  await s.store.blob('records').put('r'.repeat(650_000))
+  let n = 0
+  while (await s.store.messages.put(message(++n, 75_000), true)) assert.ok(n < 60)
+  assert.ok(n > 15)
+  // With one more record, the largest there can be
+  await s.store.blob('records').put('s'.repeat(650_000 + 720_000))
+  assert.equal(s.store.messages.newest().length, n - 1)
+  assert.ok(s.disk.used() <= TOTAL_BYTES)
+})
+
+test('what cannot fit is refused before anything leaves for it', async () => {
+  const s = await setup()
+  for (let n = 1; n <= 5; n++) await s.store.messages.put(message(n, 75_000), false)
+  const writes = s.disk.writes.length
+  await assert.rejects(s.store.blob('log').put('x'.repeat(4_000_000)))
+  assert.equal(s.disk.writes.length, writes)
+  assert.equal(s.store.messages.newest().length, 5)
+})
+
+test('stopped inside an erase, the next start ends it and says so', async () => {
+  for (let left = 1; left < 6; left++) {
+    const s = await setup()
+    await s.store.table('drafts').put('a', 1)
+    await s.store.blob('cursor').put(1)
+    await s.store.messages.put(message(1), true)
+    assert.equal(await s.store.open(), 'open')
+    s.disk.left = left
+    void s.store.erase()
+    await soon(20)
+    const disk = fakeStorage(s.data)
+    const next = new Store(disk.api, s.vault, () => {})
+    assert.equal(await next.hasSealed(), true)
+    assert.equal(await next.open(), 'erased')
+    assert.equal(s.data.size, 0)
+    await assert.rejects(next.table('drafts').put('a', 1), StoreFailed)
+  }
+})
+
+test('nothing is stored that could not be read again, and an item that changes goes last, here and after a restart', async () => {
+  const s = await setup()
+  const t = s.store.table<unknown>('drafts')
+  await assert.rejects(t.put('a', undefined), StoreFailed)
+  await assert.rejects(s.store.blob('ids').put(undefined), StoreFailed)
+  assert.deepEqual(t.all(), [])
+  for (const x of ['a', 'b', 'a']) await t.put(x, x)
+  assert.deepEqual(t.all(), ['b', 'a'])
+  assert.deepEqual((await s.again()).store.table('drafts').all(), ['b', 'a'])
+})
+
+test('Orca without an answer, or always asking for a pause, is a failure in the end', async () => {
+  const s = await setup()
+  setWaitForTests(20)
+  s.disk.instead = () => new HostSays('rate_limited', 1)
+  await assert.rejects(s.store.table('drafts').put('a', 1), StoreFailed)
+  s.disk.instead = () => null
+  s.disk.left = 0
+  const from = Date.now()
+  await assert.rejects(s.store.table('drafts').put('a', 1), StoreFailed)
+  assert.ok(Date.now() - from < 1_000)
+})
+
+test('what a failed write left is made good before the next one, when it could not be at once', async () => {
+  const s = await setup()
+  although(s)
+  let refused = 1
+  s.disk.instead = (m) => (m === 'delete' && refused-- > 0 ? new HostSays('action_failed') : null)
+  await assert.rejects(s.store.messages.put(message(1), true))
+  assert.ok(s.data.has('messages/1'))
+  await s.store.table('drafts').put('a', 1)
+  assert.deepEqual([...s.data.keys()], ['drafts/1'])
+})
+
+test('one message in two entries is one, and its removal is for good', async () => {
+  const s = await setup()
+  for (const at of [1, 2]) s.data.set(`messages/${at}`, JSON.stringify(await s.vault.seal(`messages/${at}`, JSON.stringify([message(1), true]))))
+  const next = await s.again()
+  assert.equal(next.store.messages.newest().length, 1)
+  assert.equal(s.data.size, 1)
+  await next.store.messages.remove('m1')
+  assert.deepEqual((await next.again()).store.messages.newest(), [])
+})
+
+test('an erase after which something is still there is not one', async () => {
+  const s = await setup()
+  await s.store.table('drafts').put('a', 1)
+  s.data.delete = () => false
+  await assert.rejects(s.store.erase(), StoreFailed)
+  Reflect.deleteProperty(s.data, 'delete')
   await s.store.erase()
   assert.equal(s.data.size, 0)
 })
