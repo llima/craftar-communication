@@ -31,7 +31,7 @@ async function plugin(m: Machine, s: Service, o: { data?: Map<string, string>; s
     await vault.create({ v: 1, team: s.team.state.team, machine: { id: m.id, sign: m.sign, box: m.box }, keys: [], storage: P.toB64(P.randomBytes(32)) })
   await store.open()
   const clock = new TeamClock(store.blob<string>('clock'), () => time.ms)
-  const team = new Team({ vault, store, ask: s.ask, clock })
+  const team = new Team({ vault, store, ask: s.ask, clock, connected: () => true })
   const now = () => Date.parse(clock.atLeast() ?? AT)
   let mail!: Mail
   const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, async () => ({ answered: true, open: true, agent: 'claude', session: 's' }), (id) => mail.handed(id))

@@ -115,7 +115,7 @@ export class Mail {
     return this.queue.run(async () => {
       this.live = false
       this.looked.clear()
-      await this.team.catchUp()
+      await this.team.catchUp(r.seq)
       const state = this.team.state()
       if (!this.cursor && state && this.team.following()) {
         // One whose cursor was lost reads everything again: what it knows is not news
@@ -332,10 +332,19 @@ export class Mail {
       const sent = answered.has(k.id) ? 'answered' : k.deliveredAt ? 'delivered' : 'sent'
       return {
         id: k.id, conversation: k.conversation, inReplyTo, from: k.from, to: k.to, at, receivedAt: k.receivedAt,
-        key: this.team.key(epoch) ? 'open' : 'no_key', orphan: inReplyTo !== null && !this.local(inReplyTo),
+        key: this.hasKey(epoch) ? 'open' : 'no_key', orphan: inReplyTo !== null && !this.local(inReplyTo),
         mine, sent: mine ? sent : null, aside: this.isAside(k.id),
       }
     })
+  }
+
+  /** Also while the key store does not answer */
+  private hasKey(epoch: number): boolean {
+    try {
+      return this.team.key(epoch) !== null
+    } catch {
+      return false
+    }
   }
 
   private isGone(id: string): boolean {
