@@ -764,3 +764,42 @@ test('the timer of a change that is over does not try the next one', async () =>
   await soon(40)
   assert.equal(more.length, 2)
 })
+
+test('a deletion that its event ended is forgotten, and does not come back when its id is', async () => {
+  for (const why of ['internal', 'forbidden'] as const) {
+    const { t, ana, ben, s, p } = await acme()
+    const id = await mine(t, ana, ben.person, s, p)
+    const sent = answers(s, 'delete', 'internal', ...(why === 'forbidden' ? [why] : []))
+    await press(p, 'delete-message', id)
+    if (why === 'forbidden') await p.changes.run()
+    const before = sent.length
+    await p.mail.event(s.drop(id) as never)
+    nothing(p)
+    await p.changes.run()
+    assert.deepEqual(p.store.blob<any>('change').get()?.waiting ?? null, null)
+    assert.deepEqual(p.store.blob<any>('change').get()?.ended ?? null, null)
+    // As once its id is forgotten
+    p.mail.wasDeleted = () => false
+    nothing(p)
+    await p.changes.run()
+    assert.equal(sent.length, before)
+  }
+})
+
+test('a message that left this computer while its deletion was asked, and that the service has no more: it is done', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const id = await mine(t, ana, ben.person, s, p)
+  p.mail.remove = async () => { throw new ServiceError('not_found') }
+  assert.equal((await press(p, 'delete-message', id)).done, true)
+  nothing(p)
+})
+
+test('a deletion tried again, whose message is neither here nor at the service, is done', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const id = await mine(t, ana, ben.person, s, p)
+  answers(s, 'delete', 'internal')
+  await press(p, 'delete-message', id)
+  p.mail.remove = async () => { throw new ServiceError('not_found') }
+  await p.changes.run()
+  nothing(p)
+})

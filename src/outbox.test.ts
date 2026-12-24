@@ -1017,3 +1017,51 @@ test('one that did not leave can be taken back also while the disk still says th
     assert.equal(sends(s).length, 0)
   }
 })
+
+test('cancelled and pressed again while the first press is given back: the new text is the one that waits', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  for (let wait = 0; wait < 8; wait++) {
+    p.time.connected = false
+    const d = await press(p, ben.person)
+    await p.outbox.run()
+    if (!wait) await p.team.record(await t.remove(ana, { persons: [ben.person] }))
+    p.time.connected = true
+    const going = p.outbox.run()
+    for (let i = 0; i < wait; i++) await soon(0)
+    const cancelled = p.outbox.cancel(d.id)
+    const again = p.outbox.press({ id: d.id }, 'NEW')
+    const [, , a] = await Promise.all([going, cancelled, again])
+    await p.outbox.run()
+    const texts = [...p.drafts.all(), ...p.outbox.waiting()].map((x) => x.text)
+    assert.deepEqual(texts, [a ? 'NEW' : d.text], String(wait))
+    assert.equal(sends(s).length, 0)
+    for (const x of p.drafts.all()) await p.drafts.discard(x.id)
+  }
+})
+
+test('cancelled, edited and pressed again while a try is undone and fails: only the new text leaves', async () => {
+  const { ben, s, p } = await acme()
+  const table = p.store.table('outbox')
+  const put = table.put
+  let n = 0
+  table.put = async (...a: Parameters<typeof put>) => {
+    n++
+    if (n === 3) throw new StoreFailed()
+    const kept = await put.apply(table, a)
+    if (n === 2) p.time.connected = false
+    return kept
+  }
+  const d = await press(p, ben.person)
+  await p.outbox.run().catch(() => {})
+  assert.equal(p.outbox.waiting()[0].tried, false, 'it may be taken back')
+  // Its row stays, so that the next press takes its place
+  const { remove } = table
+  table.remove = async () => { throw new StoreFailed() }
+  assert.equal(await p.outbox.cancel(d.id), true)
+  table.remove = remove
+  assert.equal(await p.outbox.press({ id: d.id }, 'EDITED'), true)
+  p.time.connected = true
+  await p.outbox.run()
+  const texts = await Promise.all(sends(s).map(async (w) => (await P.openMessage(P.readMessage(w), p.team.key(1)!)).text))
+  assert.deepEqual(texts, ['EDITED'])
+})

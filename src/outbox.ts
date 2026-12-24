@@ -119,15 +119,19 @@ export class Outbox {
   cancel(id: string): Promise<boolean> {
     return this.moves.run(async () => {
       const row = this.table.get(id)
-      // One that is known not to have left, though the disk still says that it was tried
-      const before = this.unsent.get(id)
-      const l = row && before?.pressedAt === row.pressedAt ? before : row
+      const l = row && this.known(row)
       if (!l || l.tried || this.over.has(id)) return false
       await this.drafts.back(this.draftOf(l))
       this.unsent.delete(id)
       await this.leave(l)
       return true
     })
+  }
+
+  /** One that is known not to have left, though the disk still says that it was tried. Never of an earlier press, whose text this one replaced. */
+  private known(l: Kept): Kept {
+    const before = this.unsent.get(l.id)
+    return before?.pressedAt === l.pressedAt ? before : l
   }
 
   /** What waits, in the order pressed. Once the log is at its head on a new connection, and by itself while something waits on one that stays up. */
@@ -142,7 +146,7 @@ export class Outbox {
   }
 
   waiting(): Leaving[] {
-    return this.inOrder().filter((l) => !l.unconfirmed && !this.over.has(l.id) && !this.came(l)).map(({ wire: _, next: __, unconfirmed: ___, ...l }) => l)
+    return this.inOrder().filter((l) => !l.unconfirmed && !this.over.has(l.id) && !this.came(l)).map((l) => this.known(l)).map(({ wire: _, next: __, unconfirmed: ___, ...l }) => l)
   }
 
   /** What came back, until it is sent again or discarded */
@@ -229,9 +233,8 @@ export class Outbox {
         return null
       }
       if (this.drafts.get(id)) await this.drafts.discard(id)
-      const before = this.unsent.get(id)
-      // Of an earlier press, whose text this one replaced
-      if (!before || before.pressedAt !== l.pressedAt) return l
+      const before = this.known(l)
+      if (before === l) return l
       await this.table.put(id, before)
       this.unsent.delete(id)
       return before
@@ -341,7 +344,7 @@ export class Outbox {
   /** A draft again, which only a new press sends */
   private giveBack(l: Kept, why: Why, code: ErrorCode | null, until: string | null = null): Promise<'done'> {
     return this.moves.run<'done'>(async () => {
-      if (this.over.has(l.id) || !this.table.get(l.id)) return 'done'
+      if (this.over.has(l.id) || this.table.get(l.id)?.pressedAt !== l.pressedAt) return 'done'
       const draft = this.draftOf(l)
       // Its reason first: a draft with none would look as if it was never sent
       await this.returned.put(draft.id, { id: draft.id, why, code, until })

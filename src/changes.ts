@@ -116,10 +116,12 @@ export class Changes {
 
   /** What was kept, once more. Once the log is at its head on a new connection, and by itself while it stays up. */
   async run(): Promise<void> {
-    const w = this.held()
-    if (this.busy || !w || !this.connected()) return
+    if (this.busy) return
     this.busy = true
     try {
+      await this.tidy()
+      const w = this.held()
+      if (!w || !this.connected()) return
       if (this.over) await this.end(w, this.over.why)
       else if (!w.sent && this.ours !== markOf(w)) await this.unsent(w)
       else await (w.record ? this.again(w, w.record) : this.deleteAgain(w))
@@ -127,6 +129,13 @@ export class Changes {
       this.busy = false
       this.wake()
     }
+  }
+
+  /** What was done after all: the event that says so is forgotten one day, and this must not come back then */
+  private async tidy(): Promise<void> {
+    const { waiting = null, ended = null } = this.blob.get() ?? {}
+    if (waiting && !this.held()) await this.end(waiting, null)
+    else if (ended && this.took(ended)) await this.dismiss()
   }
 
   waiting(): { act: Act; target: string | null } | null {
@@ -263,7 +272,8 @@ export class Changes {
         return false
       }
       await this.end(w, null)
-      throw e
+      // It was held when it was pressed: the service has it no more
+      if (e.code !== 'not_found') throw e
     }
     await this.end(w, null)
     return true
