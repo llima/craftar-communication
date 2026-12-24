@@ -1241,3 +1241,29 @@ test('a long entry that is told to wait before it goes on keeps what it read, fo
     if (!ends) isIn(c, t)
   }
 })
+
+test('the service is restored while an entry waits: its code goes on with the log of now', async () => {
+  for (const [kind, shorter] of [['join', false], ['join', true], ['recover', false], ['recover', true]] as const) {
+    const ana = await newMachine()
+    const t = await AcmeTeam.create(ana)
+    const s = service(t)
+    const g = gate({ service: s, make: (m) => service(m) })
+    const { code } = await invitation(g, ana)
+    const owner = await operator('owner')
+    g.codes.set(owner, null)
+    if (shorter) await t.add('settings', ana, { retentionDays: 40 })
+    const c = await computer(g)
+    g.before = async (f) => { if (f.type === 'append') throw new ServiceError('internal') }
+    const press = kind === 'join' ? c.entering.join({ code, name: 'Ben', label: 'Computer 1' }) : c.entering.recover({ code: owner, recovery: await P.writeRecovery(t.recovery.first20, t.state.team), label: 'Computer 1' })
+    void c.run(6)
+    assert.equal(await press, 'waiting')
+    // What it read may be more than what the service has now
+    if (shorter) await t.back(t.state.seq - 1)
+    g.incarnation = P.toB64(P.randomBytes(16))
+    g.before = async () => {}
+    await c.run(30)
+    assert.deepEqual([kind, shorter, g.forbade, c.entering.waiting(), c.team.known(), c.team.restoring()], [kind, shorter, [], null, g.incarnation, false])
+    assert.equal(c.team.following(), true)
+    assert.ok(c.team.me().person)
+  }
+})

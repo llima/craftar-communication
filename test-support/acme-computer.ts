@@ -5,6 +5,7 @@ import { TeamClock } from '../src/clock'
 import type { Hello } from '../src/connection'
 import { Entering } from '../src/entering'
 import { Recovery } from '../src/recovery'
+import { Restorer } from '../src/restore'
 import { Store } from '../src/store'
 import { Team } from '../src/team'
 import { Vault } from '../src/vault'
@@ -44,12 +45,18 @@ export async function computer(g: Gate, o: { data?: Map<string, string>; secrets
   const door = g.door({
     hello: () => {
       clock.hello(AT)
-      team.hello(hello({ incarnation: 'AAAAAAAAAAAAAAAAAAAAAA' }) as Hello)
+      team.hello(hello({ incarnation: g.incarnation }) as Hello)
     },
-    ready: async (r) => void (await entering.ready(r)),
+    // In the order of `Plugin.ready`
+    ready: async (r) => {
+      team.served()
+      if (entering.byMachine() && !(await restorer.ready(r))) return
+      await entering.ready(r)
+    },
     line: (l) => entering.line(l),
   })
   const team = new Team({ vault, store, ask: door.ask, clock, connected: door.online })
+  const restorer = new Restorer({ team, ask: door.ask })
   await team.load()
   const recovery = new Recovery({ team, store })
   const later: (() => void)[] = []

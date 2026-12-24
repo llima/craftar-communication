@@ -228,11 +228,26 @@ export class Entering {
     return this.begin(m, team, [], pending, () => this.byCode(pending))
   }
 
+  /** Whether the connection is this computer's own. A code's may read the log and enter, and nothing else. */
+  byMachine(): boolean {
+    return this.role === 'machine'
+  }
+
   /** After `ready`, before anything else. `false`: it was not this computer's own connection, and nothing else is asked there. */
   async ready(r: Ready): Promise<boolean> {
     this.had = this.readSoFar()
     this.passed = false
     this.patient = null
+    if (!this.byMachine() && this.team.restoring()) {
+      // One that names this computer is its own to compare
+      if (this.team.me().person) {
+        await this.asMachine()
+        return false
+      }
+      // It was read to enter, by somebody who was never in it: the log of now is read in its place
+      await this.team.begins()
+      this.had = this.readSoFar()
+    }
     await this.team.catchUp(r.seq)
     const p = this.kept()
     if (this.role === 'machine') {
@@ -515,10 +530,11 @@ export class Entering {
     const before = p.tried
     let sent = false
     const state = this.team.state()
-    const place = p.record && (await readRecord(p.record)).record.seq
+    const made = p.record && (await readRecord(p.record)).record
     try {
-      // While its place in the log is free the same bytes go: an earlier try could still land beside a new record
-      if (p.record && state && place === state.seq + 1) {
+      // While its place in the log is free the same bytes go: an earlier try could still land beside a new record.
+      // One made over a log that was restored since lands nowhere.
+      if (p.record && made && state && made.seq === state.seq + 1 && 'prev' in made && made.prev === state.hash) {
         sent = true
         await this.team.again(p.record)
       } else {

@@ -243,6 +243,19 @@ export class Team {
     })
   }
 
+  /** Before this computer entered, the log of a service that was restored is read from its beginning */
+  begins(): Promise<void> {
+    const from = this.incarnation
+    return this.queue.run(async () => {
+      this.same(from)
+      await this.vault.keep((s) => ({ ...s, epochs: 0 }))
+      await this.log.put(null)
+      ;[this.held, this.records, this.stop] = [null, [], null]
+      this.shut = this.whole = false
+      await this.recordsBlob.put(null)
+    })
+  }
+
   /** It is open again without what is here: nothing leaves and nothing is read any more */
   leaveOut(common: number): Promise<void> {
     const from = this.incarnation

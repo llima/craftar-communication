@@ -14,6 +14,10 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
     codes: new Map<string, string | null>(), wraps: new Map<string, P.Wrap>(), posts: [] as unknown[], logins: [] as string[],
     /** It serves a computer that was removed as if it were not */
     blind: false,
+    /** Another one after each restore */
+    incarnation: 'AAAAAAAAAAAAAAAAAAAAAA',
+    /** What was asked by a code's connection that may only read the log and enter */
+    forbade: [] as string[],
     /** Before each question or call; it may throw */
     before: async (_: { type: string }): Promise<void> => {},
     /** After it took effect, before its answer */
@@ -108,6 +112,10 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
       if (!who || !d.open) throw new ServiceError('lost')
       await g.before(f)
       const s = w.service as Service
+      if (who.role !== 'machine' && f.type !== 'log' && f.type !== 'append') {
+        g.forbade.push(f.type)
+        throw new ServiceError('forbidden')
+      }
       if (f.type === 'keys-stored') {
         g.wraps.delete(s.team.state.machines.find((m) => m.id === who.id)?.invite ?? '')
       } else if (f.type === 'append') {

@@ -307,7 +307,7 @@ export class Plugin {
     const its = this.its
     its.team.served()
     // Until the team is open again, with the log that is here, nothing else is asked
-    if (!(await its.restorer.ready(r))) return
+    if (its.entering.byMachine() && !(await its.restorer.ready(r))) return
     if (!(await its.entering.ready(r)) || this.settle()) return
     if (!(await its.restorer.open(r, () => its.mail.resume(r)))) return
     if (this.settle()) return
