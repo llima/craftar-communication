@@ -47,3 +47,5 @@ orca-ide plugin types .
 ## License
 
 MIT
+
+The Unicode data tables in `src/unicode-marks.ts` and `src/unicode-confusables.ts` are derived from Unicode 16.0.0 data files, used under the Unicode License v3.
