@@ -118,9 +118,13 @@ export class Outbox {
   /** Back to a draft. `false`: it may have left. */
   cancel(id: string): Promise<boolean> {
     return this.moves.run(async () => {
-      const l = this.table.get(id)
+      const row = this.table.get(id)
+      // One that is known not to have left, though the disk still says that it was tried
+      const before = this.unsent.get(id)
+      const l = row && before?.pressedAt === row.pressedAt ? before : row
       if (!l || l.tried || this.over.has(id)) return false
       await this.drafts.back(this.draftOf(l))
+      this.unsent.delete(id)
       await this.leave(l)
       return true
     })

@@ -992,3 +992,28 @@ test('taken back while a try that did not leave is undone, and that fails: what 
   const texts = await Promise.all(sends(s).map(async (w) => (await P.openMessage(P.readMessage(w), p.team.key(1)!)).text))
   assert.deepEqual(texts, [again ? 'EDITED' : 'old'])
 })
+
+test('one that did not leave can be taken back also while the disk still says that it was tried', async () => {
+  for (const restart of [false, true]) {
+    const { ben, s, p } = await acme()
+    const table = p.store.table('outbox')
+    const put = table.put
+    let n = 0
+    table.put = async (...a: Parameters<typeof put>) => {
+      if (++n >= 3) throw new StoreFailed()
+      const kept = await put.apply(table, a)
+      if (n === 2) p.time.connected = false
+      return kept
+    }
+    const d = await press(p, ben.person)
+    await p.outbox.run().catch(() => {})
+    assert.deepEqual([n >= 3, sends(s).length], [true, 0])
+    assert.equal(await p.outbox.cancel(d.id), true)
+    assert.deepEqual([p.outbox.waiting(), p.drafts.get(d.id)?.text], [[], d.text])
+    const q = restart ? await p.again() : p
+    p.time.connected = true
+    if (restart) await q.resume()
+    await q.outbox.run()
+    assert.equal(sends(s).length, 0)
+  }
+})
