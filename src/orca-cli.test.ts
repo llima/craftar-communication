@@ -133,6 +133,8 @@ test('it runs at the root, and a relative entry of PATH chooses nothing', async 
 test('a command that the system refuses to start is a failed one', async () => {
   const path = join(tempDir(), 'orca-ide')
   writeFileSync(path, 'x', { mode: 0o600 })
-  assert.equal((await runOrca(path, SEND)).ok, false)
-  assert.equal((await runOrca('/acme\0', SEND)).ok, false)
+  for (const p of [path, '/acme\0']) {
+    const ran = await runOrca(p, SEND)
+    assert.ok(!ran.ok && !ran.unclear && ran.reason !== '')
+  }
 })

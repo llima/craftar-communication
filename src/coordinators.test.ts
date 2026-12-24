@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { HostApi } from 'orca/host'
-import { AT_MOST, coordinatorNames, listRows, look, offReason, origin } from './coordinators'
+import { coordinatorNames, listRows, look, offReason, origin } from './coordinators'
 
 type Agent = { terminalId: string | null; title?: string | null; agent: string | null; state: string; stateStartedAt?: number; sessionId?: string | null }
 type Space = { id: string; name?: string; hostId?: string | null; path?: string; terminals?: { id: string; title?: string }[]; agents?: Agent[]; cut?: boolean }
@@ -176,9 +176,10 @@ test('two agents named for one terminal: the newest', async () => {
 test('two questions of a reply that Orca never answers fit in the 5 seconds of the program', async () => {
   const { host } = orca([{ id: 'w' }], { fail: () => new Promise(() => {}) })
   const from = Date.now()
-  await Promise.all([look(host)('t1', 'w'), origin(host)('t1')])
-  assert.ok(Date.now() - from < 2_300)
-  assert.ok(2 * AT_MOST <= 4_000)
+  // One after the other, as a reply asks them
+  await look(host)('t1', 'w')
+  await origin(host)('t1')
+  assert.ok(Date.now() - from < 4_500)
 })
 
 test('where a draft was written is known as soon as one workspace has it, and nothing more is asked', async () => {

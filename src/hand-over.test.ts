@@ -158,3 +158,11 @@ test('a notice that did arrive still counts when the next one for it fails', asy
   assert.deepEqual([again.state, again.reason], ['waiting', 'busy'])
   assert.deepEqual([table.get(again.delivery)!.sent, table.get(again.delivery)!.reason], ['sent', 'busy'])
 })
+
+test('a message deleted while a second press is stored does not wait, though its first notice arrived', async () => {
+  const { press } = setup()
+  await press(by({}).send)
+  const { stub, send } = by({})
+  assert.equal((await press(send, ROW, () => false)).state, 'failed')
+  assert.deepEqual(stub.calls(), [])
+})

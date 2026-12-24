@@ -53,7 +53,7 @@ async function press(p: Press): Promise<Handed> {
   // An earlier notice for this same delivery is already there, whatever happens to this one
   const arrived = before?.id === d.id && before.sent === 'sent'
   // Another press or a deletion may have come while it was stored
-  if (!p.deliveries.holds(d.id) || !p.there()) return end(arrived, null)
+  if (!p.deliveries.holds(d.id) || !p.there()) return end(false, null)
   let ran: Ran
   try {
     ran = await p.send({ kind: 'send', terminal, program: p.program, delivery: d.id })
