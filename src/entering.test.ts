@@ -1109,3 +1109,15 @@ test('a creation that the service asks to wait: it is not posted again before th
   assert.deepEqual([made.how, posts, c.waits.slice(0, 2)], ['waiting', 3, [1_000, 600_000]])
   isIn(c, g.team())
 })
+
+test('a creation told to wait: a sign in that finds no team does not post it earlier, nor twice', async () => {
+  const { g, code } = await empty()
+  const c = await computer(g)
+  let posts = 0
+  g.before = async (f) => { if (f.type === '/v1/teams') throw new ServiceError(++posts === 1 ? 'internal' : 'rate_limited', 600) }
+  const made = ended(c.entering.create({ code, ...NEW }))
+  for (let n = 0; n < 200 && !c.later.length; n++) await new Promise((r) => setTimeout(r, 2))
+  for (let n = 0; n < 3; n++) await c.entering.line({ state: 'offline', why: 'not_found' })
+  await new Promise((r) => setTimeout(r, 20))
+  assert.deepEqual([made.how, posts, c.later.length], ['waiting', 1, 1])
+})

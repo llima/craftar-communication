@@ -65,6 +65,8 @@ export class Entering {
   private why: ServiceError['code'] | null = null
   private role: Login['role'] = 'machine'
   private failures = 0
+  /** The creation that waits for its time to be posted again: nothing posts it earlier */
+  private due: string | null = null
   private keysMissing = false
   /** While `as` runs: what it tells is the wait of an earlier end, and says nothing of who dials now */
   private dialling = false
@@ -391,7 +393,7 @@ export class Entering {
   // Creating
 
   private postTeam(p: Extract<Pending, { kind: 'create' }>): void {
-    void this.posted(p).catch(() => {})
+    if (this.due !== p.record.payload) void this.posted(p).catch(() => {})
   }
 
   private async posted(p: Extract<Pending, { kind: 'create' }>): Promise<void> {
@@ -420,7 +422,9 @@ export class Entering {
   }
 
   private later(p: Extract<Pending, { kind: 'create' }>, retryAfter: number | null = null): void {
+    this.due = p.record.payload
     this.after(Math.max(Math.min(1_000 * 2 ** this.failures++, MINUTE), Math.min((retryAfter ?? 0) * 1_000, 24 * 60 * MINUTE)), () => {
+      if (this.due === p.record.payload) this.due = null
       if (this.kept()?.kind === 'create') this.postTeam(p)
     })
   }
