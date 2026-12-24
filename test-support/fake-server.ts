@@ -13,6 +13,8 @@ export type Peer = {
   /** The next frame of the client, as an object. Its `ping`s are answered and left out. */
   next(): Promise<any>
   close(code?: number): void
+  /** From here on its closing frames are not answered */
+  deaf(): void
   /** Cut, with no closing frame */
   drop(): void
   closed: Promise<void>
@@ -33,7 +35,7 @@ export async function fakeServer(
   scripts: ((p: Peer) => Promise<unknown>)[],
   answer: (req: IncomingMessage, body: string, res: ServerResponse) => void = (_req, _body, res) => res.writeHead(404).end()
 ) {
-  const w = { connections: 0, pings: 0, pongs: true, failed: [] as unknown[] }
+  const w = { connections: 0, open: () => sockets.size, pings: 0, pongs: true, failed: [] as unknown[] }
   const sockets = new Set<Socket>()
   const http = createServer((req, res) => {
     let body = ''
@@ -57,6 +59,7 @@ export async function fakeServer(
     }
     const got: unknown[] = []
     const waiting: ((frame: unknown) => void)[] = []
+    let deaf = false
     let data = Buffer.alloc(0)
     socket.on('data', (chunk: Buffer) => {
       data = Buffer.concat([data, chunk])
@@ -70,6 +73,7 @@ export async function fakeServer(
         const text = Buffer.from(data.subarray(from + 4, from + 4 + n).map((b, i) => b ^ data[from + (i % 4)]))
         const op = data[0] & 15
         data = data.subarray(from + 4 + n)
+        if (op === 8 && deaf) continue
         if (op === 8) {
           put(8, text)
           socket.end()
@@ -93,6 +97,7 @@ export async function fakeServer(
         put(8, Buffer.from([code >> 8, code & 255]))
         socket.end()
       },
+      deaf: () => void (deaf = true),
       drop: () => socket.destroy(),
       closed: new Promise((r) => socket.on('close', () => r())),
     }

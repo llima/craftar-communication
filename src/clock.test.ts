@@ -19,7 +19,7 @@ test('no time to sign with before the first hello, then the time of the service 
   w.count += HOUR
   assert.deepEqual([clock.now(), clock.atLeast()], [at(11), at(11)])
   assert.equal(checkTime(clock.now()!), at(11))
-  assert.equal(w.stored, at(10))
+  assert.equal(w.stored, at(11))
 })
 
 test('it never goes back: with a new hello, a new connection or a restart', () => {
@@ -49,4 +49,32 @@ test('a disk that refuses the time, or holds something else, stops nothing', asy
   clock.hello(at(10))
   await new Promise((r) => setTimeout(r, 5))
   assert.equal(clock.now(), at(10))
+})
+
+test('what was counted is kept too, so a restart loses ten minutes at most', () => {
+  const { w, clock, make } = setup()
+  clock.hello(at(10))
+  w.count += HOUR
+  clock.now()
+  w.count += HOUR + 9 * 60_000
+  clock.atLeast()
+  w.count += 9 * 60_000
+  clock.atLeast()
+  assert.ok(Date.parse(w.stored!) >= Date.parse(at(12)) + 9 * 60_000, w.stored!)
+  assert.ok(Date.parse(make().atLeast()!) >= Date.parse(at(12)) + 9 * 60_000)
+  const stored = w.stored
+  w.count += 30_000
+  clock.atLeast()
+  assert.equal(w.stored, stored, 'not at each look')
+})
+
+test('a disk that can not be read is no time, and one at the end of time is still written as a time', () => {
+  const broken = new TeamClock({ get: () => { throw new Error('x') }, put: async () => {} }, () => 0)
+  assert.equal(broken.atLeast(), null)
+  broken.hello(at(10))
+  assert.equal(broken.now(), at(10))
+  const { w, clock } = setup()
+  clock.hello('9999-12-31T23:59:59.999Z')
+  w.count += HOUR + 0.5
+  assert.equal(checkTime(clock.now()!), '9999-12-31T23:59:59.999Z')
 })

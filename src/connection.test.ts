@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { fakeServer, hello, READY, welcome, type Peer } from '../test-support/fake-server'
 import { FRAME_BYTES, hostOf, randomBytes, signKey, toB64, verifyPayload } from '../protocol/index'
 import { TeamClock } from './clock'
-import { Connection, post, ServiceError, setTimersForTests, type Ask, type Line, type Login } from './connection'
+import { Connection, post, ServiceError, setTimersForTests, type Ask, type Hello, type Line, type Login } from './connection'
 import { service, SERVICE, setServiceForTests } from './service'
 
 const cleanups: (() => unknown)[] = []
@@ -54,7 +54,7 @@ const LOGIN: Login = { team: TEAM, role: 'machine', id: ID, key: SIGN }
 
 async function setup(
   scripts: ((p: Peer) => Promise<unknown>)[],
-  o: { who?: Login | null; ready?: (c: Connection) => Promise<void>; event?: (e: any, c: Connection) => Promise<void> } = {}
+  o: { who?: Login | null; line?: (l: Line, c: Connection) => void; hello?: (h: Hello) => void; ready?: (c: Connection) => Promise<void>; event?: (e: any, c: Connection) => Promise<void> } = {}
 ) {
   const server = await fakeServer(scripts)
   setServiceForTests(server.url)
@@ -62,19 +62,23 @@ async function setup(
   const events: number[] = []
   const clock = new TeamClock({ get: () => null, put: async () => {} }, () => 0)
   const c: Connection = new Connection(o.who === undefined ? LOGIN : o.who, {
-    hello() {},
+    hello: (h) => o.hello?.(h),
     ready: async () => o.ready?.(c),
     event: async (e) => {
       await o.event?.(e, c)
       events.push(e.event)
     },
-    line: (l) => lines.push(l),
+    line: (l) => {
+      lines.push(l)
+      o.line?.(l, c)
+    },
   }, clock)
   cleanups.push(server.stop, () => c.stop())
   c.start()
   const state = (s: Line['state'], why?: Line['why']) => until(() => c.line().state === s && (why === undefined || c.line().why === why), `${s} ${why}`)
   return { c, server, lines, events, clock, state }
 }
+const MINUTE = 60_000
 const deleted = (event: number) => ({ type: 'event', event, kind: 'deleted', id: ID })
 const lostOnes = (p: Promise<unknown>) => p.then(() => 'answered', (e) => (e instanceof ServiceError ? [e.code, e.retryAfter, e.message.includes('MARKER')] : e))
 
@@ -253,6 +257,9 @@ test('the wait is a random part, so that a team does not come back at once', asy
   const s = await setup([async (p) => p.drop()])
   await s.state('offline')
   assert.equal(time.w.set[0].ms, 250)
+  time.pass(250)
+  await s.state('offline')
+  assert.equal(time.w.set[0].ms, 1_250, 'then between a half and the whole of the longest')
 })
 
 test('a socket that says nothing is noticed when two pings have no answer', async () => {
@@ -283,6 +290,11 @@ test('a service that never says hello, never answers the signature or never answ
   await s.state('ready')
   const asked = lostOnes(s.c.ask({ type: 'machines' }, 'machines'))
   time.pass(29_000)
+  await until(() => s.server.w.pings === 0)
+  time.pass(1_000)
+  await until(() => s.server.w.pings === 1)
+  await new Promise((r) => setTimeout(r, 10))
+  time.pass(29_000)
   assert.equal(s.c.line().state, 'ready')
   time.pass(1_000)
   assert.deepEqual(await asked, ['lost', null, false])
@@ -297,14 +309,15 @@ test('which errors are tried again, and which wait for the owner', async () => {
   ] as const) {
     const s = await setup([async (p) => { p.send(hello()); if (code !== 'restoring') await p.next(); p.send({ type: 'error', code, ...(code === 'rate_limited' ? { retryAfter: 90 } : {}) }); p.close() }])
     await s.state('offline', code)
-    await until(() => (time.w.set.length === 1) === again, code)
+    await until(() => time.w.set.length === 1, code)
     if (again) assert.equal(time.w.set[0].ms, code === 'rate_limited' ? 90_000 : 1_000)
     await new Promise((r) => setTimeout(r, 10))
     assert.deepEqual(s.c.line(), { state: 'offline', why: code })
     if (!again) {
-      // The owner may try again
+      time.pass(MINUTE)
+      assert.deepEqual([s.c.line().state, time.w.set.length], ['offline', 0], 'by itself never')
       s.c.start()
-      assert.equal(s.c.line().state, 'connecting')
+      assert.equal(s.c.line().state, 'connecting', 'the owner may try again')
     }
     s.c.stop()
     assert.equal(time.w.set.length, 0)
@@ -326,7 +339,7 @@ test('a service with no version of ours is not signed to', async () => {
   assert.equal(signed, false)
 })
 
-test('removed, or the team deleted: the log can still be read, and nothing is tried again', async () => {
+test('removed, or the team deleted: the log can still be read, and is, until the owner stops', async () => {
   const time = handTimers()
   for (const code of ['removed', 'team_deleted']) for (const early of [true, false]) {
     const peers: Peer[] = []
@@ -342,8 +355,13 @@ test('removed, or the team deleted: the log can still be read, and nothing is tr
     await peers[0].closed
     await new Promise((r) => setTimeout(r, 20))
     assert.deepEqual(s.c.line(), { state: 'offline', why: code })
-    assert.equal(time.w.set.length, 0)
+    // Until the owner has read the record that says so, a cut is only a cut
+    time.pass(1_000)
+    await until(() => peers.length === 2)
+    await s.state('offline', code as Line['why'])
     s.c.stop()
+    time.pass(MINUTE)
+    assert.equal(peers.length, 2)
   }
 })
 
@@ -395,14 +413,14 @@ test('a call: its answer, its error, and anything else is lost', async () => {
   let at = 0
   const seen: string[] = []
   const server = await fakeServer([], (req, body, res) => {
-    seen.push(`${req.method} ${req.url} ${body}`)
+    seen.push(`${req.method} ${req.url} ${req.headers['content-type']} ${body}`)
     const [status, said] = cases[at]
     res.writeHead(status).end(typeof said === 'string' ? said : JSON.stringify(said))
   })
   cleanups.push(server.stop)
   setServiceForTests(server.url)
   for (; at < cases.length; at++) assert.deepEqual(await lostOnes(post('/v1/owner-codes', { code: 'c' })), cases[at][2], String(at))
-  assert.equal(seen[0], 'POST /v1/owner-codes {"code":"c"}')
+  assert.equal(seen[0], 'POST /v1/owner-codes application/json {"code":"c"}')
 })
 
 test('a redirect is not followed, and a call that never ends is left', async () => {
@@ -417,7 +435,7 @@ test('a redirect is not followed, and a call that never ends is left', async () 
   assert.deepEqual(await lostOnes(post('/v1/teams', {})), ['lost', null, false])
   const waiting = lostOnes(post('/v1/owner-codes', {}))
   await new Promise((r) => setTimeout(r, 20))
-  time.pass(30_000)
+  time.pass(60_000)
   assert.deepEqual(await waiting, ['lost', null, false])
   assert.equal(reached, 0)
 })
@@ -425,8 +443,243 @@ test('a redirect is not followed, and a call that never ends is left', async () 
 
 test('events that a slow disk cannot take end the connection, and do not fill the memory', async () => {
   handTimers()
+  let go = () => {}
+  const disk = new Promise<void>((r) => (go = r))
   const big = { type: 'event', event: 1, kind: 'message', message: { payload: 'x'.repeat(FRAME_BYTES - 300), sig: 's' }, receivedAt: '2026-01-01T00:00:00Z' }
-  const s = await setup([async (p) => { await welcome(p); for (let i = 0; i < 34; i++) p.send(big) }], { event: () => new Promise(() => {}) })
+  const s = await setup([async (p) => { await welcome(p); for (let i = 0; i < 34; i++) p.send(big) }], { event: () => disk })
   await s.state('offline', 'lost')
   assert.deepEqual(s.events, [])
+  go()
+})
+
+const pause = (ms = 20) => new Promise((r) => setTimeout(r, ms))
+
+test('stopped, or changed, by the owner while it is told of a change: that holds', async () => {
+  const time = handTimers()
+  for (const at of ['offline', 'connecting', 'reading'] as const) {
+    let once = true
+    const s = await setup([async (p) => { await welcome(p); await pause(5); p.drop() }], { line: (l, c) => { if (l.state === at && once) { once = false; c.stop() } } })
+    await until(() => !once)
+    time.pass(MINUTE)
+    await pause()
+    assert.deepEqual([s.c.line(), time.w.set.length], [{ state: 'off', why: null }, 0], at)
+    assert.equal(s.lines.at(-1)?.state, 'off')
+    await until(() => s.server.w.open() === 0)
+  }
+  let once = true
+  const s = await setup([async (p) => { await welcome(p); await pause(5); p.drop() }, welcome], { line: (l, c) => { if (l.state === 'offline' && once) { once = false; c.as({ ...LOGIN }) } } })
+  await until(() => !once)
+  time.pass(1_000)
+  await s.state('ready')
+  time.pass(1_000)
+  await pause()
+  assert.deepEqual([s.c.line().state, s.server.w.connections], ['ready', 2])
+})
+
+test('a handler of the earlier connection ends before the next one is dialled, and what it asks is lost', async () => {
+  const time = handTimers()
+  for (const how of ['as', 'cut', 'stop'] as const) {
+    let go = () => {}
+    const disk = new Promise<void>((r) => (go = r))
+    const [asked, got, order]: [unknown[], unknown[], string[]] = [[], [], []]
+    let peer!: Peer
+    const s = await setup([
+      async (p) => { peer = p; await welcome(p); p.send(deleted(1)); p.send(deleted(2)) },
+      async (p) => { order.push('dialled'); await welcome(p); for (;;) got.push(await p.next()) },
+    ], { event: async (e, c) => {
+      order.push('start ' + e.event)
+      await disk
+      asked.push(await lostOnes(c.ask({ type: 'ack', ids: [ID] }, 'ok')))
+      order.push('end ' + e.event)
+    } })
+    await until(() => order.length === 1)
+    let stopped = false
+    if (how === 'as') s.c.as({ ...LOGIN })
+    if (how === 'stop') void s.c.stop().then(() => (stopped = true))
+    if (how === 'cut') { peer.drop(); await s.state('offline'); time.pass(1_000) }
+    await pause()
+    assert.deepEqual([order, stopped], [['start 1'], false], how)
+    go()
+    if (how === 'stop') await until(() => stopped)
+    else await s.state('ready')
+    await pause()
+    assert.deepEqual([asked, got], [[['lost', null, false]], []])
+    assert.deepEqual(order, how === 'stop' ? ['start 1', 'end 1'] : ['start 1', 'end 1', 'dialled'])
+    await s.c.stop()
+  }
+})
+
+test('an error to nobody: what was refused before its number was read ends nothing', async () => {
+  handTimers()
+  let peer!: Peer
+  const s = await setup([async (p) => {
+    peer = p
+    await welcome(p)
+    const { n } = await p.next()
+    p.send({ type: 'error', code: 'invalid' })
+    p.send({ type: 'error', code: 'too_large' })
+    p.send({ type: 'machines', n, machines: [] })
+  }])
+  await s.state('ready')
+  assert.deepEqual((await s.c.ask({ type: 'machines' }, 'machines')).machines, [])
+  assert.deepEqual(s.c.line(), { state: 'ready', why: 'too_large' })
+  // A cut after it is a cut
+  peer.drop()
+  await s.state('offline', 'lost')
+})
+
+test('a question too large for the service is refused here, and nothing else ends', async () => {
+  handTimers()
+  const s = await setup([welcome])
+  await s.state('ready')
+  assert.deepEqual(await lostOnes(s.c.ask({ type: 'ack', ids: Array(50_000).fill(ID) }, 'ok')), ['too_large', null, false])
+  assert.deepEqual(s.c.line(), { state: 'ready', why: null })
+})
+
+test('an owner that throws when it is told, or a hello it can not take, stops no reconnection', async () => {
+  const time = handTimers()
+  const s = await setup([async (p) => p.drop(), welcome], { line: () => { throw new Error('MARKER') } })
+  await s.state('offline', 'lost')
+  time.pass(1_000)
+  await s.state('ready')
+  const told: Hello[] = []
+  const t = await setup([welcome], { hello: (h) => { told.push(h); if (told.length === 1) throw new Error('MARKER') } })
+  await t.state('offline', 'lost')
+  time.pass(1_000)
+  await t.state('ready')
+  assert.equal(told.length, 2)
+})
+
+test('a service that never ends what was closed: only so many are left open', async () => {
+  const time = handTimers()
+  const s = await setup([async (p) => { p.deaf(); await welcome(p); p.send('{') }])
+  for (let i = 0; i < 40; i++) {
+    await until(() => s.c.line().state === 'offline')
+    time.pass(MINUTE)
+    await pause(2)
+  }
+  assert.equal(s.server.w.connections, 16)
+  assert.ok(time.w.set.length > 0, 'and it goes on trying')
+
+  const t = await setup([async (p) => { await welcome(p); p.send('{') }])
+  for (let i = 0; i < 20; i++) {
+    await until(() => t.c.line().state === 'offline')
+    time.pass(MINUTE)
+    await until(() => t.server.w.connections === i + 2)
+    await until(() => t.server.w.open() <= 1)
+  }
+})
+
+test('neither a start nor another role gets around a wait', async () => {
+  const time = handTimers()
+  const s = await setup([async (p) => { p.send(hello()); p.send({ type: 'error', code: 'rate_limited', retryAfter: 90 }) }])
+  await s.state('offline', 'rate_limited')
+  s.c.start()
+  s.c.as({ ...LOGIN, role: 'invite' })
+  time.pass(89_000)
+  await pause()
+  assert.equal(s.server.w.connections, 1)
+  time.pass(1_000)
+  await until(() => s.server.w.connections === 2)
+
+  // Between two keys that are both refused
+  const t = await setup([async (p) => { p.send(hello()); await p.next(); p.send({ type: 'error', code: 'unauthenticated' }) }])
+  const waits: number[] = []
+  for (let i = 0; i < 4; i++) {
+    await t.state('offline', 'unauthenticated')
+    t.c.as({ ...LOGIN, role: i % 2 ? 'machine' : 'invite' })
+    waits.push(time.w.set.at(-1)!.ms)
+    time.pass(waits[i])
+    await t.state('connecting')
+  }
+  assert.deepEqual(waits, [1_000, 2_000, 4_000, 8_000])
+})
+
+test('a close with 1000 is expected only once the join was taken', async () => {
+  const time = handTimers()
+  for (const [role, script, why] of [
+    ['invite', async (p: Peer) => { await welcome(p); p.close(1000) }, 'lost'],
+    ['invite', async (p: Peer) => { await welcome(p); p.send({ type: 'records', n: (await p.next()).n, records: [], more: false }); p.close(1000) }, 'lost'],
+    ['invite', async (p: Peer) => { await welcome(p); p.send({ type: 'ok', n: (await p.next()).n }); p.close(1001) }, 'lost'],
+    ['machine', async (p: Peer) => { await welcome(p); p.send({ type: 'ok', n: (await p.next()).n }); p.close(1000) }, 'lost'],
+    ['recovery', async (p: Peer) => { await welcome(p); p.send({ type: 'ok', n: (await p.next()).n }); p.close(1000) }, null],
+  ] as const) {
+    const s = await setup([script], { who: { ...LOGIN, role } })
+    await until(() => s.lines.some((l) => l.state === 'ready'))
+    if (role !== 'invite' || String(script).includes('ok')) await s.c.ask({ type: 'append', record: { payload: 'x', sig: 'x' } }, 'ok').catch(() => {})
+    else await s.c.ask({ type: 'log', after: 0 }, 'records').catch(() => {})
+    await s.state('offline')
+    assert.deepEqual([s.c.line().why, time.w.set.length], [why, why ? 1 : 0], String(script))
+    await s.c.stop()
+  }
+})
+
+test('many small events, or a few that would grow when read, are held by their size on the way', async () => {
+  handTimers()
+  let go = () => {}
+  const read = new Promise<void>((r) => (go = r))
+  const s = await setup([async (p) => { await welcome(p); for (let i = 0; i < 140_000; i++) p.send(deleted(i + 1)) }], { ready: () => read })
+  await s.state('offline', 'lost')
+  go()
+  // One after the other they are no crowd
+  const t = await setup([async (p) => {
+    await welcome(p)
+    const big = { type: 'event', event: 1, kind: 'message', message: { payload: 'x'.repeat(FRAME_BYTES - 300), sig: 's' }, receivedAt: '2026-01-01T00:00:00Z' }
+    for (let i = 0; i < 40; i++) { p.send(big); p.send(deleted(2)); await until(() => t.events.length === 2 * (i + 1)) }
+  }])
+  await until(() => t.events.length === 80)
+  assert.equal(t.c.line().state, 'ready')
+})
+
+test('what was answered has no wait left behind, and a heartbeat goes on in every connection that is open', async () => {
+  const time = handTimers()
+  const s = await setup([async (p) => { await welcome(p); p.send({ type: 'machines', n: (await p.next()).n, machines: [] }) }])
+  await s.state('ready')
+  const before = time.w.set.length
+  await s.c.ask({ type: 'machines' }, 'machines')
+  assert.equal(time.w.set.length, before)
+  s.c.start()
+  assert.deepEqual([s.server.w.connections, s.c.line().state], [1, 'ready'], 'a start of what is live does nothing')
+
+  const t = await setup([async (p) => { p.send(hello()); await p.next(); p.send({ type: 'error', code: 'removed' }) }])
+  await t.state('offline', 'removed')
+  time.pass(30_000)
+  await until(() => t.server.w.pings === 1)
+
+  const u = await setup([async (p) => p.send({ type: 'error', code: 'removed' })])
+  await u.state('offline', 'removed')
+  await until(() => u.server.w.open() === 0, 'before any hello nothing is served, so it ends')
+})
+
+test('who comes back says so with the operator\'s code, and a key that can not sign ends as a loss', async () => {
+  handTimers()
+  let auth: any
+  const s = await setup([async (p) => void (auth = await welcome(p))], { who: { team: TEAM, role: 'recovery', code: 'ccm1-owner.x', key: SIGN } })
+  await s.state('ready')
+  const { role, code, id } = JSON.parse(Buffer.from(auth.payload, 'base64url').toString())
+  assert.deepEqual([role, code, id], ['recovery', 'ccm1-owner.x', undefined])
+  const t = await setup([welcome], { who: { ...LOGIN, key: { pub: SIGN.pub, sign: async () => { throw new Error('MARKER') } } } })
+  await t.state('offline', 'lost')
+})
+
+test('stopped while it signs: the signature does not leave', async () => {
+  let go = () => {}
+  const slow = new Promise<void>((r) => (go = r))
+  let got: unknown = null
+  const s = await setup([async (p) => { p.deaf(); p.send(hello()); got = await p.next() }], { who: { ...LOGIN, key: { pub: SIGN.pub, sign: async (d) => { await slow; return SIGN.sign(d) } } } })
+  await until(() => s.clock.now() !== null)
+  void s.c.stop()
+  go()
+  await pause()
+  assert.equal(got, null)
+  // Nor is anything believed of what a closed socket still says
+  let peer!: Peer
+  const told: Hello[] = []
+  const t = await setup([async (p) => { p.deaf(); peer = p }], { hello: (h) => told.push(h) })
+  await until(() => peer)
+  await pause()
+  void t.c.stop()
+  peer.send(hello())
+  await pause()
+  assert.deepEqual([told, t.clock.now()], [[], null])
 })

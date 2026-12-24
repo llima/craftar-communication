@@ -5,6 +5,7 @@ import {
   type ClientFrame, type ErrorCode, type ServerFrame, type SignKey, type TeamEvent,
 } from '../protocol/index'
 import type { TeamClock } from './clock'
+import { Queue } from './host'
 import { service } from './service'
 
 export type Login = { team: string; role: 'machine' | 'invite' | 'recovery'; id?: string; code?: string; key: SignKey }
@@ -42,27 +43,35 @@ export function setTimersForTests(t: Timers | null): void {
 
 const VERSION = 1
 const PING = 30_000
-/** To sign in, to answer a question or a call */
-const ANSWER = 30_000
+const SIGN_IN = 30_000
+/** For a question or a call. A full frame at 20 kilobytes a second still arrives. */
+const ANSWER = 60_000
 const MINUTE = 60_000
-/** A timer of Node holds 24 days, and a longer one ends at once */
+/** Longer than any wait that a service should ask for, and short enough for a timer */
 const LONGEST = 24 * 60 * MINUTE
-/** Events that wait for a slow disk. With more than this the connection ends, and `sync` brings them again. */
+/** Events that wait for a slow disk, as they came. With more than this the connection ends, and `sync` brings them again. */
 const WAITING_BYTES = 32 * FRAME_BYTES
+/** What holding one costs beside its text */
+const EACH = 256
+/** Sockets that were closed here and not yet by the service. Node can not cut one, so past this number none is added. */
+const CLOSING = 16
 
 /** The only ends after which the same thing is worth trying again (Spec 68 section 8.5) */
 const AGAIN: readonly Line['why'][] = ['lost', 'garbage', 'internal', 'restoring', 'rate_limited']
-/** The log is still served after these */
+/** The log is still served after these. A cut is then a cut: the owner stops once it has read the record that says so. */
 const LOG_ONLY: readonly Line['why'][] = ['removed', 'team_deleted']
+/** With no number, these are about one frame that could not be read, and the connection goes on */
+const ONE_FRAME: readonly ErrorCode[] = ['invalid', 'too_large']
 
 type On = {
   hello(h: Hello): void
   /** Reads the log to its head and asks for what was missed. Until it ends no live event is told. */
   ready(r: Ready): Promise<void>
   event(e: TeamEvent): Promise<void>
+  /** `why` beside `reading` or `ready` is about one frame only */
   line(l: Line): void
 }
-type Waiter = { answer: ServerFrame['type']; resolve(f: ServerFrame): void; reject(e: ServiceError): void; stop(): void }
+type Waiter = { type: Ask['type']; answer: ServerFrame['type']; resolve(f: ServerFrame): void; reject(e: ServiceError): void; stop(): void }
 
 export class Connection {
   private readonly on: On
@@ -71,7 +80,11 @@ export class Connection {
   private socket: Socket | null = null
   private now: Line = { state: 'off', why: null }
   private failures = 0
-  private cancelWait = () => {}
+  /** The time to let pass after a failure, whoever dials next */
+  private wait: { cancel(): void; dial: boolean } | null = null
+  /** The handlers, one at a time and in order, those of an earlier socket first */
+  private readonly told = new Queue()
+  private readonly closing = new Set<Socket>()
 
   constructor(who: Login | null, on: On, clock: TeamClock) {
     this.who = who
@@ -81,13 +94,18 @@ export class Connection {
 
   /** Also what tries again after an end that waits for the owner */
   start(): void {
-    if (this.socket?.live) return
-    this.dial()
+    if (this.socket) return
+    if (this.wait) this.wait.dial = true
+    else this.dial()
   }
 
-  stop(): void {
+  /** Ends once no handler is at work, so that what they write can be erased */
+  stop(): Promise<void> {
+    this.wait?.cancel()
+    this.wait = null
     this.leave()
     this.say('off', null)
+    return this.told.run(async () => {})
   }
 
   line(): Line {
@@ -98,8 +116,7 @@ export class Connection {
   as(who: Login | null): void {
     this.leave()
     this.who = who
-    this.failures = 0
-    this.dial()
+    this.start()
   }
 
   /** One frame and its answer. The parts of a longer one are asked for by the caller. */
@@ -109,41 +126,65 @@ export class Connection {
   }
 
   private leave(): void {
-    this.cancelWait()
     const s = this.socket
     this.socket = null
     s?.end()
   }
 
+  /** The last thing that whoever calls it does: the owner may stop, or change, in its callback */
   private say(state: Line['state'], why: Line['why']): void {
     if (this.now.state === state && this.now.why === why) return
     this.now = { state, why }
-    this.on.line(this.now)
+    try {
+      this.on.line(this.now)
+    } catch {
+      // What the owner shows is not what holds the connection
+    }
   }
 
   private dial(): void {
-    this.leave()
     const url = service()
     const who = this.who
     if (!who || !url) return this.say('off', null)
-    this.say('connecting', null)
+    if (this.closing.size >= CLOSING) return this.ended('lost', null)
     const s: Socket = new Socket(url, who, this.clock, {
-      ...this.on,
-      line: (l) => this.socket === s && this.say(l.state, l.why),
-      settled: () => (this.failures = 0),
-      ended: (why, retryAfter) => {
-        this.socket = null
-        this.say('offline', why)
-        if (!AGAIN.includes(why)) return
-        const bound = Math.min(1_000 * 2 ** this.failures, MINUTE)
-        // The first one is any part of a second, so that a whole team does not come back at once
-        const wait = this.failures === 0 ? bound * timers.random() : bound * (0.5 + timers.random() / 2)
-        this.failures++
-        this.cancelWait = timers.after(Math.min(Math.max(wait, (retryAfter ?? 0) * 1_000), LONGEST), () => this.dial())
-      },
-    })
+      hello: (h) => this.on.hello(h),
+      ready: (r) => this.on.ready(r),
+      event: (e) => this.on.event(e),
+      line: (l) => { if (this.socket === s) this.say(l.state, l.why) },
+      settled: () => { this.failures = 0 },
+      ended: (why, retryAfter) => this.ended(why, retryAfter),
+      closed: () => { this.closing.delete(s) },
+    }, this.told)
     this.socket = s
-    s.open()
+    // A handler of the earlier one asks nothing of this one, nor writes beside its handlers
+    void this.told.run(async () => {
+      if (!s.live) return
+      this.closing.add(s)
+      s.open()
+    })
+    this.say('connecting', null)
+  }
+
+  private ended(why: Line['why'], retryAfter: number | null): void {
+    this.socket = null
+    if (why !== null) this.hold(AGAIN.includes(why) || LOG_ONLY.includes(why), retryAfter)
+    this.say('offline', why)
+  }
+
+  private hold(dial: boolean, retryAfter: number | null): void {
+    const bound = Math.min(1_000 * 2 ** this.failures, MINUTE)
+    // The first one is any part of a second, so that a whole team does not come back at once
+    const ms = this.failures === 0 ? bound * timers.random() : bound * (0.5 + timers.random() / 2)
+    this.failures++
+    const wait = {
+      dial,
+      cancel: timers.after(Math.min(Math.max(ms, (retryAfter ?? 0) * 1_000), LONGEST), () => {
+        this.wait = null
+        if (wait.dial) this.dial()
+      }),
+    }
+    this.wait = wait
   }
 }
 
@@ -153,7 +194,8 @@ class Socket {
   private readonly url: string
   private readonly who: Login
   private readonly clock: TeamClock
-  private readonly on: On & { settled(): void; ended(why: Line['why'], retryAfter: number | null): void }
+  private readonly on: On & { settled(): void; ended(why: Line['why'], retryAfter: number | null): void; closed(): void }
+  private readonly told: Queue
   private ws: WebSocket | null = null
   private phase: 'hello' | 'auth' | 'open' = 'hello'
   /** An end that the service gave, while the log is still served */
@@ -161,35 +203,38 @@ class Socket {
   private n = 0
   private readonly waiters = new Map<number, Waiter>()
   private readonly stops = new Set<() => void>()
-  private told: Promise<void> = Promise.resolve()
+  /** The service took the join, or the recover, of this connection */
+  private entered = false
+  private state: 'reading' | 'ready' = 'reading'
   private waiting = 0
   private missed = 0
 
-  constructor(url: string, who: Login, clock: TeamClock, on: Socket['on']) {
+  constructor(url: string, who: Login, clock: TeamClock, on: Socket['on'], told: Queue) {
     this.url = url
     this.who = who
     this.clock = clock
     this.on = on
+    this.told = told
   }
 
   open(): void {
     try {
       this.ws = new WebSocket(`${this.url}/v1/teams/${this.who.team}`)
     } catch {
-      // Told after `open` returned, as every other end is
-      queueMicrotask(() => this.finish('lost'))
-      return
+      this.on.closed()
+      return this.finish('lost')
     }
     const ws = this.ws
     ws.binaryType = 'arraybuffer'
     ws.onmessage = (e) => this.message(e.data)
     ws.onerror = () => this.finish('lost')
     ws.onclose = (e) => {
+      this.on.closed()
       // The service closes after a join or a recover: the owner connects as the new machine
-      const expected = this.phase === 'open' && this.who.role !== 'machine' && e.code === 1000
+      const expected = this.entered && e.code === 1000
       this.finish(this.over ?? (expected ? null : 'lost'))
     }
-    const signedIn = this.after(ANSWER, () => this.phase !== 'open' && this.finish('lost'))
+    const signedIn = this.after(SIGN_IN, () => this.phase !== 'open' && this.finish('lost'))
     this.signedIn = () => {
       signedIn()
       this.after(MINUTE, () => this.on.settled())
@@ -201,11 +246,14 @@ class Socket {
   ask(frame: Ask, answer: ServerFrame['type']): Promise<ServerFrame> {
     if (!this.live || this.phase !== 'open' || !this.ws) return Promise.reject(new ServiceError('lost'))
     const n = ++this.n
+    const text = writeFrame({ ...frame, n } as ClientFrame)
+    // The service would refuse it without its number, and nobody would know whose it was
+    if (Buffer.byteLength(text) > FRAME_BYTES) return Promise.reject(new ServiceError('too_large'))
     return new Promise((resolve, reject) => {
       // One that is never answered would hold what waits behind it for ever
-      this.waiters.set(n, { answer, resolve, reject, stop: this.after(ANSWER, () => this.finish('lost')) })
+      this.waiters.set(n, { type: frame.type, answer, resolve, reject, stop: this.after(ANSWER, () => this.finish('lost')) })
       try {
-        this.ws?.send(writeFrame({ ...frame, n } as ClientFrame))
+        this.ws?.send(text)
       } catch {
         this.finish('lost')
       }
@@ -263,34 +311,42 @@ class Socket {
     if (data === 'pong') return void (this.missed = 0)
     try {
       // The size, the depth and every field are the reader's to refuse
-      this.frame(readServerFrame(data as string), (data as string).length)
+      this.frame(readServerFrame(data as string), data as string)
     } catch {
       this.finish('garbage')
     }
   }
 
-  private frame(f: ServerFrame, size: number): void {
+  private frame(f: ServerFrame, text: string): void {
     if (f.type === 'error' && f.n === undefined) return this.refused(f.code, f.retryAfter ?? null)
     if (this.phase === 'hello' && f.type === 'hello') return this.greet(f)
     if (this.phase === 'auth' && f.type === 'ready') return this.enter(f)
     if (this.phase !== 'open') throw new Error('out of order')
-    if (f.type === 'event') return this.tell(size, () => this.on.event(f))
+    // Held as it came: read, some texts take twenty times their size
+    if (f.type === 'event') return this.tell(text.length + EACH, () => this.on.event(readServerFrame(text) as { type: 'event' } & TeamEvent))
     const w = 'n' in f && f.n !== undefined ? this.waiters.get(f.n) : undefined
     if (!w || (f.type !== 'error' && f.type !== w.answer)) throw new Error('not asked')
     this.waiters.delete((f as { n: number }).n)
     w.stop()
     if (f.type === 'error') w.reject(new ServiceError(f.code, f.retryAfter ?? null))
-    else w.resolve(f)
+    else {
+      this.entered ||= w.type === 'append' && this.who.role !== 'machine'
+      w.resolve(f)
+    }
   }
 
   private greet(h: Hello): void {
     this.phase = 'auth'
     this.clock.hello(h.time)
-    this.on.hello(h)
+    try {
+      this.on.hello(h)
+    } catch {
+      return this.finish('lost')
+    }
     if (!h.versions.includes(VERSION)) return this.finish('unsupported_version')
     const { team, role, id, code, key } = this.who
     signAuth({ v: VERSION, nonce: h.nonce, team, host: hostOf(this.url), role, id, code }, key)
-      .then((s) => this.live && this.ws?.send(writeFrame({ type: 'auth', payload: s.payload, sig: s.sig })))
+      .then((s) => this.ws?.send(writeFrame({ type: 'auth', payload: s.payload, sig: s.sig })))
       .catch(() => this.finish('lost'))
   }
 
@@ -300,11 +356,13 @@ class Socket {
     this.on.line({ state: 'reading', why: null })
     this.tell(0, async () => {
       await this.on.ready(r)
+      this.state = 'ready'
       if (this.live && this.over === null) this.on.line({ state: 'ready', why: null })
     })
   }
 
   private refused(code: ErrorCode, retryAfter: number | null): void {
+    if (this.phase === 'open' && ONE_FRAME.includes(code)) return void (this.over ?? this.on.line({ state: this.state, why: code }))
     if (this.phase === 'hello' || !LOG_ONLY.includes(code)) return this.finish(code, retryAfter)
     this.over = code
     if (this.phase === 'auth') {
@@ -318,7 +376,7 @@ class Socket {
   private tell(size: number, work: () => Promise<void>): void {
     this.waiting += size
     if (this.waiting > WAITING_BYTES) return this.finish('lost')
-    this.told = this.told.then(async () => {
+    void this.told.run(async () => {
       if (!this.live) return
       try {
         await work()
