@@ -958,3 +958,37 @@ test('a key store that cannot keep the key of a removal: nothing is sent under t
     assert.deepEqual([got.map((m) => m.epoch), p.outbox.back().map((b) => b.why)], [[2], ['recipient_left']])
   }
 })
+
+test('taken back while a try that did not leave is undone, and that fails: what is edited then is what is sent', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  p.time.connected = false
+  const d = (await p.drafts.add({ to: ben.person, conversation: null, inReplyTo: null, title: 'Hello', text: 'old', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } })) as { id: string }
+  await p.outbox.press(d, 'old')
+  await p.outbox.run()
+  p.time.connected = true
+  const table = p.store.table<{ id: string }>('outbox')
+  const { put } = table
+  let [n, taken] = [0, null as Promise<boolean> | null]
+  table.put = async (...a) => {
+    n++
+    if (n === 1) {
+      await put.apply(table, a)
+      return p.team.record(await t.add('settings', ana, { retentionDays: 90 }))
+    }
+    if (n !== 2) return put.apply(table, a)
+    let one = 1
+    p.disk.instead = (m, k) => (m === 'set' && k.startsWith('outbox/') && one-- > 0 ? new HostSays('action_failed') : null)
+    const r = put.apply(table, a)
+    taken = p.outbox.cancel(d.id)
+    return r
+  }
+  await p.outbox.run().catch(() => {})
+  await taken
+  table.put = put
+  p.disk.instead = () => null
+  const again = p.drafts.all()[0]
+  if (again) await p.outbox.press(again, 'EDITED')
+  for (let i = 0; i < 2; i++) await p.outbox.run()
+  const texts = await Promise.all(sends(s).map(async (w) => (await P.openMessage(P.readMessage(w), p.team.key(1)!)).text))
+  assert.deepEqual(texts, [again ? 'EDITED' : 'old'])
+})

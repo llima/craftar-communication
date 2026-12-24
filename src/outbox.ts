@@ -226,7 +226,8 @@ export class Outbox {
       }
       if (this.drafts.get(id)) await this.drafts.discard(id)
       const before = this.unsent.get(id)
-      if (!before) return l
+      // Of an earlier press, whose text this one replaced
+      if (!before || before.pressedAt !== l.pressedAt) return l
       await this.table.put(id, before)
       this.unsent.delete(id)
       return before
@@ -286,10 +287,12 @@ export class Outbox {
       if (!taken) return 'done'
       if (!this.open(state)) {
         // It did not leave
-        this.unsent.set(l.id, l)
-        await this.table.put(l.id, l)
-        this.unsent.delete(l.id)
-        return 'again'
+        return this.moves.run<'again'>(async () => {
+          this.unsent.set(l.id, l)
+          await this.table.put(l.id, l)
+          this.unsent.delete(l.id)
+          return 'again'
+        })
       }
     }
     try {
