@@ -4,7 +4,7 @@
 // A write that failed may have taken effect: its entry is made again as it should be, or deleted, before anything else is written.
 
 import type { StorageApi } from 'orca'
-import { fromUtf8, RECORD_BYTES, utf8, type Signed } from '../protocol/index'
+import { fromUtf8, utf8, type Signed } from '../protocol/index'
 import type { Table } from './deliveries'
 import { HostStore, Queue, StoreFailed } from './host'
 import type { LogEvent } from './log'
@@ -21,8 +21,10 @@ const PAGE = 180_000
 /** Orca's 5 MiB, less a margin for how it counts */
 const ALL = 5 * 1024 * 1024 - 64 * 1024
 const MESSAGES = 4 * 1024 * 1024
-/** One more record of the log, the largest there can be, once sealed */
-const RECORD = Math.ceil((RECORD_BYTES * 4) / 3) + 1_024
+/** What the team's log may still grow by when everything else has filled the room: about a thousand changes */
+const GROWS = 128 * 1024
+/** What marks an item adds less, and is never refused for the log's sake */
+const SMALL = 4_096
 const ERASING = 'erasing'
 
 export type Blob<T> = { get(): T | null; put(value: T | null): Promise<void> }
@@ -82,21 +84,24 @@ export class Store {
     }
   }
 
-  /** By the entries' names, before the vault opens */
-  hasSealed(): Promise<boolean> {
-    return this.disk.queue.run(async () => (await this.disk.names()).length > 0)
+  /** By the entries' names, before the vault opens. `erasing`: a stop cut an erase, and `erase` comes before anything else. */
+  look(): Promise<'nothing' | 'sealed' | 'erasing'> {
+    return this.disk.queue.run(async () => {
+      const names = await this.disk.names()
+      return names.includes(ERASING) ? 'erasing' : names.length > 0 ? 'sealed' : 'nothing'
+    })
   }
 
-  /** Reads every entry once, after the vault is ready. When Orca refuses a read nothing is open, and it may be called again.
-   * `erased`: the person had erased this copy and a stop cut it. It is done now, and the vault's turn comes. */
-  open(): Promise<'open' | 'erased'> {
+  /** Nothing can be written before a restart of Orca */
+  stuck(): boolean {
+    return this.disk.host.stuck()
+  }
+
+  /** Reads every entry once, after the vault is ready. When Orca refuses a read nothing is open, and it may be called again. */
+  open(): Promise<void> {
     return this.disk.queue.run(async () => {
       this.clear()
-      if (!this.disk.host.settled()) throw new StoreFailed()
-      if ((await this.disk.names()).includes(ERASING)) {
-        await this.disk.empty()
-        return 'erased'
-      }
+      if (!this.disk.host.settled() || (await this.disk.names()).includes(ERASING)) throw new StoreFailed()
       try {
         const read = await this.disk.load()
         for (const [name, t] of this.tables) t.load(read.filter((e) => e.name === name))
@@ -110,7 +115,6 @@ export class Store {
       // What a stop left behind
       await this.disk.repair().catch(() => {})
       if (anyLost(this.disk.broken)) this.disk.log('store_failed')
-      return 'open'
     })
   }
 
@@ -138,12 +142,13 @@ export class Store {
     return { log: this.disk.used('messages', false), messages: this.disk.used('messages', true), full: this.kept.full }
   }
 
-  /** Every sealed entry. `setup` stays, or our own files would look like somebody else's. */
-  erase(): Promise<void> {
+  /** Every sealed entry, then `key`, which erases the vault: a stop between the two would bring an empty team back.
+   * `setup` stays, or our own files would look like somebody else's. */
+  erase(key: () => Promise<void>): Promise<void> {
     return this.disk.queue.run(async () => {
       this.clear()
       this.dismissed = { setup: false, rule: false, update: null }
-      await this.disk.empty()
+      await this.disk.empty(key)
     })
   }
 
@@ -204,17 +209,21 @@ class Disk {
 
   async repair(): Promise<void> {
     const wrong = [...this.doubtful].map((entry) => ({ entry, right: this.truth.get(entry.split('/')[0])?.(entry) ?? null }))
-    // Those that go make room for the others
-    for (const { entry, right } of wrong) if (right === null) await this.delete(entry)
+    // First what stays: until its old head is back, a blob needs the parts that go
     for (const { entry, right } of wrong) if (right !== null) await this.set(entry, right)
+    for (const { entry, right } of wrong) {
+      // Nobody reads a part that no head names, so one that stays harms nothing
+      if (right === null) await this.delete(entry).catch((e) => { if (entry.split('/').length < 3) throw e })
+    }
   }
 
   /** The mark first and last: a stop in between is ended by the next start */
-  async empty(): Promise<void> {
+  async empty(key: () => Promise<void>): Promise<void> {
     const all = (await this.names()).filter((e) => e !== ERASING)
     await this.host.write(() => this.storage.set(ERASING, true))
-    for (const entry of all) await this.host.write(() => this.storage.delete(entry))
+    for (const entry of all) await this.host.write(() => this.storage.delete(entry)).catch(() => {})
     if ((await this.names()).some((e) => e !== ERASING)) throw new StoreFailed()
+    await key()
     await this.host.write(() => this.storage.delete(ERASING))
     this.sizes.clear()
     this.broken.clear()
@@ -268,9 +277,10 @@ class Disk {
     return [...this.sizes.keys()].filter((e) => e.startsWith(name + '/'))
   }
 
-  /** The largest blob, all its parts together */
-  largest(): number {
-    return Math.max(...BLOBS.map((name) => this.used(name, true)))
+  /** For the team's log to be written again beside its earlier copy: no other entry takes it */
+  forLog(): number {
+    // Once in the earlier copy, once in the new one
+    return this.used('log', true) + 2 * GROWS
   }
 
   used(name: string, its: boolean): number {
@@ -368,17 +378,23 @@ class Pages implements Table<unknown> {
     this.turns.set(id, mine)
     try {
       await this.disk.job(work)
-    } catch (e) {
-      if (this.disk.ready && this.turns.get(id) === mine) {
-        const at = this.having(id).at(-1)
-        const cell = at === undefined ? undefined : this.pages.get(at)?.get(id)
-        if (cell) this.seen.set(id, { ...cell, value: JSON.parse(cell.text) })
-        else this.seen.delete(id)
-      }
-      throw e
     } finally {
-      if (this.turns.get(id) === mine) this.turns.delete(id)
+      if (this.turns.get(id) === mine) {
+        this.turns.delete(id)
+        if (this.disk.ready) this.show(id)
+      }
     }
+  }
+
+  /** As the disk has it: a change that failed is undone, and one made while the store opened again is not lost */
+  private show(id: string): void {
+    const at = this.having(id).at(-1)
+    const cell = at === undefined ? undefined : this.pages.get(at)?.get(id)
+    const seen = this.seen.get(id)
+    if (seen?.stamp === cell?.stamp) return
+    if (!cell) return void this.seen.delete(id)
+    this.seen.set(id, { ...cell, value: JSON.parse(cell.text) })
+    this.seen = new Map([...this.seen].sort(([, a], [, b]) => a.stamp - b.stamp))
   }
 
   /** The pages with this item, the newest one last */
@@ -399,6 +415,8 @@ class Pages implements Table<unknown> {
 
   private async write(at: number, page: Map<string, Cell>): Promise<void> {
     const entry = `${this.name}/${at}`
+    const grows = page.size > 0 ? sealed(entry, utf8(pageText(page)).length) - this.disk.size(entry) : 0
+    if (grows > SMALL) await this.disk.room(grows + this.disk.forLog())
     if (page.size > 0) await this.disk.set(entry, pageText(page))
     else await this.disk.delete(entry)
     if (page.size > 0) this.pages.set(at, page)
@@ -419,7 +437,9 @@ const pageText = (page: Map<string, Cell>) => `{${[...page].map(([id, c]) => `${
 class Whole implements Blob<unknown> {
   private readonly disk: Disk
   private readonly name: string
-  private seen: { value: unknown } = { value: null }
+  private seen: { text?: string; value: unknown } = { value: null }
+  /** The last change, on its way or not */
+  private turn: object | null = null
   private onDisk: { text: string; generation: number; parts: number } | null = null
   private generation = 0
 
@@ -438,12 +458,13 @@ class Whole implements Blob<unknown> {
     this.onDisk = null
     this.generation = Math.max(0, ...entries.filter((e) => e.at.length === 2).map((e) => e.at[0]))
     const head = entries.find((e) => e.at.length === 1 && e.plain !== null)
-    if (!head) return
+    // Its head went and a stop kept the parts. One whose head does not open is left as it is.
+    if (!head) return entries.some((e) => e.at.length === 1) ? undefined : this.leave()
     const [generation, parts] = JSON.parse(head.plain as string) as [number, number]
     const its = Array.from({ length: parts }, (_, i) => entries.find((e) => e.at[0] === generation && e.at[1] === i + 1)?.plain ?? null)
     if (its.some((x) => x === null)) return
     this.onDisk = { text: its.join(''), generation, parts }
-    this.seen = { value: JSON.parse(this.onDisk.text) }
+    this.seen = this.shown()
     this.leave()
   }
 
@@ -454,8 +475,9 @@ class Whole implements Blob<unknown> {
   put(value: unknown): Promise<void> {
     const text = JSON.stringify(value) as string | undefined
     if (!this.disk.ready || text === undefined) return Promise.reject(new StoreFailed())
-    const mine = { value }
-    this.seen = mine
+    const mine = {}
+    this.turn = mine
+    this.seen = value === null ? { value } : { text, value }
     return this.disk
       .job(async () => {
         const head = `${this.name}/0`
@@ -466,7 +488,7 @@ class Whole implements Blob<unknown> {
           const parts = cut(text)
           const next = { text, generation: ++this.generation, parts: parts.length }
           const entry = (i: number) => `${this.name}/${next.generation}/${i + 1}`
-          await this.disk.room(parts.reduce((n, part, i) => n + sealed(entry(i), utf8(part).length), sealed(head, 40)))
+          await this.disk.room(parts.reduce((n, part, i) => n + sealed(entry(i), utf8(part).length), sealed(head, 40)) + (this.name === 'records' ? this.disk.forLog() : 0))
           try {
             for (const [i, part] of parts.entries()) await this.disk.set(entry(i), part)
             await this.disk.set(head, headText(next))
@@ -481,10 +503,14 @@ class Whole implements Blob<unknown> {
         // It is kept: what stays of the earlier one goes before the next write
         await this.disk.repair().catch(() => {})
       })
-      .catch((e) => {
-        if (this.disk.ready && this.seen === mine) this.seen = { value: this.onDisk && JSON.parse(this.onDisk.text) }
-        throw e
+      .finally(() => {
+        if (!this.disk.ready || this.turn !== mine) return
+        if (this.seen.text !== this.onDisk?.text) this.seen = this.shown()
       })
+  }
+
+  private shown(): { text?: string; value: unknown } {
+    return this.onDisk ? { text: this.onDisk.text, value: JSON.parse(this.onDisk.text) } : { value: null }
   }
 
   /** Every part of another generation is to go */
@@ -563,8 +589,8 @@ class Messages implements MessageStore {
       const size = sealed(`messages/${at}`, bytes)
       const others = this.disk.used('messages', false)
       const leaving = this.leaving(Math.min(MESSAGES, ALL - others) - size, mine.id)
-      // What may not leave never takes the room that the log needs to be written again beside its earlier copy, with one more record
-      const fits = !pinned || this.pinned(mine.id) + size <= ALL - others - this.disk.largest() - RECORD
+      // What may not leave never takes the log's room
+      const fits = !pinned || old?.pinned || this.pinned(mine.id) + size <= ALL - others - this.disk.forLog()
       if (!leaving || !fits) {
         this.full = true
         return false

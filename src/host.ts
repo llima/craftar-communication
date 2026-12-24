@@ -24,6 +24,11 @@ export class HostStore {
     return this.pending === null
   }
 
+  /** Orca gave up on a write, and will not say how it ended: nothing is written again before a restart */
+  stuck(): boolean {
+    return this.pending === 'for ever'
+  }
+
   read<T>(call: () => Promise<T>): Promise<T> {
     return answered(call, () => {})
   }

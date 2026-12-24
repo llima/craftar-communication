@@ -30,7 +30,7 @@ export class Vault {
   private readonly host = new HostStore()
   private now: VaultState = 'missing'
   private held: Secret | null = null
-  /** The store holds something else than `held`, which is then the only good copy */
+  /** The store may hold something else than `held`, which is then the only good copy: `locked` until it is written */
   private unsaved = false
   /** A `create` of this run failed: what cannot be read there is its own */
   private halfMade = false
@@ -47,10 +47,7 @@ export class Vault {
   /** One read. `sealed`: the storage holds something of ours, so an empty key store is not a new computer. */
   open(sealed: boolean): Promise<VaultState> {
     return this.queue.run(async () => {
-      if (this.unsaved) {
-        this.unsaved = !(await this.write(JSON.stringify(this.held)).catch(() => false))
-        return this.now
-      }
+      if (this.unsaved) return (this.now = (await this.saved(this.held as Secret)) ? 'ready' : 'locked')
       const no = sealed ? 'locked' : 'missing'
       this.held = null
       this.now = no
@@ -61,6 +58,7 @@ export class Vault {
       if (text === undefined) return no
       this.held = readSecret(text)
       const empty = text === null || this.halfMade
+      if (this.held) this.halfMade = false
       return (this.now = this.held ? 'ready' : empty && !sealed ? 'none' : 'locked')
     })
   }
@@ -86,25 +84,32 @@ export class Vault {
       // Everything stored is sealed with it
       if (next.storage !== before.storage) throw new StoreFailed()
       const text = written(next)
-      if (!(await this.write(text).catch(() => this.stopped()))) {
-        this.unsaved = !(await this.write(JSON.stringify(before)).catch(() => false))
-        throw new StoreFailed()
+      if (await this.write(text).catch(() => false)) {
+        this.held = readSecret(text)
+        return
       }
-      this.unsaved = false
-      this.held = readSecret(text)
+      // `held` may be the only good copy now: it goes back, or stays here until it can
+      this.unsaved = !(await this.write(JSON.stringify(before)).catch(() => false))
+      if (this.unsaved) this.now = 'locked'
+      throw new StoreFailed()
     })
   }
 
-  /** Only when the person erases this copy, or the team's log says it was deleted, and after the storage */
+  /** Only when the person erases this copy, or the team's log says it was deleted, and after the storage. Also what does not open. */
   erase(): Promise<void> {
     return this.queue.run(async () => {
-      this.secret()
-      this.unsaved = false
-      await this.host.write(() => this.secrets.delete(NAME)).catch(() => this.stopped())
-      if ((await this.host.read(() => this.secrets.get(NAME)).catch(() => this.stopped())) !== null) this.stopped()
       this.held = null
-      this.now = 'none'
+      this.unsaved = false
+      this.now = 'locked'
+      await this.host.write(() => this.secrets.delete(NAME))
+      if ((await this.host.read(() => this.secrets.get(NAME))) !== null) throw new StoreFailed()
+      this.now = (await this.host.read(this.protection)) === 'os-keyring' ? 'none' : 'missing'
     })
+  }
+
+  /** Nothing can be written before a restart of Orca */
+  stuck(): boolean {
+    return this.host.stuck()
   }
 
   secret(): Secret {
@@ -136,10 +141,16 @@ export class Vault {
     return (await this.host.read(() => this.secrets.get(NAME))) === text
   }
 
-  private stopped(): never {
-    this.held = null
-    this.now = 'locked'
-    throw new StoreFailed()
+  /** After a `keep` that failed. A whole secret that is there came by it, and is taken; else the one held goes back. */
+  private async saved(held: Secret): Promise<boolean> {
+    if (!this.host.settled()) return false
+    const text = await this.host.read(() => this.secrets.get(NAME)).catch(() => undefined)
+    if (text === undefined) return false
+    const there = readSecret(text)
+    if (there?.storage === held.storage) this.held = there
+    else if (!(await this.write(JSON.stringify(held)).catch(() => false))) return false
+    this.unsaved = false
+    return true
   }
 }
 

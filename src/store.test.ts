@@ -16,7 +16,7 @@ async function setup(data = new Map<string, string>(), secrets = fakeSecrets()) 
   const vault = new Vault(secrets.api, secrets.protection)
   const said: string[] = []
   const store = new Store(disk.api, vault, (e) => said.push(e))
-  if ((await vault.open(await store.hasSealed())) === 'none')
+  if ((await vault.open((await store.look()) === 'sealed')) === 'none')
     await vault.create({ v: 1, team: 't1', machine: { id: 'm1', sign: seed(), box: seed() }, keys: [], storage: seed() })
   await store.open()
   return { disk: disk.w, data, secrets, vault, store, said, again: () => setup(data, secrets) }
@@ -305,21 +305,21 @@ test('the cards before a team are kept in memory, and what Set up did is in clea
   const secrets = fakeSecrets()
   const vault = new Vault(secrets.api, secrets.protection)
   const store = new Store(disk.api, vault, () => {})
-  assert.equal(await store.hasSealed(), false)
+  assert.equal(await store.look(), 'nothing')
   assert.deepEqual(store.cards.get(), { setup: false, rule: false, update: null })
   await store.cards.put({ setup: true, rule: false, update: null })
   assert.equal(disk.data.size, 0)
   const record = { node: { path: '/acme/node', asOrca: false }, protocol: 1, version: '1.0.0', files: [], folders: [] } as never
   await store.setup.save(record)
   assert.deepEqual(await store.setup.load(), record)
-  assert.equal(await store.hasSealed(), false)
+  assert.equal(await store.look(), 'nothing')
   await vault.open(false)
   await vault.create({ v: 1, team: null, machine: { id: 'm1', sign: seed(), box: seed() }, keys: [], storage: seed() })
   await store.open()
   assert.equal(store.cards.get().setup, true)
   await store.table('drafts').put('a', 1)
-  assert.equal(await store.hasSealed(), true)
-  await store.erase()
+  assert.equal(await store.look(), 'sealed')
+  await store.erase(async () => {})
   assert.deepEqual([...disk.data.keys()], ['setup'])
   assert.deepEqual(store.table('drafts').all(), [])
   await assert.rejects(store.table('drafts').put('a', 1), StoreFailed)
@@ -330,7 +330,7 @@ test('the cards before a team are kept in memory, and what Set up did is in clea
 test('erased with writes on their way: nothing comes back', async () => {
   const s = await setup()
   const writes = [s.store.table('drafts').put('a', 1), s.store.blob('log').put('x'), s.store.messages.put(message(1), true)]
-  const erased = s.store.erase()
+  const erased = s.store.erase(async () => {})
   await Promise.allSettled(writes)
   await erased
   assert.equal(s.data.size, 0)
@@ -353,11 +353,11 @@ test('an erase that Orca stops in the middle says so, and the next one ends it',
   await s.store.table('drafts').put('a', 1)
   await s.store.blob('log').put('x')
   s.disk.instead = (m, key) => (m === 'delete' && key === 'drafts/1' ? new HostSays('action_failed') : null)
-  await assert.rejects(s.store.erase(), StoreFailed)
+  await assert.rejects(s.store.erase(async () => {}), StoreFailed)
   assert.ok(s.data.has('drafts/1'))
-  assert.equal(await s.store.hasSealed(), true)
+  assert.equal(await s.store.look(), 'erasing')
   s.disk.instead = () => null
-  await s.store.erase()
+  await s.store.erase(async () => {})
   assert.equal(s.data.size, 0)
 })
 
@@ -449,13 +449,13 @@ test('a write that lands late changes nothing written after it, since nothing is
     const writes = s.disk.writes.length
     await assert.rejects(t.put('c', 3))
     await assert.rejects(b.put('three'))
-    await assert.rejects(s.store.erase())
+    await assert.rejects(s.store.erase(async () => {}))
     await assert.rejects(s.store.open(), StoreFailed, 'nor read')
     assert.equal(s.disk.writes.length, writes)
     land()
     await soon()
     if (what === 'erase') {
-      await s.store.erase()
+      await s.store.erase(async () => {})
       assert.equal(s.data.size, 0)
       continue
     }
@@ -490,12 +490,23 @@ test('two changes of one item at once, the first of them failing: the second one
 
 test('messages that may not leave always leave room for the team\'s log to be written again', async () => {
   const s = await setup()
-  await s.store.blob('records').put('r'.repeat(650_000))
+  await s.store.table('outbox').put('mark', 'o'.repeat(65_000))
+  await s.store.blob('log').put('r'.repeat(650_000))
   let n = 0
   while (await s.store.messages.put(message(++n, 75_000), true)) assert.ok(n < 60)
   assert.ok(n > 15)
-  // With one more record, the largest there can be
-  await s.store.blob('records').put('s'.repeat(650_000 + 720_000))
+  // Also once it has grown
+  for (const x of 'st') await s.store.blob('log').put(x.repeat(740_000))
+  // Nor do many drafts, or the records kept for a restore, which wait for room
+  let m = 0
+  await assert.rejects(async () => { for (;;) await s.store.table('outbox').put('o' + m++, 'o'.repeat(65_000)) })
+  await assert.rejects(s.store.blob('records').put('r'.repeat(50_000)))
+  await s.store.blob('log').put('u'.repeat(740_000))
+  // What only marks an item, or takes one out, goes on
+  await s.store.table('outbox').put('mark', 'o'.repeat(65_100))
+  await s.store.table('outbox').remove('mark')
+  // And a message kept already is written again whatever the room
+  assert.equal(await s.store.messages.put(message(1, 75_000, { deliveredAt: '2026-01-01T00:00:00Z' }), true), true)
   assert.equal(s.store.messages.newest().length, n - 1)
   assert.ok(s.disk.used() <= TOTAL_BYTES)
 })
@@ -515,14 +526,14 @@ test('stopped inside an erase, the next start ends it and says so', async () => 
     await s.store.table('drafts').put('a', 1)
     await s.store.blob('cursor').put(1)
     await s.store.messages.put(message(1), true)
-    assert.equal(await s.store.open(), 'open')
     s.disk.left = left
-    void s.store.erase()
+    void s.store.erase(async () => {})
     await soon(20)
     const disk = fakeStorage(s.data)
     const next = new Store(disk.api, s.vault, () => {})
-    assert.equal(await next.hasSealed(), true)
-    assert.equal(await next.open(), 'erased')
+    assert.equal(await next.look(), 'erasing')
+    await assert.rejects(next.open(), StoreFailed)
+    await next.erase(async () => {})
     assert.equal(s.data.size, 0)
     await assert.rejects(next.table('drafts').put('a', 1), StoreFailed)
   }
@@ -576,8 +587,123 @@ test('an erase after which something is still there is not one', async () => {
   const s = await setup()
   await s.store.table('drafts').put('a', 1)
   s.data.delete = () => false
-  await assert.rejects(s.store.erase(), StoreFailed)
+  await assert.rejects(s.store.erase(async () => {}), StoreFailed)
   Reflect.deleteProperty(s.data, 'delete')
-  await s.store.erase()
+  await s.store.erase(async () => {})
   assert.equal(s.data.size, 0)
+})
+
+test('stopped at any write, at a new head that Orca refused although it landed: what was there is not lost', async () => {
+  for (const blob of ['log', 'recovery'] as const) for (const refuse of [false, true]) for (let left = 1; left < 9; left++) {
+    const s = await setup()
+    await s.store.blob(blob).put('old'.repeat(100_000))
+    s.disk.writes.length = 0
+    let heads = 1
+    s.disk.although = (m, key) => (m === 'set' && key === `${blob}/0` && heads-- > 0 ? new HostSays('action_failed') : null)
+    // Refused once more: the head is not made good at once
+    s.disk.instead = (m, key) => (refuse && m === 'set' && key === `${blob}/0` && heads < 1 ? new HostSays('action_failed') : null)
+    s.disk.left = left
+    let done = false
+    void s.store.blob(blob).put('new'.repeat(130_000)).catch(() => {}).finally(() => (done = true))
+    while (!done && s.disk.left > 0) await soon(1)
+    await soon()
+    const { store } = await s.again()
+    assert.match(String(store.blob<string>(blob).get()).slice(0, 3), /^(old|new)$/, `${blob} ${refuse} ${left}`)
+  }
+})
+
+test('a blob taken out leaves nothing of it, also when a stop came after its head was gone', async () => {
+  const s = await setup()
+  await s.store.blob('recovery').put('MARKER')
+  s.disk.left = 1
+  void s.store.blob('recovery').put(null)
+  await soon()
+  assert.deepEqual([...s.data.keys()], ['recovery/1/1'])
+  assert.equal((await s.again()).store.blob('recovery').get(), null)
+  assert.equal(s.data.size, 0)
+  // One whose head only does not open is left as it is
+  await (await s.again()).store.blob('recovery').put('MARKER')
+  s.data.set('recovery/0', '"v1.x"')
+  const { data } = await s.again()
+  assert.equal(data.size, 2)
+})
+
+test('stopped after an erase and before the key went: the erase goes on, and no team is back', async () => {
+  const s = await setup()
+  await s.store.table('drafts').put('a', 1)
+  await assert.rejects(s.store.erase(async () => { throw new StoreFailed() }), StoreFailed)
+  assert.deepEqual([...s.data.keys()], ['erasing'])
+  const next = new Store(fakeStorage(s.data).api, s.vault, () => {})
+  assert.equal(await next.look(), 'erasing')
+  await next.erase(() => s.vault.erase())
+  assert.deepEqual([await next.look(), s.data.size, s.secrets.w.data.size], ['nothing', 0, 0])
+})
+
+test('an erase takes out all it can, also after an entry that stays', async () => {
+  const s = await setup()
+  for (const x of ['drafts', 'outbox', 'aside'] as const) await s.store.table(x).put('a', 1)
+  s.disk.instead = (m, key) => (m === 'delete' && key === 'drafts/1' ? new HostSays('action_failed') : null)
+  await assert.rejects(s.store.erase(async () => assert.fail('not before all of it is gone')), StoreFailed)
+  assert.deepEqual([...s.data.keys()].sort(), ['drafts/1', 'erasing'])
+})
+
+test('opened again with changes on their way: what everyone sees is what the disk has', async () => {
+  const s = await setup()
+  const [t, b] = [s.store.table<number>('drafts'), s.store.blob<number>('ids')]
+  for (const x of ['a', 'b']) await t.put(x, 1)
+  await b.put(1)
+  const again = s.store.open()
+  await Promise.all([again, t.put('a', 2), t.remove('b'), b.put(2)])
+  assert.deepEqual([t.get('a'), t.all(), b.get()], [2, [2], 2])
+})
+
+test('a part that Orca never deletes stops no other write', async () => {
+  const s = await setup()
+  await s.store.blob('ids').put(1)
+  s.disk.instead = (m, key) => (m === 'delete' && key === 'ids/1/1' ? new HostSays('action_failed') : null)
+  await s.store.blob('ids').put(2)
+  await s.store.table('drafts').put('a', 1)
+  const { store } = await s.again()
+  assert.deepEqual([store.blob('ids').get(), store.table('drafts').get('a')], [2, 1])
+})
+
+test('an item whose change was refused keeps its place, as after a restart', async () => {
+  const s = await setup()
+  const t = s.store.table<string>('drafts')
+  for (const x of ['a', 'b', 'c']) await t.put(x, x)
+  s.disk.instead = (m) => (m === 'set' ? new HostSays('action_failed') : null)
+  await assert.rejects(t.put('a', 'z'))
+  assert.deepEqual(t.all(), ['a', 'b', 'c'])
+})
+
+test('an item in two pages is taken out of the older one first', async () => {
+  const s = await setup()
+  const t = s.store.table<string>('drafts')
+  await t.put('a', 'old')
+  await t.put('b', 'b'.repeat(100_000))
+  // It moves to a page of its own, and the older one stays
+  s.disk.instead = (m, key) => (m === 'set' && key === 'drafts/1' ? new HostSays('action_failed') : null)
+  await t.put('a', 'n'.repeat(100_000))
+  s.disk.instead = () => null
+  const { store, disk, again } = await s.again()
+  disk.left = 1
+  void store.table('drafts').remove('a')
+  await soon()
+  assert.notEqual((await again()).store.table('drafts').get('a'), 'old')
+})
+
+test('the room that is used stays under what Orca takes, with a margin', async () => {
+  const s = await setup()
+  for (let n = 1; n <= 45; n++) await s.store.messages.put(message(n, 75_000), false)
+  await s.store.blob('log').put('l'.repeat(900_000))
+  await s.store.blob('log').put('m'.repeat(900_000)).catch(() => {})
+  assert.ok(s.disk.most() <= TOTAL_BYTES - 60_000, String(s.disk.most()))
+})
+
+test('that Orca gave up can be told', async () => {
+  const s = await setup()
+  assert.equal(s.store.stuck(), false)
+  s.disk.instead = () => new HostSays('timeout')
+  await assert.rejects(s.store.table('drafts').put('a', 1))
+  assert.equal(s.store.stuck(), true)
 })

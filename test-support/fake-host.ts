@@ -28,6 +28,8 @@ export function fakeStorage(data = new Map<string, string>()) {
     /** What a write waits for before it takes effect */
     late: (_: 'set' | 'delete', _key: string): Promise<void> | null => null,
     largest: 0,
+    peak: 0,
+    most: () => w.peak,
     used: () => [...data].reduce((n, [k, v]) => n + k.length + Buffer.byteLength(v), 0),
   }
   const may = async (method: 'get' | 'set' | 'delete' | 'keys', key = '') => {
@@ -56,6 +58,7 @@ export function fakeStorage(data = new Map<string, string>()) {
       if (Buffer.byteLength(text) > VALUE_BYTES) throw new HostSays('invalid_params')
       if (w.used() - Buffer.byteLength(data.get(key) ?? '') + Buffer.byteLength(text) > TOTAL_BYTES) throw new HostSays('action_failed')
       data.set(key, text)
+      w.peak = Math.max(w.peak, w.used())
       then('set', key)
     },
     async delete(key) {
@@ -85,6 +88,10 @@ export function fakeSecrets(data = new Map<string, string>()) {
     late: null as Promise<void> | null,
     /** What a write keeps in place of what it was given */
     keeps: (value: string) => value,
+    /** How many of the next reads fail */
+    unread: 0,
+    /** How many more writes are taken */
+    writesLeft: Infinity,
   }
   const wait = async () => {
     const late = w.late
@@ -93,12 +100,12 @@ export function fakeSecrets(data = new Map<string, string>()) {
   }
   const api: SecretsApi = {
     async get(key) {
-      if (w.fails) throw new HostSays('action_failed')
+      if (w.fails || w.unread-- > 0) throw new HostSays('action_failed')
       return w.reads !== undefined ? w.reads : (data.get(key) ?? null)
     },
     async set(key, value) {
       w.writes++
-      if (w.fails) throw new HostSays('action_failed')
+      if (w.fails || w.writesLeft-- <= 0) throw new HostSays('action_failed')
       if (value.length > 65_536) throw new HostSays('invalid_params')
       await wait()
       data.set(key, w.keeps(value))
