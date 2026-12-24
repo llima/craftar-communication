@@ -58,7 +58,7 @@ export type TeamView = {
 }
 export type GoneView = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null; press: Press }
 export type SetupView = {
-  state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null; press: Press
+  state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string; folder: boolean }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null; press: Press
 }
 export type EnterView = { waiting: 'create' | 'join' | 'recover' | null; text: string | null; stopped: string | null }
 export type View = {
@@ -342,7 +342,8 @@ function setupView(p: Plugin, look: Look): SetupView {
     : state === 'no_node' || (state === 'update' && update !== p.version) ? 'update'
     : state === 'ready' && look.rule !== null && !rule ? 'rule' : null
   return {
-    state, hand: look.hand, node: look.node?.path ?? null, folders: look.folders, notes: look.notes.map((n) => ({ path: n.path, why: WHY[n.why] })), rule: look.rule,
+    state, hand: look.hand, node: look.node && shown(look.node.path), folders: look.folders.map((f) => shown(p.setup.fromHome(f))),
+    notes: look.notes.map((n) => ({ path: shown(p.setup.fromHome(n.path)), why: WHY[n.why], folder: n.why !== 'old' && n.why !== 'node' })), rule: look.rule,
     card: p.entering.inTeam() ? card : null, press: setupPress(look),
   }
 }

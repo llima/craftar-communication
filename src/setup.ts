@@ -106,6 +106,12 @@ export class Setup {
     return BARE.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`
   }
 
+  /** `~/...`, as the panel shows it. A folder that a link leads out of there is shown where it is. */
+  fromHome(path: string): string {
+    const home = [this.home, this.leads(this.home)].find((h) => path === h || path.startsWith(h + sep))
+    return home === undefined ? path : '~' + path.slice(home.length)
+  }
+
   /** For the panel, which asks at each change: kept for 60 seconds or until the next act. Nothing is decided by it. */
   look(): Promise<Look> {
     return this.inTurn(async () => {

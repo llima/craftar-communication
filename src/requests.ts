@@ -64,6 +64,7 @@ function one<T extends string>(value: string, of: readonly T[]): T {
 
 export class Requests {
   private readonly p: Plugin
+  private listing: ReturnType<Requests['list']> | null = null
 
   constructor(p: Plugin) {
     this.p = p
@@ -156,11 +157,10 @@ export class Requests {
   }
 
   async rows({ message }: { message: string }): Promise<Rows> {
-    const { rows, cut } = await this.p.rows()
+    const { rows, cut, on } = await (this.listing ??= this.list().finally(() => { this.listing = null }))
     const i = this.p.mail.item(message)
     // Only of a question that left from here: who answers chooses what they answer
     const from = i?.inReplyTo ? this.p.outbox.origin(i.conversation) : null
-    const on = await this.on()
     const all = (await Promise.all(rows.map(async (r): Promise<RowView | null> => {
       const press = await this.rowPress(message, r)
       return press === null ? null : {
@@ -170,7 +170,13 @@ export class Requests {
     }))).filter((r) => r !== null)
     const asked = from && rows.find((r) => r.terminal === from.terminal && r.agent === from.agent && r.session === from.session)
     const chosen = asked && all.find((r) => r.terminal === asked.terminal && r.off === null)
-    return { rows: all, chosen: chosen?.terminal ?? null, gone: from && !chosen && from.workspace ? shown(from.workspace.name) : null, cut }
+    return { rows: all, chosen: chosen?.terminal ?? null, gone: from && !asked && from.workspace ? shown(from.workspace.name) : null, cut }
+  }
+
+  /** The page asks for every message at once: Orca is asked one time */
+  private async list() {
+    const listed = await this.p.rows()
+    return { ...listed, on: await this.on() }
   }
 
   /** What Set up wrote is looked at again, at each press and each list */

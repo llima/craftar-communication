@@ -180,6 +180,9 @@ test('Hand over: right after Set up, to the agent that was shown, and to no othe
   assert.equal(r.rows[0].off, SAY.hand)
   assert.deepEqual(await hand(r.rows[0].press), { ok: false, say: SAY.hand, marked: null })
 
+  // As on the approved page: from the person's home
+  assert.deepEqual(v.setup.folders.map((f) => f.slice(0, 2)), v.setup.folders.map(() => '~/'))
+  assert.ok(v.setup.folders.includes('~/' + BASE))
   const seen = v.setup.press
   assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen: 'other' })).did, CHANGED)
   assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen })).did, { ok: true })
@@ -223,6 +226,10 @@ test('an answer goes to the agent that asked, and says so when that one is gone'
   await until(() => w.plugin.mail.toHand().length === 1)
   assert.equal((await view(w)).inbox!.toHand[0].reply, true)
   assert.equal((await asks<Rows>(w, 'cc.rows', { message: m.id })).chosen, 'term_1')
+  // It is there, and only waits for its own person: nothing says that it is closed
+  w.agents = [{ ...w.agents[0], state: 'waiting' }]
+  const busy = await asks<Rows>(w, 'cc.rows', { message: m.id })
+  assert.deepEqual([busy.chosen, busy.gone, busy.rows[0].state], [null, null, 'waits'])
   w.agents = [{ ...w.agents[0], session: 's2' }]
   const r = await asks<Rows>(w, 'cc.rows', { message: m.id })
   assert.deepEqual([r.chosen, r.gone, r.rows.length], [null, 'acme-shop', 1])
@@ -509,6 +516,20 @@ test('the history says why it brings nothing, and a conversation brings what the
   assert.deepEqual([next.items.length, next.before], [0, null])
   assert.ok(a.s.count('history') > asked)
   await assert.rejects(asks(w, 'cc.conversation', { id: m.conversation, before: -1 }), (e: any) => e.code === 'invalid_params')
+})
+
+test('the lists of many messages, asked at once, are read of Orca once', async () => {
+  const a = await acme()
+  const w = await member(a)
+  for (let i = 0; i < 5; i++) await sends(a, w, { title: 'n' + i })
+  await until(() => w.plugin.mail.toHand().length === 5)
+  let lists = 0
+  const { rows } = w.plugin
+  w.plugin.rows = () => (lists++, rows.call(w.plugin))
+  const all = await Promise.all(w.plugin.mail.toHand().map((i) => asks<Rows>(w, 'cc.rows', { message: i.id })))
+  assert.deepEqual([lists, all.length, new Set(all.map((r) => r.rows[0].press)).size], [1, 5, 5])
+  await asks(w, 'cc.rows', { message: w.plugin.mail.toHand()[0].id })
+  assert.equal(lists, 2)
 })
 
 test('a list of coordinators does not ask to be read again', async () => {
