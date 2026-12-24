@@ -256,7 +256,7 @@ test('the next team opens at its first tab', async () => {
 test('no key store, one that is locked, and a service that is not open: no field for a code', async () => {
   await out({ screen: 'no_store' })
   assert.ok(!tabs())
-  assert.equal(w.words(), 'Your computer has no key storeCraftar Communication keeps your keys in the key store of your system, and never in a plain file. Orca could not find one.On Linux, install and turn on a keyring, such as GNOME Keyring or KWallet, and restart Orca.Try again')
+  assert.equal(w.words(), 'Your computer has no key storeCraftar Communication locks your keys with the key store of your system, and never writes them in a plain file. Orca could not find one.On Linux, install and turn on a keyring, such as GNOME Keyring or KWallet, and restart Orca.Try again')
   await w.click('Try again')
   await out({ screen: 'locked', say: NOTICE.locked })
   assert.ok(tabs())

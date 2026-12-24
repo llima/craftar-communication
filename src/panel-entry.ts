@@ -37,7 +37,7 @@ export const locked = (ui: Ui, say: string): Kid[] => [note(say, true), ui.said(
 
 export const noStore = (ui: Ui): Kid[] => [
   sec('Your computer has no key store'),
-  quiet('Craftar Communication keeps your keys in the key store of your system, and never in a plain file. Orca could not find one.'),
+  quiet('Craftar Communication locks your keys with the key store of your system, and never writes them in a plain file. Orca could not find one.'),
   note('On Linux, install and turn on a keyring, such as GNOME Keyring or KWallet, and restart Orca.'),
   ui.said('try'), again(ui),
 ]
