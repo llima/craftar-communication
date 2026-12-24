@@ -863,3 +863,91 @@ test('what waited for another entry, brought back by an old disk, takes this com
   isIn(d, t)
   assert.equal(g.posts.length, 0)
 })
+
+test('the disk of another team, back on a computer that is in one: nothing of it counts, and no key is lost', async () => {
+  for (const names of [/./, /^(log|records)\//]) {
+    const x = await acme()
+    const c = await computer(x.g)
+    // An entry in one team that was refused after its log was read
+    let old: [string, string][] = []
+    x.g.before = async (f) => {
+      if (f.type !== 'append') return
+      old = [...c.data].filter(([k]) => names.test(k))
+      throw new ServiceError('forbidden')
+    }
+    const refused = ended(c.entering.join({ code: (await invitation(x.g, x.ana)).code, name: 'Cat', label: 'x' }))
+    await c.run()
+    assert.equal(refused.how, 'forbidden')
+    assert.ok(old.some(([k]) => k.startsWith('log/')))
+    const { t, ana, g } = await acme()
+    await t.rekey(ana)
+    const d = await computer(g, { data: c.data, secrets: c.secrets })
+    const joined = ended(d.entering.join({ code: (await invitation(g, ana)).code, name: 'Cat', label: 'x' }))
+    await d.run()
+    assert.equal(joined.how, 'in')
+    for (const k of [...d.data.keys()]) if (names.test(k)) d.data.delete(k)
+    for (const [k, v] of old) d.data.set(k, v)
+    for (let i = 0; i < 2; i++) {
+      const e = await computer(g, { data: d.data, secrets: d.secrets })
+      await e.entering.resume()
+      await e.run()
+      assert.deepEqual([e.team.following(), e.team.warnings(), e.team.state()?.team], [true, [], t.state.team], String(names) + i)
+      if (names.source !== '.') isIn(e, t)
+    }
+  }
+})
+
+test('one who presses again while an entry that waited is cleared is told of the new press only', async () => {
+  const { t, ana, g, c } = await acme()
+  const { id, code } = await invitation(g, ana)
+  let times = 1
+  g.before = async (f) => { if (f.type === 'append' && times-- > 0) throw new ServiceError('internal') }
+  const first = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  await c.run(1)
+  assert.equal(first.how, 'waiting')
+  await t.keep(await t.signed('invite-revoked', ana, { invite: id }))
+  const next = await invitation(g, ana)
+  c.disk.late = () => new Promise((r) => setTimeout(r, 5))
+  let second: { how: unknown } | null = null
+  const going = c.run(40)
+  for (let i = 0; i < 400 && !second; i++) {
+    await new Promise((r) => setTimeout(r, 1))
+    if ((c.entering as any).over) second = ended(c.entering.join({ code: next.code, name: 'Cat', label: 'x' }))
+  }
+  await going
+  c.disk.late = () => null
+  await c.run(20)
+  assert.equal(second!.how, 'in')
+  isIn(c, t)
+})
+
+test('a store that does not open at the first entry is opened by the next press', async () => {
+  const { t, ana, g, c } = await acme()
+  c.disk.instead = (m) => (m === 'keys' ? new HostSays('action_failed') : null)
+  const look = c.store.look.bind(c.store)
+  c.store.look = async () => 'nothing'
+  const { code } = await invitation(g, ana)
+  await assert.rejects(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  c.disk.instead = () => null
+  c.store.look = look
+  const joined = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  await c.run()
+  assert.equal(joined.how, 'in')
+  isIn(c, t)
+})
+
+test('what waited for another entry, on a disk that does not let it go, keeps this computer out of nothing', async () => {
+  const { t, ana, g, c } = await acme()
+  const joined = c.entering.join({ code: (await invitation(g, ana)).code, name: 'Cat', label: 'x' })
+  await c.run()
+  assert.equal(await joined, 'in')
+  await c.store.blob('pending').put({ kind: 'join', code: 'x', person: null, record: null, machine: { id: 'AAAAAAAAAAAAAAAAAAAAAA', label: 'x' }, tried: false })
+  const d = await c.again()
+  d.disk.instead = (m, k) => (m === 'delete' && k.startsWith('pending') ? new HostSays('action_failed') : null)
+  await d.entering.resume()
+  assert.deepEqual([d.door.who?.role, d.entering.waiting()], ['machine', null])
+  d.disk.instead = () => null
+  await d.run()
+  isIn(d, t)
+  assert.equal(d.store.blob('pending').get(), null)
+})

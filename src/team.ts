@@ -78,8 +78,12 @@ export class Team {
   /** Again after the store opened, or was erased. Until it is done no key opens anything. */
   load(): Promise<void> {
     this.keys.load()
-    this.held = this.log.get()
-    this.records = this.recordsBlob.get() ?? []
+    const team = this.vault.state() === 'ready' ? this.vault.secret().team : undefined
+    const held = this.log.get()
+    // An old disk may have the log of an entry that was over: the key store knows which team this is
+    const other = held !== null && team !== undefined && held.state.team !== team
+    this.held = other ? null : held
+    this.records = other ? [] : (this.recordsBlob.get() ?? [])
     this.stop = null
     this.unknown = this.unproved = this.whole = false
     this.own = this.vault.state() === 'ready' ? this.vault.secret().machine.id : null
@@ -426,6 +430,8 @@ export class Team {
 
   /** Their wraps are in the log. The keys from before this computer came were in its invitation alone. */
   private async regain(from: string): Promise<void> {
+    // Those that the disk has and that were not tested yet, whatever epoch they are of
+    await this.keys.add([])
     const missing = this.missing()
     if (!missing.length || !this.held) return
     const { id, box } = this.vault.secret().machine

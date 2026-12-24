@@ -60,8 +60,9 @@ export class Keys {
       const passed: string[] = []
       for (let i = 0; i < Math.max(known.length, ...lists.map((l) => l.length)); i++) {
         const here = [...new Set(lists.map((l) => l[i] ?? null).filter((k) => k !== null))]
-        if (i >= known.length) next.push(here[0] ?? null)
-        else if (this.passed[i] === known[i]) [next[i], passed[i]] = [this.held[i], known[i]]
+        // Also before the log here has its epoch: whoever added it knew the check
+        if (this.passed[i] && (i >= known.length || this.passed[i] === known[i])) [next[i], passed[i]] = [this.held[i], this.passed[i]]
+        else if (i >= known.length) next[i] = here[0] ?? null
         else {
           next[i] = null
           for (const k of here) {

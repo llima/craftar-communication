@@ -98,6 +98,11 @@ export class Store {
     })
   }
 
+  /** Whether its entries were read */
+  isOpen(): boolean {
+    return this.disk.ready
+  }
+
   /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca */
   stuck(): boolean {
     return !this.disk.host.settled()
@@ -305,7 +310,7 @@ const weight = (entry: string, value: unknown) => entry.length + JSON.stringify(
 function place(entry: string): { name: string; at: number[] } | null {
   const [name, ...at] = entry.split('/')
   const ours = name === 'messages' || [...TABLES, ...BLOBS].some((n) => n === name)
-  return ours && at.length > 0 && at.length < 3 && at.every((x) => /^\d+$/.test(x)) ? { name, at: at.map(Number) } : null
+  return ours && at.length > 0 && at.length < 3 && at.every((x) => /^\d{1,15}$/.test(x)) ? { name, at: at.map(Number) } : null
 }
 
 /** One item: its JSON, and a number that is larger in a newer one */
@@ -470,12 +475,13 @@ export class Whole<T = unknown> implements Blob<T> {
   load(entries: Entry[]): void {
     this.seen = { value: null }
     this.onDisk = null
-    this.generation = Math.max(0, ...entries.filter((e) => e.at.length === 2).map((e) => e.at[0]))
+    const generations = [...new Set(entries.filter((e) => e.at.length === 2).map((e) => e.at[0]))].sort((a, b) => b - a)
+    this.generation = generations[0] ?? 0
     this.kept.clear()
     this.texts = []
     if (this.name === 'keys') for (const e of entries) if (e.at.length === 2) this.kept.add(e.entry)
     this.current(entries)
-    for (let g = this.generation; g > 0 && this.kept.size > 0; g--) {
+    for (const g of this.kept.size > 0 ? generations : []) {
       if (g === this.inForce()) continue
       let text = ''
       for (let i = 1; ; i++) {

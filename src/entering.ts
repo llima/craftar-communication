@@ -87,19 +87,25 @@ export class Entering {
     this.blob = p.store.blob('pending')
   }
 
+  /** What waits. One of another entry was brought back by an old disk: the key store knows which computer this is. */
+  private kept(): Pending | null {
+    const p = this.blob.get()
+    if (!p || !this.inTeam()) return p
+    return p.machine.id === this.vault.secret().machine.id ? p : null
+  }
+
+  private async dropOther(): Promise<void> {
+    if (this.blob.get() && !this.kept()) await this.blob.put(null).catch(() => this.after(MINUTE, () => void this.dropOther()))
+  }
+
   /** At a start, once the store is open */
   async resume(): Promise<void> {
-    const p = this.blob.get()
-    const { team, machine } = this.vault.secret()
-    if (p && team === null) {
+    const p = this.kept()
+    if (p && !this.inTeam()) {
       this.over = true
       return this.clear()
     }
-    // Of an entry that was over: the disk is an old one, and the key store knows which computer this is
-    if (p && p.machine.id !== machine.id) {
-      await this.blob.put(null)
-      return this.asMachine()
-    }
+    await this.dropOther()
     if (p?.kind === 'create') return void this.postTeam(p)
     if (this.inTeam()) await this.asMachine()
   }
@@ -109,7 +115,7 @@ export class Entering {
   }
 
   waiting(): Pending['kind'] | null {
-    return this.keysMissing ? null : (this.blob.get()?.kind ?? null)
+    return this.keysMissing ? null : (this.kept()?.kind ?? null)
   }
 
   /** This computer is in the log and got no key: an owner removes it and invites it again */
@@ -174,7 +180,7 @@ export class Entering {
   /** After `ready`, before anything else. `false`: it was not this computer's own connection, and nothing else is asked there. */
   async ready(r: Ready): Promise<boolean> {
     await this.team.catchUp(r.seq)
-    const p = this.blob.get()
+    const p = this.kept()
     if (this.role === 'machine') {
       await this.took(p, r.wrap)
       return true
@@ -185,7 +191,7 @@ export class Entering {
 
   /** What the connection says of itself */
   async line(l: Line): Promise<void> {
-    const p = this.blob.get()
+    const p = this.kept()
     if (!p || this.dialling || this.over || this.keysMissing || l.state !== 'offline' || l.why === null) return
     const why = l.why
     if (LATER.includes(why)) {
@@ -230,7 +236,7 @@ export class Entering {
   private async free(): Promise<void> {
     if (this.press) throw new ServiceError('forbidden')
     if (this.over) await this.forget()
-    if (this.blob.get()) throw new ServiceError('forbidden')
+    if (this.kept()) throw new ServiceError('forbidden')
     if (this.vault.state() === 'missing') await this.vault.open((await this.store.look()) !== 'nothing')
     const state = this.vault.state()
     if (state !== 'none' && (state !== 'ready' || this.vault.secret().team !== null)) throw new ServiceError('forbidden')
@@ -253,7 +259,11 @@ export class Entering {
     // Two presses at a time
     if (this.press) throw new ServiceError('forbidden')
     const ended = new Promise<Entry>((resolve, reject) => {
-      this.press = { resolve: (e) => this.settle(() => resolve(e)), reject: (e) => this.settle(() => reject(e)) }
+      const mine: Press = {
+        resolve: (e) => this.settle(mine, () => resolve(e)),
+        reject: (e) => this.settle(mine, () => reject(e)),
+      }
+      this.press = mine
     })
     ended.catch(() => {})
     this.refusal = null
@@ -266,9 +276,8 @@ export class Entering {
       await this.team.alone(async () => {
         if (this.vault.state() === 'none') {
           await this.vault.create({ v: 1, epochs: 0, storage: toB64(this.random(32)), ...mine, team: null })
-          await this.store.open()
-          await this.team.load()
         }
+        await this.openStore()
         await this.blob.put(pending)
         await this.team.keys.replace(keys.map(toB64))
         await first()
@@ -282,17 +291,26 @@ export class Entering {
     return ended
   }
 
-  private settle(tell: () => void): void {
-    this.press = null
+  /** Also after a press whose store did not open */
+  private async openStore(): Promise<void> {
+    if (this.store.isOpen()) return
+    await this.store.open()
+    await this.team.load()
+  }
+
+  private settle(mine: Press, tell: () => void): void {
+    if (this.press === mine) this.press = null
     tell()
   }
 
   private async undo(e: unknown): Promise<void> {
     this.connection.as(null)
     this.over = true
-    if (!this.press && e instanceof ServiceError) this.why = e.code
+    // Another press may come while this one is cleared
+    const { press } = this
+    if (!press && e instanceof ServiceError) this.why = e.code
     await this.clear()
-    this.press?.reject(e)
+    press?.reject(e)
   }
 
   private async clear(): Promise<void> {
@@ -306,11 +324,12 @@ export class Entering {
 
   private async forgetting(): Promise<void> {
     if (this.vault.state() !== 'ready') {
-      if (this.blob.get()) throw new StoreFailed()
+      if (this.kept()) throw new StoreFailed()
       this.over = false
       return
     }
     await this.vault.keep((s) => ({ ...s, team: null, epochs: 0 }))
+    await this.openStore()
     await this.team.keys.replace([])
     for (const name of ['log', 'records', 'recovery', 'pending'] as const) await this.store.blob(name).put(null)
     this.refusal = null
@@ -351,7 +370,7 @@ export class Entering {
 
   private later(p: Extract<Pending, { kind: 'create' }>): void {
     this.after(Math.min(1_000 * 2 ** this.failures++, MINUTE), () => {
-      if (this.blob.get()?.kind === 'create') this.postTeam(p)
+      if (this.kept()?.kind === 'create') this.postTeam(p)
     })
   }
 

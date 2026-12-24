@@ -1071,3 +1071,43 @@ test('the head of the keys lost, older, broken or late: every key that a whole p
     assert.deepEqual(q.team.warnings(), [], how)
   }
 })
+
+test('a key from before this computer came, closed because the disk refused it at the start, opens with the next reading', async () => {
+  const { t, ana } = await acme()
+  await t.rekey(ana)
+  const cat = await t.join(ana, 'Cat', await newMachine())
+  const p = await plugin(t, cat)
+  await p.team.keys.add(t.keys.map(P.toB64))
+  await p.team.catchUp()
+  p.data.delete('keys/0')
+  p.disk.instead = (m) => (m === 'set' ? new HostSays('action_failed') : null)
+  await p.store.open()
+  await p.team.load()
+  assert.equal(p.team.key(1), null)
+  p.disk.instead = () => null
+  await p.team.catchUp()
+  assert.deepEqual([p.team.key(1), p.team.key(2), p.team.following()], [...t.keys, true])
+})
+
+test('a key added before the log that names its epoch is kept still opens once it is', async () => {
+  const { t, ana } = await acme()
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  const r = await t.rekey(ana)
+  p.disk.late = (m, k) => (m === 'set' && k.startsWith('log/') ? p.team.keys.add([]) : null)
+  await p.team.record(r)
+  assert.deepEqual([p.team.key(1), p.team.key(2), p.team.following()], [...t.keys, true])
+})
+
+test('the count of epochs never goes down while a lost log is read again', async () => {
+  const { t, ana } = await acme()
+  await t.rekey(ana)
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  assert.equal(p.vault.secret().epochs, 2)
+  for (const k of [...p.data.keys()]) if (/^(log|records)\//.test(k)) p.data.delete(k)
+  const q = await p.again()
+  q.service.instead = async (f) => (f.type === 'log' ? { type: 'records', n: 1, records: t.records.slice(f.after, 1), more: false } : null)
+  await q.team.catchUp()
+  assert.deepEqual([q.vault.secret().epochs, q.team.following(), kinds(q.team)], [2, false, ['bad_log']])
+})
