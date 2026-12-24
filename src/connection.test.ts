@@ -706,6 +706,7 @@ test('a stop gets around no wait, and nobody to connect as is said at once', asy
   assert.deepEqual(s.c.line(), { state: 'off', why: null })
   s.c.stop()
   s.c.as(LOGIN)
+  assert.deepEqual(s.c.line(), { state: 'offline', why: 'rate_limited' }, 'it waits, and says for what')
   time.pass(89_000)
   await pause()
   assert.equal(s.server.w.connections, 1)

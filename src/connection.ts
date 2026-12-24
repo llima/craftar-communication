@@ -81,7 +81,7 @@ export class Connection {
   private now: Line = { state: 'off', why: null }
   private failures = 0
   /** The time to let pass after a failure, whoever dials next */
-  private wait: { dial: boolean } | null = null
+  private wait: { dial: boolean; why: Line['why'] } | null = null
   /** The handlers, one at a time and in order, those of an earlier socket first */
   private readonly told = new Queue()
   private readonly closing = new Set<Socket>()
@@ -95,8 +95,9 @@ export class Connection {
   /** Also what tries again after an end that waits for the owner */
   start(): void {
     if (this.socket) return
-    if (this.wait) this.wait.dial = true
-    else this.dial()
+    if (!this.wait) return this.dial()
+    this.wait.dial = true
+    if (this.who && this.now.state === 'off') this.say('offline', this.wait.why)
   }
 
   /** Also from inside a handler. A wait still holds for whoever starts it again. */
@@ -172,16 +173,16 @@ export class Connection {
 
   private ended(why: Line['why'], retryAfter: number | null): void {
     this.socket = null
-    if (why !== null) this.hold(AGAIN.includes(why) || LOG_ONLY.includes(why), retryAfter)
+    if (why !== null) this.hold(why, retryAfter)
     this.say('offline', why)
   }
 
-  private hold(dial: boolean, retryAfter: number | null): void {
+  private hold(why: NonNullable<Line['why']>, retryAfter: number | null): void {
     const bound = Math.min(1_000 * 2 ** this.failures, MINUTE)
     // The first one is any part of a second, so that a whole team does not come back at once
     const ms = this.failures === 0 ? bound * timers.random() : bound * (0.5 + timers.random() / 2)
     this.failures++
-    const wait = (this.wait = { dial })
+    const wait = (this.wait = { dial: AGAIN.includes(why) || LOG_ONLY.includes(why), why })
     timers.after(Math.min(Math.max(ms, (retryAfter ?? 0) * 1_000), LONGEST), () => {
       this.wait = null
       if (wait.dial) this.dial()
