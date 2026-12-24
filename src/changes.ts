@@ -31,15 +31,16 @@ export class Stopped extends Error {
   }
 }
 export type Ended = { act: Act; target: string | null; why: 'changed' | 'owner' | 'lost' | ErrorCode }
+type Place = { seq: number; hash: string }
 
 /** `record`: `null` for a message; `place` is its own in the log. `owner`: only one may do it. `sent`: the person was told that it
  * is not done yet. Without it a restart only looks for it: the person may have been told that it failed. */
 type Waiting = {
-  act: Act; target: string | null; owner: boolean; record: SignedRecord | null; place: { seq: number; hash: string } | null; wrap: Wrap | null; sent: boolean
+  act: Act; target: string | null; owner: boolean; record: SignedRecord | null; place: Place | null; wrap: Wrap | null; sent: boolean
 }
 type InviteCode = { invite: string; code: string; expiresAt: string; seq: number }
 /** `ended`: why the last one that was kept had no effect, until dismissed or the next press */
-type Kept = { waiting: Waiting | null; codes: InviteCode[]; ended: Ended | null }
+type Kept = { waiting: Waiting | null; codes: InviteCode[]; ended: (Ended & { place: Place | null }) | null }
 type Made = { type: string; fields: object; wrap?: Wrap; code?: Omit<InviteCode, 'seq'>; recovery?: NewRecovery }
 
 const MINUTE = 60_000
@@ -69,7 +70,9 @@ export class Changes {
   private ours: string | null = null
   private failures = 0
   private retryAfter = 0
+  /** The period whose count was shown, for the next press only */
   private previewed: number | null = null
+  private counted: number | null = null
   /** What ended, and is still to be taken out of the disk. With a `why` it is told once it is. */
   private over: { why: Ended['why'] | null } | null = null
 
@@ -102,7 +105,7 @@ export class Changes {
     if (this.busy || this.waiting() || this.entering.get()) throw new Stopped('busy')
     this.busy = true
     try {
-      if (this.stopped()) await this.dismiss()
+      if (this.blob.get()?.ended) await this.dismiss()
       if (p.act === 'delete-message') return { done: await this.pressDelete(p), invite: null }
       return await this.pressRecord(p)
     } finally {
@@ -134,12 +137,17 @@ export class Changes {
   private held(): Waiting | null {
     const w = this.blob.get()?.waiting ?? null
     if (!w || (this.over && this.over.why === null)) return null
-    // The log, or the event of the message, may say so before its answer
-    return w.place ? (this.team.hashAt(w.place.seq) === w.place.hash ? null : w) : this.mail.holds(w.target as string) ? w : null
+    return this.took(w) ? null : w
+  }
+
+  /** The log, or the event of the message, may say so before its answer, or against it. A message that only left this computer says nothing. */
+  private took(w: { place: Place | null; target: string | null }): boolean {
+    return w.place ? this.team.hashAt(w.place.seq) === w.place.hash : this.mail.wasDeleted(w.target as string)
   }
 
   stopped(): Ended | null {
-    return this.blob.get()?.ended ?? null
+    const e = this.blob.get()?.ended
+    return e && !this.took(e) ? { act: e.act, target: e.target, why: e.why } : null
   }
 
   dismiss(): Promise<void> {
@@ -151,7 +159,7 @@ export class Changes {
     const s = this.team.state()
     if (!s || !openInvites(s).some((i) => i.id === invite)) return null
     const c = this.codes.get(invite) ?? this.blob.get()?.codes.find((x) => x.invite === invite)
-    return c && c.expiresAt > (this.clock.now() ?? '') ? { code: c.code, expiresAt: c.expiresAt } : null
+    return c && c.expiresAt > (this.clock.now() ?? this.clock.atLeast() ?? '') ? { code: c.code, expiresAt: c.expiresAt } : null
   }
 
   async shown(invite: string): Promise<void> {
@@ -195,6 +203,8 @@ export class Changes {
 
   private async pressRecord(p: Press): Promise<{ done: boolean; invite: string | null }> {
     let kept: Waiting | null = null
+    // Also when another record comes first and this one is made once more
+    this.counted = this.previewed
     let invite: string | null = null
     try {
       await this.team.append(async (s) => {
@@ -213,6 +223,7 @@ export class Changes {
             const waiting: Waiting = { act: p.act, target: p.target, owner, record, place: { seq: s.seq + 1, hash }, wrap, sent: false }
             await this.keep(waiting, code && { ...code, seq: s.seq + 1 })
             kept = waiting
+            if (p.act === 'retention') this.previewed = null
             invite = code?.invite ?? null
           },
         }
@@ -284,8 +295,7 @@ export class Changes {
         const { days } = p
         if (days === undefined || (days !== null && (!Number.isInteger(days) || days < RETENTION_MIN || days > RETENTION_MAX))) throw new Refused('invalid', 'retentionDays')
         const shorter = days !== null && (s.retentionDays === null || days < s.retentionDays)
-        if (shorter && this.previewed !== days) throw new Stopped('changed')
-        this.previewed = shorter ? this.previewed : null
+        if (shorter && this.counted !== days) throw new Stopped('changed')
         return { type: 'settings', fields: { retentionDays: days } }
       }
       case 'delete-team':
@@ -405,13 +415,14 @@ export class Changes {
 
   // The disk
 
-  private keep(waiting: Waiting, code?: InviteCode): Promise<void> {
+  private async keep(waiting: Waiting, code?: InviteCode): Promise<void> {
+    // When the disk refuses it, an earlier one that ended stays ended
+    await this.change((k) => ({ waiting, codes: code ? [...k.codes, code] : k.codes, ended: null }))
     this.ours = markOf(waiting)
     this.over = null
     this.failures = this.retryAfter = 0
     this.timer++
     this.due = false
-    return this.change((k) => ({ waiting, codes: code ? [...k.codes, code] : k.codes, ended: null }))
   }
 
   /** When the disk does not take it, this run goes on with it, and the next one only looks for it */
@@ -421,11 +432,12 @@ export class Changes {
 
   /** It ended, with no effect when there is a `why`. Until the disk takes that, this run sends it no more. */
   private async end(w: Waiting, why: Ended['why'] | null): Promise<void> {
+    if (!this.over) this.failures = 0
     this.over = { why }
-    this.failures = this.retryAfter = 0
+    this.retryAfter = 0
     this.timer++
     this.due = false
-    const ended = why && { act: w.act, target: w.target, why }
+    const ended = why && { act: w.act, target: w.target, why, place: w.place }
     await this.change((k) => ({ ...k, waiting: null, ended })).then(() => { this.over = null }, (e) => {
       if (!(e instanceof StoreFailed)) throw e
     })

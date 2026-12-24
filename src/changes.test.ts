@@ -646,3 +646,121 @@ test('whoever made an invitation is told that the epoch of another cancelled it;
   await p.team.catchUp()
   assert.deepEqual(p.changes.cancelled(), [{ kind: 'member', person: null }])
 })
+
+const tick = async (p: Plugin) => { for (const f of p.timers.splice(0)) f(); await soon(60) }
+
+test('a message whose deletion failed twice, the second time for want of the disk, is never deleted by itself', async () => {
+  for (const code of ['rate_limited', 'restoring'] as const) for (const heal of [false, true]) {
+    const { t, ana, ben, s, p } = await acme()
+    const m = await write(t, ana, ben.person)
+    await p.mail.sent(m.wire, s.message(m).event, AT)
+    s.before = async (f) => { if (f.type === 'delete') { failing(p, true); throw new ServiceError(code, 1) } }
+    await assert.rejects(press(p, 'delete-message', m.id), { code })
+    s.before = async () => {}
+    await assert.rejects(press(p, 'delete-message', m.id), StoreFailed)
+    const n = s.count('delete')
+    if (heal) failing(p, false)
+    for (let i = 0; i < 3; i++) await tick(p)
+    await p.changes.run()
+    assert.deepEqual([s.count('delete'), p.mail.item(m.id)?.id, p.changes.waiting()], [n, m.id, null], code + heal)
+    failing(p, false)
+    const q = await p.again()
+    await q.resume()
+    await q.changes.run()
+    assert.deepEqual([s.count('delete'), q.mail.item(m.id)?.id], [n, m.id])
+  }
+})
+
+test('a deletion not done yet goes on after its message left this computer for want of room', async () => {
+  for (const restart of [false, true]) {
+    const { t, ana, ben, s, p } = await acme()
+    const m = await write(t, ana, ben.person)
+    await p.mail.sent(m.wire, s.message(m).event, AT)
+    answers(s, 'delete', 'internal')
+    assert.equal((await press(p, 'delete-message', m.id)).done, false)
+    await p.store.messages.remove(m.id)
+    const q = restart ? await p.again() : p
+    if (restart) await q.resume()
+    const w = { act: 'delete-message', target: m.id }
+    assert.deepEqual(q.changes.waiting(), w)
+    await assert.rejects(press(q, 'invite'), { why: 'busy' })
+    await q.changes.run()
+    assert.equal(s.count('delete'), 1, 'the first was refused before it was counted')
+    nothing(q)
+  }
+})
+
+test('one count is good for one press, whatever another owner set meanwhile', async () => {
+  const { t, ben, s, p } = await acme()
+  await press(p, 'owner', ben.person)
+  answers(s, 'append')
+  const ask = s.before
+  s.before = async (f) => ask(f)
+  await p.changes.preview(60)
+  await press(p, 'retention', null, { days: 60 })
+  s.record(await t.add('settings', ben, { retentionDays: 300 }))
+  await p.team.catchUp()
+  await assert.rejects(press(p, 'retention', null, { days: 60 }), { why: 'changed' })
+  assert.equal(t.state.retentionDays, 300)
+})
+
+test('a code that expired is not shown before the service says the time either', async () => {
+  const { p } = await acme()
+  const { invite } = await press(p, 'invite')
+  const q = await p.again()
+  q.clock.now = () => null
+  assert.ok(q.changes.code(invite!))
+  p.time.ms = 72 * 3_600_000
+  assert.ok(q.clock.atLeast())
+  assert.equal(q.changes.code(invite!), null)
+})
+
+test('told that it stopped, and then in the log after all: it is told no more', async () => {
+  const { t, ben, s, p } = await acme()
+  const sent = answers(s, 'append', 'internal', 'clock')
+  await press(p, 'remove', ben.person)
+  await p.changes.run()
+  assert.deepEqual(p.changes.stopped(), { act: 'remove', target: ben.person, why: 'clock' })
+  await t.keep(JSON.parse(sent[0]).record)
+  await p.team.catchUp()
+  nothing(p)
+})
+
+test('when the disk cannot keep that it was told, this run still goes on with it', async () => {
+  const { ben, s, p } = await acme()
+  const sent = answers(s, 'append', async () => { failing(p, true); throw new ServiceError('internal') })
+  assert.equal((await press(p, 'remove', ben.person)).done, false)
+  failing(p, false)
+  await p.changes.run()
+  assert.deepEqual([sent.length, new Set(sent.map((x) => JSON.parse(x).record.payload)).size], [2, 1])
+  nothing(p)
+})
+
+test('while the disk refuses the end of a change it is tried less and less often', async () => {
+  const { ben, s, p } = await acme()
+  const waits: number[] = []
+  const due: (() => void)[] = []
+  ;(p.changes as any).after = (ms: number, run: () => void) => { waits.push(ms); due.push(run) }
+  answers(s, 'append', 'internal', async () => { failing(p, true); throw new ServiceError('clock') })
+  await press(p, 'remove', ben.person)
+  for (let i = 0; i < 6; i++) { for (const f of due.splice(0)) f(); await soon(40) }
+  assert.deepEqual(waits.slice(-3).map((ms, i, all) => i === 0 || ms === 2 * all[i - 1]), [true, true, true], waits.join())
+})
+
+test('the timer of a change that is over does not try the next one', async () => {
+  const { ben, cat, s, p } = await acme()
+  const sent = answers(s, 'append', 'internal')
+  await press(p, 'owner', ben.person)
+  const old = p.timers.splice(0)
+  await p.changes.run()
+  nothing(p)
+  const more = answers(s, 'append', 'internal')
+  await press(p, 'owner', cat.person)
+  assert.deepEqual([sent.length, more.length, p.timers.length], [2, 1, 1])
+  old.forEach((f) => f())
+  await soon(40)
+  assert.equal(more.length, 1)
+  p.timers.splice(0).forEach((f) => f())
+  await soon(40)
+  assert.equal(more.length, 2)
+})

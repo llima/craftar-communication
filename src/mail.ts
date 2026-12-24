@@ -276,9 +276,9 @@ export class Mail {
     })
   }
 
-  /** Also one that is gone, while the disk still has it */
-  holds(id: string): boolean {
-    return this.store.messages.get(id) !== null || this.fetched.has(id)
+  /** The service said so, as an event or as its answer */
+  wasDeleted(id: string): boolean {
+    return this.isGone(id) && !this.store.messages.get(id) && !this.fetched.has(id)
   }
 
   /** For both, once the service has done it. One's own only. */
