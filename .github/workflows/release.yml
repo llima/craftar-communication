@@ -108,7 +108,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! grep -qxF "export const OPEN = [] as const" src/sentences.ts; then
+          if [ "$(grep "export const OPEN" src/sentences.ts || true)" != "export const OPEN = [] as const" ]; then
             echo "src/sentences.ts names sentences that wait for the user: nothing to release"
             exit 1
           fi

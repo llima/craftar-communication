@@ -2,7 +2,7 @@
 
 Messages between people whose agents work on the same project, encrypted end to end. Nothing leaves or reaches an agent without your click.
 
-**Warning**: approving this plugin gives its worker the full rights of a Node process run as you (the `trusted-worker` profile). Its CLI calls reach further than its capabilities, into Orca's orchestration mail. Set up, on your press, writes a skill and a small program into three folders of yours (`~/.claude/skills/craftar-communication/`, `~/.agents/skills/craftar-communication/` and `~/.local/share/craftar/communication/`). From then on, each time Orca starts, the plugin writes a socket and its secret into the `run/` folder of the third, and any agent of yours can ask the program for the names and roles of your team. It keeps a connection to its service, and the service's operator can see who writes to whom and when, but not the text. It runs the Orca CLI as `orchestration send` and `plugin open` of its own panel, and Set up runs `node --version` once.
+**Warning**: approving this plugin gives its worker the full rights of a Node process run as you (the `trusted-worker` profile). Its CLI calls reach further than its capabilities, into Orca's orchestration mail. Set up, on your press, writes a skill and a small program into three folders of yours (`~/.claude/skills/craftar-communication/`, `~/.agents/skills/craftar-communication/` and `~/.local/share/craftar/communication/`). From then on, each time Orca starts, the plugin writes a socket and its secret into the `run/` folder of the third, and any agent of yours can ask the program for the names and roles of your team. It keeps a connection to its service, and the service's operator can see who writes to whom and when, but not the text. It runs the Orca CLI as `orchestration send` and `plugin open` of its own panel, and Set up runs `node --version` to find a Node to use.
 
 ## Install
 
@@ -56,9 +56,9 @@ The algorithms are standard and their combination is ours. No outside audit was 
 
 Uninstalling does not take you out of the team, and does not delete the skill and the program. So, **before** you uninstall:
 
-1. Press *Remove* in *Team*, *Your agents*. A file that was changed by hand stays, and the panel names it. The button is there while you are in the team and *Set up* is whole. Without it, delete the three folders above by hand.
+1. Press *Remove* in *Team*, *Your agents*. The button is there while you are in the team and nobody changed one of the files. Without it, delete the three folders above by hand. A file that is changed meanwhile stays, and the panel names it.
 2. If you copied the rule, delete it from your settings.
-3. Turn this computer off in *Team*, from another computer of yours, or ask an owner to do it: a computer cannot turn itself off.
+3. Turn this computer off in *Team*, from another computer of yours, or ask an owner to do it: a computer cannot turn itself off. If you are the only owner and this is your only computer, make someone else an owner first, or delete the team.
 
 ## Capabilities
 

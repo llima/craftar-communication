@@ -132,6 +132,7 @@ test('release.yml: check refuses a release unless orca-release exists and requir
   const step = check.slice(start, end < 0 ? undefined : end)
   assert.ok(step.includes("        if: steps.tag.outputs.publish == 'true'"))
   assert.ok(step.includes('          GH_TOKEN: ${{ github.token }}'))
+  assert.ok(start > check.findIndex((l) => l.trim() === 'id: tag'), 'it comes after the step it asks')
   // Exact lines, so the count (reviewers, not rules), the threshold (one or more) and the refusal of a failed read are pinned.
   for (const line of [
     'set -euo pipefail',
@@ -177,7 +178,7 @@ test('release.yml: check refuses a release while a sentence waits for the user',
   const none = 'export const OPEN = [] as const'
   assert.equal(exit(now), now.includes(none) ? 0 : 1)
   assert.equal(exit(none + '\n'), 0)
-  for (const l of ['', '// ' + none, "export const OPEN = ['a'] as const", 'export const OPEN = [\n] as const']) assert.equal(exit(l + '\n'), 1, l)
+  for (const l of ['', '// ' + none, "export const OPEN = ['a'] as const", 'export const OPEN = [\n] as const', `/*\n${none}\n*/\nexport const OPEN = ['a'] as const`]) assert.equal(exit(l + '\n'), 1, l)
 })
 
 test('release.yml: check refuses a release while the service has no address, and before the tag', () => {
