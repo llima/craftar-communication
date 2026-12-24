@@ -880,3 +880,9 @@ test('README does not name wrong folders', () => {
   assert.doesNotMatch(readme, /~\/\.craftar\/skills\//, 'README should not mention ~/.craftar/skills/')
   assert.doesNotMatch(readme, /~\/\.config\/craftar\//, 'README should not mention ~/.config/craftar/')
 })
+
+test('README has a section for each thing the person has to know', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
+  const headings = ['Install', 'Set up', 'The rule', 'What stays outside', 'What the operator sees', 'Remove', 'Capabilities', 'Settings', 'The connection', 'Development', 'License']
+  assert.deepEqual(readme.split('\n').filter((l) => l.startsWith('## ')), headings.map((h) => '## ' + h))
+})
