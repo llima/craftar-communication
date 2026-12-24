@@ -954,3 +954,135 @@ test('after a restore, what a computer that left the team has signed is in the h
     assert.equal(p.mail.item(c.id)?.id, c.id)
   }
 })
+
+/** Said to be not delivered, after a restore that lost it */
+async function lostOne(a: Acme) {
+  const { p, s, ben } = a
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  const r = await restored(a, event)
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual(back(p), [[id, 'lost', 'not_delivered']])
+  return { id, r }
+}
+
+test('a message deleted while its Send is on the way is deleted at the service, though the answer never came', async () => {
+  for (const code of ['lost', 'internal'] as const) {
+    const a = await acme()
+    const { p, s } = a
+    const { id, r } = await lostOne(a)
+    s.before = async (f) => {
+      if (f.type !== 'send') return
+      s.before = async () => {}
+      await p.mail.remove(id)
+      await s.ask(f, 'ok')
+      throw new ServiceError(code)
+    }
+    await p.outbox.press({ id }, 'lost')
+    await p.outbox.run()
+    const there = () => s.events.filter((e) => e.kind === 'message').length
+    assert.equal(there(), 1)
+    await p.connect(r.incarnation)
+    await over(p)
+    assert.deepEqual([code, there(), p.mail.item(id)], [code, 0, null])
+    // Once, and nothing else is read again for it
+    const asked = s.asked.length
+    await p.connect(r.incarnation)
+    await over(p)
+    assert.deepEqual(s.asked.slice(asked).filter((f) => f.type === 'delete' || f.type === 'history'), [])
+  }
+})
+
+test('the history that shows a message of this person that they deleted has it deleted again', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  await p.connect()
+  const id = await sends(a, p, ben.person, 'gone')
+  const at = s.events.length
+  await p.mail.remove(id)
+  const [m] = s.asked.filter((f) => f.type === 'send').map((f) => (f as any).message)
+  // A service that has it all the same, and tells of no event
+  s.events.splice(at)
+  s.events.push({ kind: 'message', message: m, event: 1, receivedAt: '2026-01-01T00:00:00.000Z' } as never)
+  const old = await write(t, ben, ana.person)
+  s.events.push({ kind: 'message', message: old.wire, event: 2, receivedAt: '2026-01-01T00:00:00.000Z' } as never)
+  const n = s.asked.filter((f) => f.type === 'delete').length
+  await p.mail.older(null)
+  await over(p)
+  assert.equal(s.asked.filter((f) => f.type === 'delete').length, n + 1)
+  // Nothing was restored: the past is no news, and is not read for it
+  assert.deepEqual([p.mail.item(old.id)?.id, p.news, s.asked.filter((f) => f.type === 'history').length], [old.id, [], 1])
+})
+
+test('the text of a message that was not delivered outlives a full disk, a restart and damaged marks', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const { id, r } = await lostOne(a)
+  for (let n = 0; n < 200 && p.mail.item(id); n++) {
+    const m = await write(t, ben, ana.person, { text: 'x'.repeat(32_000) })
+    await p.mail.event(s.message(m) as never)
+    await p.mail.aside(m.id)
+  }
+  assert.equal(p.mail.item(id), null)
+  assert.deepEqual(back(p), [[id, 'lost', 'not_delivered']])
+  await p.store.blob('ids').put(null)
+  const q = await p.again()
+  await q.outbox.restart()
+  await q.connect(r.incarnation)
+  await over(q)
+  assert.deepEqual(back(q), [[id, 'lost', 'not_delivered']])
+  // It goes as it was, and is a message of the conversation again
+  await q.outbox.press({ id }, 'lost')
+  await q.outbox.run()
+  assert.deepEqual([back(q), q.outbox.waiting(), q.mail.item(id)?.sent], [[], [], 'sent'])
+  assert.equal(s.events.filter((e) => e.kind === 'message' && P.readMessage(e.message).id === id).length, 1)
+})
+
+test('one that the disk would drop before the history was read is still said to be not delivered', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  const r = await restored(a, event)
+  let broken = true
+  s.before = async (f) => { if (f.type === 'history' && broken) throw new ServiceError('internal') }
+  await p.connect(r.incarnation)
+  await soon(10)
+  for (let n = 0; n < 70; n++) {
+    const m = await write(t, ben, ana.person, { text: 'x'.repeat(32_000) })
+    await p.mail.event(s.message(m) as never)
+    await p.mail.aside(m.id)
+  }
+  broken = false
+  p.timers.splice(0).forEach((run) => run())
+  await over(p)
+  assert.deepEqual(back(p), [[id, 'lost', 'not_delivered']])
+  // From here on its row has the text, and nothing of this person holds the room of what arrives
+  assert.deepEqual(p.store.messages.newest().filter((k) => k.from === ana.person && p.store.messages.pinned(k.id)), [])
+})
+
+test('not delivered stays so for as long as the message is held, and ends with the retention', async () => {
+  for (const days of [null, 30]) {
+    const a = await acme()
+    const { p, s, t, ana } = a
+    await p.team.record((s.record(await t.add('settings', ana, { retentionDays: days })) as any).record)
+    const { id } = await lostOne(a)
+    p.time.ms += 368 * 24 * 60 * 60_000
+    await p.mail.sweep()
+    assert.deepEqual([days, p.mail.item(id)?.sent, back(p).length], days === null ? [null, 'lost', 1] : [30, undefined, 0])
+  }
+})
+
+test('a message that was not delivered and left the disk ends with the retention too', async () => {
+  const a = await acme()
+  const { p, s, t, ana } = a
+  await p.team.record((s.record(await t.add('settings', ana, { retentionDays: 30 })) as any).record)
+  const { id } = await lostOne(a)
+  await p.store.messages.remove(id)
+  await p.mail.sweep()
+  assert.equal(back(p).length, 1)
+  p.time.ms += 31 * 24 * 60 * 60_000
+  await p.mail.sweep()
+  assert.deepEqual([back(p), p.store.table('outbox').all(), p.mail.isLost(id)], [[], [], false])
+})

@@ -156,7 +156,8 @@ export class Outbox {
   }
 
   private isLost(l: Kept): boolean {
-    return l.lost === true && this.mail.isLost(l.id) && this.mail.item(l.id) !== null
+    // Its message may have left the disk to make room: its text is here
+    return l.lost === true && this.mail.isLost(l.id)
   }
 
   /** The service lost one that it had taken: its text is the person's to send again */

@@ -38,7 +38,7 @@ type Cursor = { at: number; start: number; passed: Record<string, number>; acks:
 /** What is still to be done once a restored team is open again, in this order. `repeat`: the deletions that the person pressed. `from`: how far
  * the ones that this computer missed were read, up to `to`. `lost`: the person's messages that nobody was known to have, and that
  * the history did not show yet. */
-type Redo = { repeat: string[]; from: number | null; to: number; lost: string[] }
+type Redo = { repeat: string[]; from: number | null; to: number; lost: string[]; only?: boolean }
 /** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. `own`: this person's, deleted
  * here or on another computer of theirs. `lost`: sent by this person, and gone from the service. */
 type Ids = { seen: Record<string, number>; gone: Record<string, number>; own?: Record<string, number>; lost?: Record<string, number>; floor: number }
@@ -97,7 +97,7 @@ export class Mail {
   private readonly back = new Map<string, number>()
   /** Conversations whose earlier messages were asked for in this connection */
   private readonly looked = new Set<string>()
-  /** The reading that follows a restore: the last one that was begun, and how far back its history is */
+  /** The reading that follows a restore: the one that goes on, and how far back its history is */
   private redoing: { before: number | null } | null = null
 
   constructor(p: {
@@ -123,7 +123,10 @@ export class Mail {
   /** Again after the store opened, or was erased */
   load(): void {
     this.cursor = this.blobs.cursor.get()
-    this.ids = this.blobs.ids.get() ?? { seen: {}, gone: {}, floor: 0 }
+    const ids = this.blobs.ids.get()
+    this.ids = ids ?? { seen: {}, gone: {}, floor: 0 }
+    // The text that waits to be sent again says by itself that it was lost
+    if (!ids) for (const { id, lost } of this.store.table<{ id: string; lost?: boolean }>('outbox').all()) if (lost) this.ids.lost = { ...this.ids.lost, [id]: this.today() }
     this.refused = this.blobs.refusals.get() ?? []
     this.dirty.clear()
     this.news = []
@@ -187,6 +190,11 @@ export class Mail {
       at: event, start: event, passed: Object.fromEntries(passed), acks: cursor.acks, of,
       redo: { repeat: Object.keys(this.ids.own ?? {}), from: 0, to: event, lost: mine.filter((i) => i.sent === 'sent').map((i) => i.id) },
     }
+    // Until the history is read their text is here alone. Without room they are as every other.
+    for (const id of this.cursor.redo?.lost ?? []) {
+      const k = this.store.messages.get(id)
+      if (k) await this.store.messages.put(k, true)
+    }
     this.dirty.add('cursor')
     this.readTo = 0
     await this.commit()
@@ -203,8 +211,9 @@ export class Mail {
     const mine = (this.redoing = { before: null })
     // `live` is still of the connection before, until the next one is read
     const goes = () => mine === this.redoing && this.live && !this.team.restoring() && this.team.out() === null && this.cursor?.of === this.team.known() && !!this.cursor?.redo
+    const ends = () => { if (mine === this.redoing) this.redoing = null }
     const part = async () => {
-      if (!goes()) return false
+      if (!goes()) return ends(), false
       // The log is being read: nothing can be judged now
       if (!this.team.following()) throw new ServiceError('internal')
       await this.part(this.cursor?.redo as Redo, mine)
@@ -213,7 +222,7 @@ export class Mail {
     try {
       while (await this.queue.run(part));
     } catch (e) {
-      if (e instanceof ServiceError && e.code === 'lost') return
+      if (e instanceof ServiceError && e.code === 'lost') return ends()
       const wait = e instanceof ServiceError && e.code === 'rate_limited' ? Math.min((e.retryAfter ?? 60) * 1_000, DAY) : MINUTE
       // Whether it still goes on is looked at in its turn: an event may be being taken now
       this.after(wait, () => { if (mine === this.redoing) void this.again() })
@@ -233,7 +242,7 @@ export class Mail {
         // It has it no more, or never had it
         if (!(e instanceof ServiceError) || !['not_found', 'forbidden'].includes(e.code)) throw e
       })
-      return done({ ...redo, repeat })
+      return done(redo.only && !repeat.length ? null : { ...redo, repeat })
     }
     if (redo.from !== null) {
       const a = await this.ask({ type: 'sync', after: redo.from }, 'events')
@@ -254,7 +263,10 @@ export class Mail {
       this.ids.lost = { ...this.ids.lost, [x]: this.today() }
       this.dirty.add('ids')
     }
-    await done(null)
+    // What is left is of the history that was read: messages that were deleted, and are there
+    const { repeat: there } = cursor.redo as Redo
+    await done(there.length ? { repeat: there, from: null, to: redo.to, lost: [], only: true } : null)
+    for (const k of this.store.messages.newest()) if (k.from === this.team.me().person && this.store.messages.pinned(k.id)) await this.unpin(k.id)
   }
 
   /** The service has it, whoever sent it there */
@@ -456,12 +468,14 @@ export class Mail {
     return this.queue.run(async () => {
       const m = readMessage(wire)
       const k = this.local(m.id)
-      if (k && this.isLost(m.id)) {
+      if (this.isLost(m.id)) {
         this.found(m.id)
-        await this.renumber(k, event)
-        return this.commit()
-      }
-      if (this.isKnown(m.id)) return
+        if (k) {
+          await this.renumber(k, event)
+          return this.commit()
+        }
+        // It had left the disk to make room
+      } else if (this.isKnown(m.id)) return
       await this.keep(m, wire, event, receivedAt, null, false)
       if (!this.store.messages.get(m.id)) this.remember(m, { event, message: wire, receivedAt, deliveredAt: null })
       this.received(m.id, false)
@@ -493,13 +507,20 @@ export class Mail {
   /** What was deleted while it was on its way: the service took it after the deletion, which is made until it is answered */
   removeAgain(id: string): Promise<void> {
     return this.queue.run(async () => {
-      const cursor = this.cursor as Cursor
-      const redo = cursor.redo ?? { repeat: [], from: null, to: cursor.at, lost: [] }
-      cursor.redo = { ...redo, repeat: [...redo.repeat, id] }
-      this.dirty.add('cursor')
+      this.repeats(id)
       await this.commit()
-      void this.again()
     })
+  }
+
+  /** The service has one that this person deleted */
+  private repeats(id: string): void {
+    const cursor = this.cursor as Cursor
+    const redo = cursor.redo ?? { repeat: [], from: null, to: cursor.at, lost: [], only: true }
+    if (redo.repeat.includes(id)) return
+    cursor.redo = { ...redo, repeat: [...redo.repeat, id] }
+    this.dirty.add('cursor')
+    // One that runs finds it by itself
+    if (!this.redoing) void this.again()
   }
 
   /** The retention, from the time the service received each, and the ids that are kept for a while */
@@ -514,9 +535,17 @@ export class Mail {
       const aside = this.store.table<string>('aside')
       for (const id of aside.all()) if (!this.local(id)) await aside.remove(id).catch((e) => failed.push(e))
       const floor = day(now) - this.window()
+      // One that left the disk, and whose text waits to be sent again
+      const rows = this.store.table<{ id: string; pressedAt: number }>('outbox')
+      for (const id of Object.keys(this.ids.lost ?? {})) {
+        const row = this.local(id) ? null : rows.get(id)
+        if (row && this.expired(new Date(row.pressedAt).toISOString())) await this.erase(id).catch((e) => failed.push(e))
+      }
       if (floor > this.ids.floor) {
+        // For as long as it, or its text, is held
+        const still = Object.fromEntries(Object.entries(this.ids.lost ?? {}).filter(([id]) => this.local(id) || rows.get(id)))
         const young = (ids: Record<string, number>) => Object.fromEntries(Object.entries(ids).filter(([, d]) => d > floor))
-        this.ids = { seen: young(this.ids.seen), gone: young(this.ids.gone), own: young(this.ids.own ?? {}), lost: young(this.ids.lost ?? {}), floor }
+        this.ids = { seen: young(this.ids.seen), gone: young(this.ids.gone), own: young(this.ids.own ?? {}), lost: { ...young(this.ids.lost ?? {}), ...still }, floor }
         this.dirty.add('ids')
       }
       await this.commit()
@@ -694,6 +723,7 @@ export class Mail {
     const mine = m.from.person === this.team.me().person
     if (this.isKnown(m.id)) {
       if (mine) await this.isThere(m, wire)
+      if (mine && this.isDeleted(m.id)) this.repeats(m.id)
       // One that was not kept here is not told as arrived
       if (!mine && (this.isGone(m.id) || this.store.messages.get(m.id))) this.ack(m.id)
       return true
@@ -894,6 +924,7 @@ export class Mail {
     const m = this.read(i.message)
     if (typeof m === 'string') return void refuse(m)
     if (!(await this.isThere(m, i.message))) return
+    if (this.isDeleted(m.id) && this.cursor && m.from.person === this.team.me().person) return this.repeats(m.id)
     if (this.isGone(m.id) || this.expired(i.receivedAt) || (conversation && m.conversation !== conversation)) return
     if (this.local(m.id)) return i.deliveredAt ? this.delivered(m.id, i.deliveredAt) : undefined
     const why = this.isPast(m, i.event) ? 'proof' : (await this.judge(m, i.message)) ?? (await this.between(m, false))
@@ -904,7 +935,7 @@ export class Mail {
     // After a restore, what came while this computer was off has no event for it. Nobody had it, so it is told here.
     // Not when its computer left the team: a service that was tampered with could bring in what that one signs now.
     const mine = m.from.person === this.team.me().person
-    const news = !!this.cursor?.redo && !mine && i.deliveredAt === null && !this.isKnown(m.id) && this.isRecent(m) && this.isIn(m.from.machine)
+    const news = !!this.cursor?.redo && !this.cursor.redo.only && !mine && i.deliveredAt === null && !this.isKnown(m.id) && this.isRecent(m) && this.isIn(m.from.machine)
     if (!(await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, news)) && news) return void (this.waitsForRoom = true)
     const kept = this.store.messages.get(m.id)
     if (!kept) return this.remember(m, i)
@@ -962,6 +993,10 @@ export class Mail {
     await this.store.messages.remove(id)
     this.fetched.delete(id)
     this.headers.delete(id)
+    if (this.isLost(id)) {
+      delete this.ids.lost?.[id]
+      this.dirty.add('ids')
+    }
     this.roomAgain()
   }
 
