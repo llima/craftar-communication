@@ -129,6 +129,6 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
     }
     return Object.assign(d, { as, line, ask: ask as any, turn, online: () => d.open })
   }
-  return Object.assign(g, { post: post as any, door, team, at: AT })
+  return Object.assign(g, { post: post as any, door, team, service: () => w.service, at: AT })
 }
 export type Gate = ReturnType<typeof gate>

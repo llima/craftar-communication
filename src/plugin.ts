@@ -1,0 +1,467 @@
+// The parts together (Spec 69). It decides nothing about a message: it starts each part, tells it of the others, and keeps
+// them running when one fails. Nothing here sends, hands over, signs or deletes: only a press does, through the parts.
+
+import { existsSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { OrcaWorkerApi } from 'orca/worker'
+import { randomBytes } from '../protocol/index'
+import { Changes } from './changes'
+import { openChannel, type Channel } from './channel'
+import { TeamClock } from './clock'
+import { answer } from './commands'
+import { Connection, post, type Line, type Ready } from './connection'
+import { coordinatorNames, listRows, look, origin } from './coordinators'
+import { Deliveries, type Book, type Delivery } from './deliveries'
+import { Drafts, type Draft } from './drafts'
+import { Entering } from './entering'
+import { Queue } from './host'
+import type { makeLog } from './log'
+import { Mail, type Item } from './mail'
+import { candidates, passes, still, systemGroups } from './node-finder'
+import { findOrcaCli, NO_ANSWER, runOrca, type OpenForm, type Ran, type SendForm } from './orca-cli'
+import { Outbox } from './outbox'
+import { Recovery } from './recovery'
+import { Setup, type Parts as SetupParts } from './setup'
+import { item, Notices } from './status'
+import { Store } from './store'
+import { Team } from './team'
+import { Vault } from './vault'
+
+/** What a test holds in its hand: the home, the time, and which Node there is */
+export type World = {
+  home: string
+  after(ms: number, run: () => void): () => void
+  /** Milliseconds that only grow */
+  count(): number
+  nodes?: Pick<SetupParts, 'candidates' | 'passes' | 'still'>
+}
+
+type Log = ReturnType<typeof makeLog>
+type Cancel = () => void
+
+const RUN = '.local/share/craftar/communication/run'
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+/** Until this computer dials again after an answer that the connection does not repeat by itself */
+const REDIAL = 5 * MINUTE
+/** Between two looks at the terminals that have a message nobody read */
+const SWEEP = 30_000
+/** The service's word that this computer is out. The log is read, and only what it says is believed. */
+const OUT: readonly Line['why'][] = ['removed', 'team_deleted', 'not_found']
+
+/** What belongs to one team. All of it is made again when the storage is opened again: nothing of an earlier team stays in memory. */
+type Its = {
+  team: Team; drafts: Drafts; deliveries: Deliveries; mail: Mail; outbox: Outbox; recovery: Recovery; changes: Changes; entering: Entering
+}
+
+export class Plugin {
+  readonly vault: Vault
+  readonly store: Store
+  readonly setup: Setup
+  readonly connection: Connection
+  private readonly orca: OrcaWorkerApi
+  private readonly world: World
+  private readonly log: Log
+  private readonly clock: TeamClock
+  private readonly notices: Notices
+  private its: Its
+
+  /** Opening, erasing and opening again, one at a time */
+  private readonly turn = new Queue()
+  private readonly gate = new Queue()
+  private served: Channel | null = null
+  private stopped = false
+  /** The storage or the key store did not open, and a minute later they are tried again */
+  private failed = false
+  private down = false
+  private told: 'connected' | 'offline' | null = null
+  private due = false
+  private bar = ''
+  private readonly listeners: (() => void)[] = []
+  /** Mine by name, so that each is set once, and those of the parts, which go with them */
+  private readonly timers = new Map<string, Cancel>()
+  private readonly theirs = new Set<Cancel>()
+
+  constructor(orca: OrcaWorkerApi, world: World, folder: string, log: Log) {
+    this.orca = orca
+    this.world = world
+    this.log = log
+    this.vault = new Vault(orca.secrets, async () => (await orca.host.call('secrets.protection')).status)
+    this.store = new Store(this.watched(orca), this.vault, log)
+    this.clock = new TeamClock(this.store.blob<string>('clock'), world.count)
+    this.connection = new Connection(null, {
+      hello: (h) => this.team.hello(h),
+      ready: (r) => this.guarded(() => this.ready(r)),
+      event: (e) => this.guarded(async () => {
+        await this.mail.event(e)
+        this.settle()
+      }),
+      line: (l) => this.line(l),
+    }, this.clock)
+    this.setup = new Setup({
+      home: world.home, plugin: folder, version: versionOf(folder), groups: systemGroups, load: this.store.setup.load, save: this.store.setup.save,
+      candidates: () => this.nodes(), passes, still: (node) => still(node, systemGroups(), process.getuid?.() ?? -1), ...world.nodes,
+    })
+    this.notices = new Notices((n) => void this.quietly(() => orca.host.call('notifications.show', n)), (ms, run) => this.once('notice', ms, run))
+    this.its = this.made()
+  }
+
+  get team(): Team { return this.its.team }
+  get mail(): Mail { return this.its.mail }
+  get drafts(): Drafts { return this.its.drafts }
+  get deliveries(): Deliveries { return this.its.deliveries }
+  get outbox(): Outbox { return this.its.outbox }
+  get changes(): Changes { return this.its.changes }
+  get recovery(): Recovery { return this.its.recovery }
+  get entering(): Entering { return this.its.entering }
+
+  // Beginning and ending
+
+  /** Each part that fails leaves the others running */
+  async start(): Promise<void> {
+    await this.retry()
+    // What a stop left with an agent was settled above, before an agent can ask
+    await this.quietly(async () => {
+      if ((await this.setup.check()).hand) await this.openChannel()
+    }, 'setup_failed')
+    if (this.stopped) return
+    await this.hourly()
+    this.touch()
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true
+    for (const cancel of [...this.timers.values(), ...this.theirs]) cancel()
+    this.timers.clear()
+    this.theirs.clear()
+    this.connection.as(null)
+    await this.closeChannel()
+    // Orca waits two seconds
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([this.connection.idle(), new Promise<void>((r) => { timer = setTimeout(r, 1_000) })])
+    clearTimeout(timer)
+  }
+
+  /** Opens what did not open. Also the person's *Try again*. */
+  retry(): Promise<void> {
+    return this.turn.run(async () => {
+      try {
+        // Its last write is in doubt, and everything else is as it was
+        if (this.store.isOpen() && this.vault.state() === 'locked') await this.vault.open(true)
+        else if (!this.store.isOpen()) await this.reopen()
+        else this.connection.start()
+        this.failed = false
+      } catch {
+        this.failed = true
+      }
+      this.mend()
+      this.watch()
+    })
+  }
+
+  /** The storage, then the key store, then every part again. Only after the person's press, or the signed record that the team was deleted. */
+  erase(): Promise<void> {
+    return this.turn.run(async () => {
+      try {
+        this.connection.as(null)
+        await this.connection.idle()
+        await this.store.erase(() => this.vault.erase())
+        await this.reopen()
+        this.failed = false
+      } catch {
+        this.failed = true
+        this.mend()
+        throw new Error('store_failed')
+      } finally {
+        this.watch()
+      }
+    })
+  }
+
+  private async reopen(): Promise<void> {
+    const there = await this.store.look()
+    if (there === 'erasing') await this.store.erase(() => this.vault.erase())
+    const state = await this.vault.open(there === 'sealed')
+    if (state === 'ready') await this.store.open()
+    if (this.stopped) return
+    for (const cancel of this.theirs) cancel()
+    this.theirs.clear()
+    const its = (this.its = this.made())
+    await its.team.load()
+    if (!this.store.isOpen()) return
+    await this.quietly(() => its.outbox.restart(), 'store_failed')
+    await this.quietly(() => its.deliveries.restart(NO_ANSWER), 'store_failed')
+    if (this.stopped || this.settle()) return
+    await its.entering.resume()
+  }
+
+  private made(): Its {
+    const { vault, store, clock, connection } = this
+    const ask: Connection['ask'] = (frame, answer) => connection.ask(frame, answer)
+    const connected = () => ['reading', 'ready'].includes(connection.line().state)
+    const now = () => Date.parse(clock.atLeast() ?? new Date().toISOString())
+    const after = (ms: number, run: () => void) => {
+      if (this.stopped) return
+      const cancel = this.world.after(ms, () => {
+        this.theirs.delete(cancel)
+        run()
+      })
+      this.theirs.add(cancel)
+    }
+    const team = new Team({ vault, store, ask, clock, connected })
+    const drafts = new Drafts(store.table<Draft>('drafts'), now)
+    const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, look(this.orca.host), (id): Promise<void> => mail.handed(id))
+    const mail: Mail = new Mail({ team, store, deliveries, drafts, ask, clock, arrived: (i) => this.arrived(i) })
+    const outbox = new Outbox({ team, mail, vault, store, drafts, ask, clock, connected, after })
+    const recovery = new Recovery({ team, store })
+    const changes = new Changes({ team, mail, vault, store, recovery, ask, clock, connected, random: randomBytes, after })
+    const entering = new Entering({ vault, store, team, recovery, clock, connection, post, random: randomBytes, after })
+    return { team, drafts, deliveries, mail, outbox, recovery, changes, entering }
+  }
+
+  // The connection
+
+  /** The log to its head, then what was missed, then what was pressed and waits */
+  private async ready(r: Ready): Promise<void> {
+    const its = this.its
+    if (!(await its.entering.ready(r)) || this.settle()) return
+    await its.mail.resume(r)
+    if (this.settle()) return
+    // Each tries again by itself: what one of them could not do keeps no message from coming
+    await this.quietly(() => its.outbox.run())
+    await this.quietly(() => its.changes.run())
+  }
+
+  /** What is thrown ends the connection, and another one brings the same again */
+  private async guarded(work: () => Promise<void>): Promise<void> {
+    try {
+      await work()
+    } catch (e) {
+      this.mend()
+      throw e
+    }
+  }
+
+  private line(l: Line): void {
+    if (this.stopped) {
+      if (l.state !== 'off') this.connection.as(null)
+      return
+    }
+    const its = this.its
+    const enters = its.entering.waiting() !== null
+    // Called now: it knows whose word this is by the moment it comes
+    const told = its.entering.line(l)
+    void this.quietly(async () => {
+      await told
+      if (l.state === 'offline' && !enters && OUT.includes(l.why)) await its.team.refused(l.why as 'removed').catch(() => {})
+      if (its === this.its && !this.settle() && l.state === 'offline') this.once('redial', REDIAL, () => this.redial())
+    })
+    this.watch()
+    this.touch()
+  }
+
+  /** Some answers wait for the person, or for the service to know this computer again. It keeps asking. */
+  private redial(): void {
+    if (this.entering.inTeam() && this.entering.waiting() === null && !this.settle()) this.connection.start()
+  }
+
+  /** Whether the log says that this computer is out. A removal ends the connection; the team's end erases what was here. */
+  private settle(): boolean {
+    const how = this.out()
+    if (!how || this.entering.waiting() !== null) return false
+    this.connection.as(null)
+    // Not waited for: it waits for the handler that this may be called from
+    if (how === 'deleted') void this.quietly(() => this.erase())
+    return true
+  }
+
+  /** By a signed record only */
+  private out(): 'removed' | 'deleted' | null {
+    const how = this.entering.inTeam() ? this.team.gone()?.how : null
+    return how === 'removed' || how === 'deleted' ? how : null
+  }
+
+  /** For a minute with no connection, while there is somebody to be connected for */
+  offline(): boolean {
+    return this.down
+  }
+
+  private watch(): void {
+    const { state } = this.connection.line()
+    const wanted = !this.out() && (this.entering.inTeam() || this.failed || this.vault.state() === 'locked')
+    if (this.stopped || (state !== 'ready' && wanted)) {
+      if (!this.down) this.once('down', MINUTE, () => { this.down = true; this.touch() })
+    } else {
+      this.cancel('down')
+      if (this.down) this.touch()
+      this.down = false
+    }
+    const say = state === 'ready' ? 'connected' : state === 'offline' ? 'offline' : this.told
+    if (say && say !== this.told) this.log(say)
+    this.told = say
+  }
+
+  // The agents of this computer
+
+  channel(): Channel | null {
+    return this.served
+  }
+
+  /** Once Set up made its folder */
+  openChannel(): Promise<void> {
+    return this.gate.run(async () => {
+      if (this.stopped || this.served?.ours()) return
+      await this.served?.close()
+      this.served = await openChannel(join(this.world.home, RUN), (r, open) => answer(r, this.serves(), open), this.log)
+      if (this.stopped) await this.served.close()
+      this.touch()
+    })
+  }
+
+  closeChannel(): Promise<void> {
+    return this.gate.run(async () => {
+      const its = this.served
+      this.served = null
+      await its?.close()
+      this.touch()
+    })
+  }
+
+  private serves(): Parameters<typeof answer>[1] {
+    const { deliveries, drafts } = this
+    return { book: this.book(), deliveries, drafts, program: this.setup.program(), origin: origin(this.orca.host, existsSync), random: randomBytes }
+  }
+
+  private book(): Book {
+    const { team, mail } = this
+    return {
+      teamName: () => (this.out() ? null : (team.state()?.teamName ?? null)),
+      people: () => {
+        const [s, me] = [team.state(), team.me().person]
+        return (s?.persons ?? []).map((p) => ({ id: p.id, name: p.name, role: p.role, me: p.id === me, current: p.to === null }))
+      },
+      received: async (id) => {
+        const i = mail.item(id)
+        const c = i && !i.mine && i.key === 'open' ? await mail.content(id) : null
+        return i && c && { id, conversation: i.conversation, from: i.from, title: c.title ?? null, text: c.text, at: i.at }
+      },
+    }
+  }
+
+  async rows(): ReturnType<typeof listRows> {
+    const names = (await this.settings()).coordinatorNames
+    return listRows(this.orca.host, coordinatorNames(typeof names === 'string' ? names : ''), existsSync)
+  }
+
+  /** One of the two forms, by the person's press */
+  async run(form: SendForm | OpenForm): Promise<Ran> {
+    const { orcaCli } = await this.settings()
+    const ran = await runOrca(findOrcaCli(typeof orcaCli === 'string' ? orcaCli : '', process.env.PATH ?? ''), form)
+    if (!ran.ok) this.log('orca_failed')
+    return ran
+  }
+
+  private async settings(): Promise<Record<string, unknown>> {
+    return this.orca.settings.get().catch(() => ({}))
+  }
+
+  /** Never one in a workspace, where an agent could change it. When Orca does not name them all, only its own. */
+  private async nodes(): ReturnType<SetupParts['candidates']> {
+    const { workspaces, truncated } = await this.orca.host.call('workspace.list').catch(() => ({ workspaces: [], truncated: true }))
+    return candidates({
+      groups: systemGroups, pathEnv: truncated ? '' : (process.env.PATH ?? ''), execPath: process.execPath, execVersion: process.version,
+      uid: process.getuid?.() ?? -1, tmp: [tmpdir(), '/tmp', '/var/tmp'], workspaces: workspaces.map((w) => w.path),
+    })
+  }
+
+  // What is shown
+
+  /** After any change that the panel would show */
+  onChange(listen: () => void): void {
+    this.listeners.push(listen)
+  }
+
+  private async arrived(i: Item): Promise<void> {
+    if (i.mine || (await this.settings()).notify === false) return
+    this.notices.came(i.from, this.team.state()?.persons ?? [])
+  }
+
+  private touch(): void {
+    if (this.due || this.stopped) return
+    this.due = true
+    setImmediate(() => {
+      this.due = false
+      if (this.stopped) return
+      void this.quietly(async () => this.refresh())
+      for (const listen of this.listeners) void this.quietly(async () => listen())
+    })
+  }
+
+  private refresh(): void {
+    const unsure = this.outbox.back().filter((b) => b.why === 'unconfirmed').length
+    const now = item({ toSend: this.drafts.all().length + unsure, toHand: this.mail.toHand().length, offline: this.down })
+    const text = JSON.stringify(now)
+    if (text !== this.bar) {
+      this.bar = text
+      this.orca.host.call('statusBar.update', { id: 'inbox', ...now }).catch(() => { this.bar = '' })
+    }
+    const unread = this.store.table<Delivery>('deliveries').all().some((d) => d.readAt === null && d.cancelled === null)
+    if (unread) this.once('sweep', SWEEP, () => void this.quietly(() => this.deliveries.sweep()).then(() => this.touch()))
+  }
+
+  /** The storage tells of every change that lasts */
+  private watched(orca: OrcaWorkerApi): OrcaWorkerApi['storage'] {
+    const s = orca.storage
+    return {
+      get: (key) => s.get(key), keys: () => s.keys(), onDidChange: (listen) => s.onDidChange(listen),
+      set: (key, value) => s.set(key, value).finally(() => this.touch()),
+      delete: (key) => s.delete(key).finally(() => this.touch()),
+    }
+  }
+
+  // Time
+
+  private async hourly(): Promise<void> {
+    this.once('hour', HOUR, () => void this.hourly())
+    // A deletion that is over is forgotten before the retention forgets the event that says so
+    await this.quietly(() => this.changes.run())
+    await this.quietly(() => this.mail.sweep())
+  }
+
+  /** A key store that never answered waits for the person: asking it again may show a window of the system */
+  private mend(): void {
+    const unsaved = this.store.isOpen() && this.vault.state() !== 'ready'
+    if (this.failed || unsaved) this.once('mend', MINUTE, () => void this.retry())
+  }
+
+  private once(name: string, ms: number, run: () => void): void {
+    if (this.stopped || this.timers.has(name)) return
+    this.timers.set(name, this.world.after(ms, () => {
+      this.timers.delete(name)
+      run()
+    }))
+  }
+
+  private cancel(name: string): void {
+    this.timers.get(name)?.()
+    this.timers.delete(name)
+  }
+
+  /** Its error goes nowhere: it could quote what somebody wrote */
+  private async quietly(work: () => unknown, event: Parameters<Log>[0] = 'internal'): Promise<void> {
+    try {
+      await work()
+    } catch {
+      if (!this.stopped) this.log(event)
+    }
+  }
+}
+
+function versionOf(folder: string): string {
+  try {
+    return String(JSON.parse(readFileSync(join(folder, 'orca-plugin.json'), 'utf8')).version)
+  } catch {
+    return '0.0.0'
+  }
+}

@@ -37,7 +37,7 @@ export type Look = {
 /** What the panel showed when it was pressed */
 export type Seen = Pick<Look, 'node' | 'folders'>
 
-type Parts = {
+export type Parts = {
   home: string
   plugin: string
   version: string

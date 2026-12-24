@@ -350,6 +350,8 @@ export class Mail {
   }
 
   private items(list: Kept[]): Item[] {
+    // Also before there is a key store to say who this is
+    if (!list.length) return []
     const me = this.team.me().person
     const answered = new Set(this.held().filter((k) => k.from !== me).map((k) => this.header(k).inReplyTo))
     return list.map((k) => {
