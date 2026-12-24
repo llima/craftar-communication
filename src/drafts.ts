@@ -1,4 +1,4 @@
-// Draft management (Spec 69 section 5.3)
+// Draft management (Spec 69 section 6.2)
 
 import { fromUtf8, toB64 } from '../protocol/bytes'
 import { checkText, checkTitle } from '../protocol/text'

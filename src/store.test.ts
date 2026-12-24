@@ -186,7 +186,6 @@ test('messages: by conversation, newest first, replaced, and gone when removed',
   const s = await setup()
   for (const n of [2, 1, 3]) assert.equal(await s.store.messages.put(message(n), false), true)
   assert.deepEqual(s.store.messages.newest().map((k) => k.id), ['m3', 'm2', 'm1'])
-  assert.deepEqual(s.store.messages.byConversation('c1').map((k) => k.id), ['m1', 'm3'])
   await s.store.messages.put(message(2, 10, { deliveredAt: 'now' }), false)
   await s.store.messages.remove('m1')
   await s.store.messages.remove('never')

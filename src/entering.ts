@@ -137,7 +137,8 @@ export class Entering {
     return this.keysMissing ? null : (this.kept()?.kind ?? null)
   }
 
-  /** This computer is in the log and got no key: an owner removes it and invites it again */
+  /** This computer is in the log and got no key: an owner removes it and invites it again. Nobody asks yet: its sentence waits for
+   * the user (`OPEN`). */
   noKeys(): boolean {
     return this.keysMissing
   }

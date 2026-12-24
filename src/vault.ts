@@ -114,7 +114,8 @@ export class Vault {
     })
   }
 
-  /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca */
+  /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca. Nobody asks yet: its sentence
+   * waits for the user (`OPEN`). */
   stuck(): boolean {
     return !this.host.settled()
   }

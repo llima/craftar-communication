@@ -1,4 +1,4 @@
-// Delivery tracking (Spec 69 section 5.3)
+// Delivery tracking (Spec 69 section 5.2)
 
 import { randomBytes } from 'node:crypto'
 

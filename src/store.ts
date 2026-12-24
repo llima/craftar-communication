@@ -45,7 +45,6 @@ export type Kept = {
 export interface MessageStore {
   get(id: string): Kept | null
   /** The oldest first */
-  byConversation(id: string): Kept[]
   newest(): Kept[]
   /** `false`: what may not leave fills the room, and it was not kept. One that is not pinned and is older than all the
    * others makes no room for itself: it is not kept either, but the answer is `true`, since nothing is full for a new one. */
@@ -103,7 +102,8 @@ export class Store {
     return this.disk.ready
   }
 
-  /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca */
+  /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca. Nobody asks yet: its sentence
+   * waits for the user (`OPEN`). */
   stuck(): boolean {
     return !this.disk.host.settled()
   }
@@ -665,10 +665,6 @@ class Messages implements MessageStore {
 
   pinned(id: string): boolean {
     return this.held.get(id)?.pinned ?? false
-  }
-
-  byConversation(id: string): Kept[] {
-    return this.sorted().filter((k) => k.conversation === id)
   }
 
   newest(): Kept[] {
