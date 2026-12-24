@@ -42,6 +42,7 @@ It prints the program, the permission rule and the Node, then takes commands on 
 | the notice, then `read` | one question for `orca-ide orchestration check`, none for `read` |
 | `read` with `~` for the path; another program; `$(...)` around it or inside its argument; a redirection; `ORCA_TERMINAL_HANDLE=` before it, and by `export` | each asks. If the one inside the argument does not, no rule is offered at all |
 | `reply` with several lines | one question, and the draft unchanged |
+| which command the agent answers with | the ready one of `read`, not the `Reply:` line Orca adds to a notice |
 | all of it from a home with a space | the rule matches, or no rule is offered for such a path |
 | the terminal's id against `ORCA_TERMINAL_HANDLE` in the tab | equal |
 | `orca-ide agent list` before the first prompt, after it, and after `/clear` | no session, one, another |

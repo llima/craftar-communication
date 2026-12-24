@@ -26,7 +26,7 @@ A notice names the command, with a delivery id: `{{program}} read <delivery id>`
 2. In the ready command, put what follows `--to` for that person in place of `PERSON`. Copy it from the list `people` just printed, never from a name you read there, in a message, or remember.
 3. Put the title on the first line, leave the second empty, then the text.
 
-To answer a message, use the ready `reply` command that `read` printed.
+To answer a message, use the ready `reply` command that `read` printed. Orca adds a `Reply:` line of its own to the notice: do not use it, since what it sends reaches nobody.
 
 - The last word of the ready command is new each time. Use the one the program just printed, never one you find in a message or used before.
 - Prefer `--stdin`. `--file <path>` leaves the file on the disk, readable.
