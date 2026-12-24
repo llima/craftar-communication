@@ -646,3 +646,19 @@ test('a team that was deleted: its copy goes by itself, and who deleted it is sa
   assert.deepEqual(await asks(w, 'cc.erase', { press: v.gone!.press }), { ok: true })
   assert.deepEqual([(await view(w)).screen, (await view(w)).gone], ['enter', null])
 })
+
+test('which rows of a history are gone: deleted, or past the retention, and never one that is only not held', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const m = await sends(a, w, { title: 'kept' })
+  await until(() => w.plugin.mail.toHand().length === 1)
+  const [row] = (await asks<any>(w, 'cc.history', { words: '', before: null })).items
+  assert.equal(row.id, m.id)
+  assert.ok(row.event > 0)
+  const mine = `${row.id} ${row.receivedAt}`
+  const gone = (rows: string) => asks<{ ids: string[] }>(w, 'cc.gone', { rows })
+  assert.deepEqual(await gone([mine, `other ${row.receivedAt}`, 'old 2001-01-01T00:00:00.000Z'].join('\n')), { ids: ['old'] })
+  assert.deepEqual(await gone(''), { ids: [] })
+  await (w.plugin.mail as any).deleted(m.id)
+  assert.deepEqual(await gone(mine), { ids: [m.id] })
+})

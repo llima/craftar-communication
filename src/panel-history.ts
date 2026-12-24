@@ -82,6 +82,10 @@ async function find(ui: Ui, first: boolean): Promise<void> {
     for (const s of found.items) if ((all.get(s.conversation)?.at ?? '') <= s.at) all.set(s.conversation, s)
     ;[before, pages] = [found.before, pages + 1]
   } while (pages < last && before !== null)
+  // Further down no page is read again: the worker knows what was deleted there, or is past its time
+  const below = first && failed === undefined && before !== null ? l.items.filter((s) => s.event < (before as number)) : []
+  const gone = new Set(below.length === 0 ? [] : await ui.ask<{ ids: string[] }>('cc.gone', { rows: below.map((s) => `${s.id} ${s.receivedAt}`).join('\n') }).then((g) => g.ids, () => []))
+  if (list !== l) return
   l.asking = false
   if (first) l.readAt = Date.now()
   // What was here stays, and is asked for again
@@ -89,8 +93,8 @@ async function find(ui: Ui, first: boolean): Promise<void> {
   else {
     if (first && before !== null) {
       const from = before
-      const lost = l.items.some((s) => s.event >= from && !all.has(s.conversation))
-      for (const s of l.items) if (s.event < from && !all.has(s.conversation)) all.set(s.conversation, s)
+      const lost = l.items.some((s) => (s.event >= from || gone.has(s.id)) && !all.has(s.conversation))
+      for (const s of l.items) if (s.event < from && !all.has(s.conversation) && !gone.has(s.id)) all.set(s.conversation, s)
       // Further down nothing changed, and the walk goes on. One that is gone may have an earlier message there.
       if (!lost && l.pages > pages) [before, pages] = [l.before, l.pages]
     }

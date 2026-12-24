@@ -29,8 +29,8 @@ export type Notice = {
 }
 export type SentState = 'sent' | 'delivered' | 'answered' | 'answer delivered' | 'received'
 export type Sent = { conversation: string; person: Who; title: string | null; state: SentState; at: string }
-/** `event`: its place in the history */
-export type FoundView = Sent & { event: number }
+/** `id`: its newest message that was found, and `event` the place of that one */
+export type FoundView = Sent & { id: string; receivedAt: string; event: number }
 export type DraftView = {
   id: string; to: Who; reply: boolean; title: string | null; by: string | null; counts: Counts; why: string | null; canSend: boolean; until: string | null
 }

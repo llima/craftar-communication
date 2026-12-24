@@ -383,3 +383,37 @@ test('a text that comes after the team was left is not kept', async () => {
   await held
   assert.ok(!texts.has('late'))
 })
+
+test('read again, one that is gone far down leaves too, and the walk looks for an earlier message of it', async () => {
+  const gone = new Set<string>()
+  history((i) => {
+    const from = Math.max(0, (i.before ?? 200) - 10)
+    return { items: gone.has('m' + from) ? [] : [sent({ conversation: 'c' + from, title: `<${from}>`, at: new Date(1e12 + from * 1e6).toISOString(), event: from + 1, id: 'm' + from, receivedAt: 'r' + from } as object)], before: from || null, say: null }
+  })
+  const answer = w.answer
+  w.answer = (name, i) => (name === 'cc.gone' ? { ids: i.rows.split('\n').map((r: string) => r.split(' ')[0]).filter((id: string) => gone.has(id)) } : answer(name, i))
+  await w.tab('History')
+  for (let i = 0; i < 9; i++) {
+    const c = w.place()
+    c.scrollHeight = 9000
+    c.scrollTop = 8900
+    c.dispatch('scroll', true)
+    await settle()
+    c.scrollTop = 0
+  }
+  w.says('<90>')
+  const again = async () => { await w.tab('Team'); await w.tab('History'); await settle(20) }
+  await again()
+  w.says('<90>', '<100>')
+  assert.ok(w.of('cc.gone').at(-1).rows.includes('m90 r90') && !w.of('cc.gone').at(-1).rows.includes('m190'))
+  gone.add('m90')
+  await again()
+  w.not('<90>')
+  w.says('<190>', '<100>')
+  const c = w.place()
+  c.scrollHeight = 9000
+  c.scrollTop = 8900
+  c.dispatch('scroll', true)
+  await settle()
+  assert.equal(w.of('cc.history').at(-1).before, 150)
+})

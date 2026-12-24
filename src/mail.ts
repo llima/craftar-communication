@@ -325,6 +325,11 @@ export class Mail {
 
   // What is held
 
+  /** Deleted, or past its time, whether or not it is held */
+  over(id: string, receivedAt: string): boolean {
+    return this.isGone(id) || this.expired(receivedAt)
+  }
+
   /** Its place in the order of the service, which a page of the history ends by */
   eventOf(id: string): number {
     return this.local(id)?.event ?? 0

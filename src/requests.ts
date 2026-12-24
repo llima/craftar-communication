@@ -84,6 +84,7 @@ export class Requests {
       'cc.aside': (i) => this.does('send', async ({ id }) => { await this.p.mail.aside(id) }, i),
       'cc.dismiss': (i) => this.does('send', ({ id }) => this.dismiss(id), i),
       'cc.hand': (i) => this.hand(read(i, { message: 'string', terminal: 'string', press: 'string' })),
+      'cc.gone': (i) => this.gone(read(i, { rows: 'string' })),
       'cc.history': (i) => this.history(read(i, { words: 'string', before: 'number?' })),
       'cc.conversation': (i) => this.conversation(read(i, { id: 'string', count: 'number', older: 'number' })),
       'cc.delete': (i) => this.remove(read(i, { message: 'string', press: 'string' })),
@@ -206,6 +207,12 @@ export class Requests {
     })
   }
 
+  /** Of rows that the page keeps, each `id receivedAt` in a line of its own */
+  async gone({ rows }: { rows: string }): Promise<{ ids: string[] }> {
+    const all = rows.split('\n').map((r) => r.split(' '))
+    return { ids: all.filter(([id, at]) => at !== undefined && this.p.mail.over(id, at)).map(([id]) => id) }
+  }
+
   async history({ words, before }: { words: string; before: number | null }): Promise<{ items: FoundView[]; before: number | null; say: string | null }> {
     let found: Awaited<ReturnType<Plugin['mail']['search']>>
     try {
@@ -217,7 +224,7 @@ export class Requests {
     const newest = new Map<string, Item>()
     for (const i of found.items) if ((newest.get(i.conversation)?.at ?? '') < i.at) newest.set(i.conversation, i)
     const items = await Promise.all([...newest.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).map(async (i): Promise<FoundView> => {
-      return { conversation: i.conversation, person: who(i.mine ? i.to : i.from), title: shownOr(await this.p.mail.title(i.conversation)), state: this.stateIn(i), at: i.at, event: this.p.mail.eventOf(i.id) }
+      return { conversation: i.conversation, person: who(i.mine ? i.to : i.from), title: shownOr(await this.p.mail.title(i.conversation)), state: this.stateIn(i), at: i.at, id: i.id, receivedAt: i.receivedAt, event: this.p.mail.eventOf(i.id) }
     }))
     return { items, before: found.before, say: null }
   }

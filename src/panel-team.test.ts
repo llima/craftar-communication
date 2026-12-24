@@ -378,3 +378,20 @@ test('a press that fails after the team was left says nothing in the next', asyn
   await w.show()
   w.not('Only an owner can do this now.')
 })
+
+test('an invitation whose time ended leaves by itself: the view is read, and not only the tab', async () => {
+  const { setTimeout: real } = globalThis
+  const due: (() => void)[] = []
+  Object.assign(globalThis, { setTimeout: (f: () => void, ms: number) => (ms === 60_000 ? (due.push(f), 0) : real(f, ms)) })
+  try {
+    await w.show({ invites: [invite({})] })
+    await settle()
+    w.says('Open invitations')
+    w.view = { ...w.view!, team: { ...w.view!.team!, invites: [] } }
+    due.at(-1)!()
+    await settle()
+    w.not('Open invitations')
+  } finally {
+    Object.assign(globalThis, { setTimeout: real })
+  }
+})
