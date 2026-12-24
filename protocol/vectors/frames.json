@@ -593,6 +593,24 @@
       "n": 7
     },
     {
+      "name": "readClientFrame: append with a wrap whose ct has spare bits set",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"append\",\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"wrap\":{\"nonce\":\"AAAAAAAAAAAAAAAA\",\"ct\":\"AB\"}}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: append with a wrap whose ct is not base64url",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"append\",\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"wrap\":{\"nonce\":\"AAAAAAAAAAAAAAAA\",\"ct\":\"A+==\"}}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
       "name": "readClientFrame: append with an empty wrap",
       "op": "readClientFrame",
       "in": {

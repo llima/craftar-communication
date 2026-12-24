@@ -1592,7 +1592,7 @@ function generateFramesJson({ actors, machine, four }) {
     'log with no after': { type: 'log' }, 'log after -1': { type: 'log', after: -1 }, 'log after 1.5': { type: 'log', after: 1.5 },
     'append with no record': { type: 'append' }, 'append of a record with no sig': { type: 'append', record: { payload: 'e30' } },
     'append with lost false': { type: 'append', record: signedText, lost: false }, 'append with a wrap of an 11 byte nonce': { type: 'append', record: signedText, wrap: { ...wrap, nonce: toB64(Buffer.alloc(11)) } },
-    'append with an empty wrap': { type: 'append', record: signedText, wrap: {} }, 'send with no message': { type: 'send' }, 'ack with no ids': { type: 'ack' },
+    'append with a wrap whose ct has spare bits set': { type: 'append', record: signedText, wrap: { ...wrap, ct: 'AB' } }, 'append with a wrap whose ct is not base64url': { type: 'append', record: signedText, wrap: { ...wrap, ct: 'A+==' } }, 'append with an empty wrap': { type: 'append', record: signedText, wrap: {} }, 'send with no message': { type: 'send' }, 'ack with no ids': { type: 'ack' },
     'ack of an id of 15 bytes': { type: 'ack', ids: [toB64(Buffer.alloc(15))] }, 'ack of a list in the list': { type: 'ack', ids: [[id('a')]] },
     'history with limit 0': { type: 'history', limit: 0 }, 'history with limit 51': { type: 'history', limit: 51 }, 'history before 0': { type: 'history', before: 0 },
     'history of a conversation that is no id': { type: 'history', conversation: 'a' }, 'delete with no id': { type: 'delete' },
