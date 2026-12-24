@@ -10,7 +10,7 @@ afterEach(removeTempDirs)
 
 const ID = '0123456789abcdef0123456789abcdef'
 const SEND: SendForm = { kind: 'send', terminal: 'term_acme', program: '/acme/craftar-message', delivery: ID }
-const NOT_FOUND = "Orca's command was not found. Set its path in the settings of Craftar Communication."
+const NOT_FOUND = "Orca\u2019s command was not found. Set its path in the settings of Craftar Communication."
 const NO_ANSWER = { ok: false, unclear: true, reason: 'Orca did not answer. Try again.' }
 
 test('the notice, whole', () => {

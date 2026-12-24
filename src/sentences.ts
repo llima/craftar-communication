@@ -44,10 +44,10 @@ export const NOTICE = {
   closed: 'The service is not open yet. Update Craftar Communication when it is.',
   restoring: 'The service is restoring your team. You can read what is here. Messages you send leave when it is ready.',
   operator: (seq: number, hash: string) => `For the operator, if asked: this computer has record ${seq}, ${hash}`,
-  update: "Your team uses something this version does not know. Update Craftar Communication in Orca's plugins to connect again. Nothing is lost.",
+  update: "Your team uses something this version does not know. Update Craftar Communication in Orca\u2019s plugins to connect again. Nothing is lost.",
   hidden_change: 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.',
   two_logs: (who: string) =>
-    `${who}'s computer and yours have two different histories of who belongs to the team. That message was refused. Compare with ${who}, outside this app, before you send something private.`,
+    `${who}\u2019s computer and yours have two different histories of who belongs to the team. That message was refused. Compare with ${who}, outside this app, before you send something private.`,
   bad_key: (who: string) =>
     `The new team key that ${who} made does not open here. You cannot read or send until an owner repairs it. Some messages written meanwhile may stay closed.`,
   bad_key_owner: 'Only owners see this button.',

@@ -10,7 +10,7 @@ export type SendForm = { kind: 'send'; terminal: string; program: string; delive
 export type OpenForm = { kind: 'open'; key: string }
 export type Ran = { ok: true; result: unknown } | { ok: false; unclear: boolean; reason: string }
 
-const NOT_FOUND = "Orca's command was not found. Set its path in the settings of Craftar Communication."
+const NOT_FOUND = "Orca\u2019s command was not found. Set its path in the settings of Craftar Communication."
 export const NO_ANSWER = 'Orca did not answer. Try again.'
 const MAX_ANSWER = 1024 * 1024
 // Nothing else of the worker reaches the child: another variable could name another Orca

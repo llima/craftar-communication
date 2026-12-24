@@ -105,7 +105,7 @@ test('why Hand over is off', () => {
   const on = { hand: true, channel: 'ours' as const }
   const why = (state: 'idle' | 'working' | 'waits' | 'none', more = {}) => offReason({ state }, { ...on, ...more })
   assert.deepEqual([why('idle'), why('working')], [null, null])
-  assert.equal(why('none'), "Orca cannot notify it. Turn on agent status in Orca's settings.")
+  assert.equal(why('none'), "Orca cannot notify it. Turn on agent status in Orca\u2019s settings.")
   assert.equal(why('waits'), 'Answer its question first.')
   for (const state of ['idle', 'waits'] as const) {
     assert.equal(why(state, { channel: 'failed' }), 'Your agents cannot read messages yet.')

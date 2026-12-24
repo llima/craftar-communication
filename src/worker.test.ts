@@ -43,7 +43,7 @@ test('nothing of a test reaches the person\u2019s own Orca or folders', async ()
 
 test('the command says why the panel did not open', async () => {
   const w = await orca({ settings: { orcaCli: '/acme/not-there' } })
-  assert.equal(await w.worker.command('craftar-communication.open'), "Orca's command was not found. Set its path in the settings of Craftar Communication.")
+  assert.equal(await w.worker.command('craftar-communication.open'), "Orca\u2019s command was not found. Set its path in the settings of Craftar Communication.")
 })
 
 test('from an invitation to an answer: each step at its press, and no text in clear anywhere', async () => {

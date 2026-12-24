@@ -29,7 +29,7 @@ export const AT_MOST = 2_000
 const CALL = 5_000
 
 export const OFF = {
-  none: "Orca cannot notify it. Turn on agent status in Orca's settings.",
+  none: "Orca cannot notify it. Turn on agent status in Orca\u2019s settings.",
   waits: 'Answer its question first.',
   hand: 'Your agents cannot read messages yet.',
   other: 'Another Orca on this computer already serves your agents.',
