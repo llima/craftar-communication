@@ -938,3 +938,23 @@ test('once a row that stayed went with its draft, nothing is due', async () => {
   await p.outbox.run()
   assert.equal(p.timers.length, 0)
 })
+
+test('a key store that cannot keep the key of a removal: nothing is sent under the old one', async () => {
+  for (const live of [true, false]) {
+    const { t, ana, ben, cat, s, p } = await acme()
+    const keep = p.vault.keep.bind(p.vault)
+    p.vault.keep = async () => { throw new StoreFailed() }
+    const e = s.record(await t.remove(ana, { persons: [ben.person] }))
+    if (live) await p.mail.event(e).catch(() => {})
+    else await p.resume().catch(() => {})
+    await press(p, cat.person)
+    await press(p, ben.person)
+    await p.outbox.run().catch(() => {})
+    assert.deepEqual([sends(s).length, p.team.following()], [0, false], String(live))
+    p.vault.keep = keep
+    await p.resume()
+    await p.outbox.run()
+    const got = await Promise.all(sends(s).map((w) => read(s, cat, w)))
+    assert.deepEqual([got.map((m) => m.epoch), p.outbox.back().map((b) => b.why)], [[2], ['recipient_left']])
+  }
+})

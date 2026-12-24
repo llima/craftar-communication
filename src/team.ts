@@ -342,6 +342,15 @@ export class Team {
 
   /** Keeps the records that hold, up to the first that does not. A failure of the disk or of the key store is thrown, and says nothing of a record. */
   private async take(records: SignedRecord[], from: string): Promise<Stop | null> {
+    // Until they are kept the log is behind, and nothing may leave under what it still says
+    const [whole, hellos] = [this.whole, this.hellos]
+    this.whole = false
+    const stop = await this.verified(records, from)
+    if (hellos === this.hellos) this.whole = whole
+    return stop
+  }
+
+  private async verified(records: SignedRecord[], from: string): Promise<Stop | null> {
     const secret = this.vault.secret()
     this.own = secret.machine.id
     const own = await boxKey(fromB64(secret.machine.box))
