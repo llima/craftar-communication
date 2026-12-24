@@ -655,7 +655,7 @@ function toB32(b) {
 }
 
 // Write a code with its checksum
-async function writeCodeAsync(prefix, body) {
+function writeCode(prefix, body) {
   const prefixBytes = Buffer.from(prefix)
   const toHash = Buffer.concat([prefixBytes, body])
   const hash = sha256(toHash)
@@ -664,7 +664,7 @@ async function writeCodeAsync(prefix, body) {
 }
 
 // Generate codes.json
-async function generateCodesJson() {
+function generateCodesJson() {
   const cases = []
 
   // Test values
@@ -679,24 +679,24 @@ async function generateCodesJson() {
   // --- writeCode / readCode ---
 
   // team code (32 bytes secret -> 48 chars after dot)
-  const teamCode = await writeCodeAsync('ccm1-team.', teamSecret)
+  const teamCode = writeCode('ccm1-team.', teamSecret)
   cases.push({ name: 'writeCode team', op: 'writeCode', in: { kind: 'team', secret: toB64(teamSecret) }, out: { code: teamCode } })
   cases.push({ name: 'readCode team', op: 'readCode', in: { code: teamCode }, out: { kind: 'team', secret: toB64(teamSecret) } })
 
   // owner code (32 bytes secret -> 48 chars after dot)
-  const ownerCode = await writeCodeAsync('ccm1-owner.', ownerSecret)
+  const ownerCode = writeCode('ccm1-owner.', ownerSecret)
   cases.push({ name: 'writeCode owner', op: 'writeCode', in: { kind: 'owner', secret: toB64(ownerSecret) }, out: { code: ownerCode } })
   cases.push({ name: 'readCode owner', op: 'readCode', in: { code: ownerCode }, out: { kind: 'owner', secret: toB64(ownerSecret) } })
 
   // invite code (32 team + 16 invite + 32 secret = 80 bytes -> 112 chars after dot)
   const inviteBody = Buffer.concat([fromB64(teamId), fromB64(inviteId), inviteSecret])
-  const inviteCode = await writeCodeAsync('ccm1-invite.', inviteBody)
+  const inviteCode = writeCode('ccm1-invite.', inviteBody)
   cases.push({ name: 'writeCode invite', op: 'writeCode', in: { kind: 'invite', team: teamId, invite: inviteId, secret: toB64(inviteSecret) }, out: { code: inviteCode } })
   cases.push({ name: 'readCode invite', op: 'readCode', in: { code: inviteCode }, out: { kind: 'invite', team: teamId, invite: inviteId, secret: toB64(inviteSecret) } })
 
   // machine code (32 team + 16 invite + 32 secret = 80 bytes -> 112 chars after dot)
   const machineBody = Buffer.concat([fromB64(teamId), fromB64(inviteId), machineSecret])
-  const machineCode = await writeCodeAsync('ccm1-machine.', machineBody)
+  const machineCode = writeCode('ccm1-machine.', machineBody)
   cases.push({ name: 'writeCode machine', op: 'writeCode', in: { kind: 'machine', team: teamId, invite: inviteId, secret: toB64(machineSecret) }, out: { code: machineCode } })
   cases.push({ name: 'readCode machine', op: 'readCode', in: { code: machineCode }, out: { kind: 'machine', team: teamId, invite: inviteId, secret: toB64(machineSecret) } })
 
@@ -761,28 +761,32 @@ async function generateCodesJson() {
   cases.push({ name: 'readRecovery with 1', op: 'readRecovery', in: { code: '1' + recoveryB32.slice(1) }, refuse: 'code_invalid' })
   cases.push({ name: 'readRecovery with 8', op: 'readRecovery', in: { code: '8' + recoveryB32.slice(1) }, refuse: 'code_invalid' })
 
-  // --- A code with a spare bit set in its last base64url character ---
-  // 36 bytes (32 + 4 checksum) encodes to 48 base64url chars
-  // 48 chars = 48 * 6 = 288 bits; 36 bytes = 288 bits; no spare bits
-  // But the prefix body of invite/machine is 80+4=84 bytes = 672 bits = 112 chars (672/6=112, exact)
-  // So team/owner codes have no spare bits, but let's create an invalid one with bad base64url
-  const teamCodeB64Part = teamCode.split('.')[1]
-  // Replace last char with one that has spare bits set (if any spare bits exist)
-  // For 36 bytes = 288 bits, 288/6 = 48 chars exactly, no spare bits
-  // Let's check invite: 84 bytes = 672 bits, 672/6 = 112 chars exactly, no spare bits either
-  // So codes don't have spare bits in base64url. But we can still test with a manually crafted one.
-  // Actually, the base64url of 36 bytes: 36 * 8 = 288 bits, 288 / 6 = 48 chars, no remainder, no spare bits
-  // The spec says test "a code with a spare bit set in its last base64url character"
-  // This would only apply if the byte count didn't align. Since it does align, we just test invalid base64url.
-  
-  // Test a code with an invalid base64url character instead (which covers the parsing path)
+  // Codes have no spare bits: team/owner 36 bytes = 288 bits = 48 chars; invite/machine 84 bytes = 672 bits = 112 chars
   const teamCodeWithBang = teamCode.slice(0, 11) + '!' + teamCode.slice(12)
   cases.push({ name: 'readCode invalid base64url char', op: 'readCode', in: { code: teamCodeWithBang }, refuse: 'code_invalid' })
 
-  // --- Recovery code spare bit test ---
-  // 35 bytes = 280 bits; 280/5 = 56 chars exactly, no spare bits
-  // But let's verify: 35 * 8 = 280 bits, 280 / 5 = 56 exactly, so no spare bits
-  // Report: recovery codes have no spare bits since 35 bytes encodes exactly to 56 base32 chars
+  // matchesTeam with empty teamStart
+  cases.push({ name: 'matchesTeam empty teamStart false', op: 'matchesTeam', in: { teamStart: '', team: teamId }, out: { matches: false } })
+
+  // matchesTeam with 14 bytes teamStart
+  const teamStart14 = teamFull.slice(0, 14)
+  cases.push({ name: 'matchesTeam 14 bytes false', op: 'matchesTeam', in: { teamStart: toB64(teamStart14), team: teamId }, out: { matches: false } })
+
+  // readRecovery with long s (U+017F) instead of S
+  const recoveryWithLongS = recoveryB32.replace('S', '\u017f')
+  cases.push({ name: 'readRecovery with long s code_invalid', op: 'readRecovery', in: { code: recoveryWithLongS }, refuse: 'code_invalid' })
+
+  // readRecovery with dotless i (U+0131) instead of I
+  const recoveryWithDotlessI = recoveryB32.replace('I', '\u0131')
+  cases.push({ name: 'readRecovery with dotless i code_invalid', op: 'readRecovery', in: { code: recoveryWithDotlessI }, refuse: 'code_invalid' })
+
+  // writeCode with 31-byte secret
+  const shortSecret = teamSecret.slice(0, 31)
+  cases.push({ name: 'writeCode 31 byte secret invalid', op: 'writeCode', in: { kind: 'team', secret: toB64(shortSecret) }, refuse: 'invalid' })
+
+  // writeRecovery with 19 bytes
+  const short19 = recoveryFirst20.slice(0, 19)
+  cases.push({ name: 'writeRecovery 19 bytes invalid', op: 'writeRecovery', in: { first20: toB64(short19), team: teamId }, refuse: 'invalid' })
 
   return { actors: {}, cases }
 }
@@ -808,4 +812,4 @@ function writeFile(name, content) {
 
 // Main
 writeFile('keys.json', generateKeysJson())
-generateCodesJson().then(codes => writeFile('codes.json', codes))
+writeFile('codes.json', generateCodesJson())

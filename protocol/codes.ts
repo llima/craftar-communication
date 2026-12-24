@@ -97,10 +97,16 @@ export async function writeCode(c: Code): Promise<string> {
   const prefix = PREFIXES[c.kind]
   let body: Uint8Array
   if (c.kind === 'team' || c.kind === 'owner') {
+    if (c.secret.length !== 32) {
+      throw new Refused('invalid', 'secret')
+    }
     body = c.secret
   } else {
     // c.kind is 'invite' or 'machine'
     const cc = c as { kind: 'invite' | 'machine'; team: string; invite: string; secret: Bytes }
+    if (cc.secret.length !== 32) {
+      throw new Refused('invalid', 'secret')
+    }
     const teamBytes = fromB64(cc.team, 32)
     const inviteBytes = fromB64(cc.invite, 16)
     body = concat(teamBytes, inviteBytes, cc.secret)
@@ -173,6 +179,9 @@ export async function codeHash(secret: Uint8Array): Promise<string> {
 }
 
 export function writeRecovery(first20: Uint8Array, team: string): string {
+  if (first20.length !== 20) {
+    throw new Refused('invalid', 'first20')
+  }
   const teamBytes = fromB64(team, 32)
   const teamStart = teamBytes.slice(0, 15)
   const full = concat(first20, teamStart)
@@ -188,12 +197,12 @@ export function writeRecovery(first20: Uint8Array, team: string): string {
 }
 
 export function readRecovery(s: string): { first20: Bytes; teamStart: Bytes } {
-  // Remove hyphens and convert to uppercase
+  // Remove hyphens and spaces, but do not convert case
   let clean = ''
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
     if (c !== '-' && c !== ' ' && c !== '\n' && c !== '\r' && c !== '\t') {
-      clean += c.toUpperCase()
+      clean += c
     }
   }
 
@@ -206,8 +215,11 @@ export function readRecovery(s: string): { first20: Bytes; teamStart: Bytes } {
 }
 
 export function matchesTeam(teamStart: Uint8Array, team: string): boolean {
+  if (teamStart.length !== 15) {
+    return false
+  }
   const teamBytes = fromB64(team, 32)
-  for (let i = 0; i < teamStart.length; i++) {
+  for (let i = 0; i < 15; i++) {
     if (teamStart[i] !== teamBytes[i]) {
       return false
     }

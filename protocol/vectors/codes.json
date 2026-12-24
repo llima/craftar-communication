@@ -266,6 +266,62 @@
         "code": "ccm1-team.M!5oSaTFia5cfMBPKcSp-3conwgHfIY3d2nKtpNm11ouQzNG"
       },
       "refuse": "code_invalid"
+    },
+    {
+      "name": "matchesTeam empty teamStart false",
+      "op": "matchesTeam",
+      "in": {
+        "teamStart": "",
+        "team": "N8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI"
+      },
+      "out": {
+        "matches": false
+      }
+    },
+    {
+      "name": "matchesTeam 14 bytes false",
+      "op": "matchesTeam",
+      "in": {
+        "teamStart": "N8-u6wvBbOhuWHGI8r0",
+        "team": "N8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI"
+      },
+      "out": {
+        "matches": false
+      }
+    },
+    {
+      "name": "readRecovery with long s code_invalid",
+      "op": "readRecovery",
+      "in": {
+        "code": "ZNJKNTNſY2FYQOB5JWBK6CC7X2I222KCG7H252YLYFWOQ3SYOGEPFPK7"
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "readRecovery with dotless i code_invalid",
+      "op": "readRecovery",
+      "in": {
+        "code": "ZNJKNTNSY2FYQOB5JWBK6CC7X2ı222KCG7H252YLYFWOQ3SYOGEPFPK7"
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "writeCode 31 byte secret invalid",
+      "op": "writeCode",
+      "in": {
+        "kind": "team",
+        "secret": "ML5oSaTFia5cfMBPKcSp-3conwgHfIY3d2nKtpNm1w"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "writeRecovery 19 bytes invalid",
+      "op": "writeRecovery",
+      "in": {
+        "first20": "y1KmzbLGi4g4PU2CrwhfvpGtaQ",
+        "team": "N8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI"
+      },
+      "refuse": "invalid"
     }
   ]
 }
