@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { computer, invitation, service, type Computer } from '../test-support/acme-computer'
-import { gate } from '../test-support/acme-gate'
+import { gate, type Gate } from '../test-support/acme-gate'
 import { AcmeTeam, newMachine } from '../test-support/acme-team'
-import { HostSays } from '../test-support/fake-host'
+import { fakeSecrets, HostSays } from '../test-support/fake-host'
 import * as P from '../protocol/index'
 import { ServiceError } from './connection'
 import { WhichOwner } from './entering'
@@ -449,4 +449,212 @@ test('of two recovery codes only the one in force is shown, and one whose place 
   assert.deepEqual([c.recovery.pending(), kept()], [b.code, [b.code, d.code]])
   await c.recovery.saved(b.code)
   assert.deepEqual([c.recovery.pending(), kept()], [null, [d.code]])
+})
+
+type Kind = 'create' | 'join' | 'recover'
+/** Each way in, on its own service */
+async function way(kind: Kind): Promise<{ g: Gate; ana?: Awaited<ReturnType<typeof newMachine>>; press(c: Computer): Promise<string> }> {
+  if (kind === 'create') {
+    const { g, code } = await empty()
+    return { g, press: (c) => c.entering.create({ code, ...NEW }) }
+  }
+  const { t, ana, g } = await acme()
+  if (kind === 'join') {
+    const { code } = await invitation(g, ana)
+    return { g, ana, press: (c) => c.entering.join({ code, name: 'Cat', label: 'x' }) }
+  }
+  const [code, recovery] = [await operator('owner'), P.writeRecovery(t.recovery.first20, t.state.team)]
+  g.codes.set(code, null)
+  return { g, ana, press: (c) => c.entering.recover({ code, recovery, label: 'x' }) }
+}
+async function shownIsInForce(c: Computer, g: Gate, name: string) {
+  const code = c.recovery.pending()
+  assert.ok(code, name)
+  assert.equal((await P.recoveryKeys(P.readRecovery(code).first20)).sign.pub, g.team()!.state.recoveryKeys.sign, name)
+}
+const ended = (p: Promise<unknown>) => {
+  const s = { how: 'open' as unknown }
+  p.then((x) => { s.how = x }, (e) => { s.how = e.code ?? e.reason ?? 'failed' })
+  return s
+}
+
+test('stopped after any one write of any way in: in the team with its recovery code, or free to press again', async () => {
+  for (const kind of ['create', 'join', 'recover'] as const) {
+    let stopped = true
+    for (let n = 1; stopped; n++) {
+      const { g, press } = await way(kind)
+      const [data, secrets] = [new Map<string, string>(), fakeSecrets()]
+      const c = await computer(g, { data, secrets })
+      let [k, at] = [0, null as { data: Map<string, string>; secrets: Map<string, string> } | null]
+      for (const m of [data, secrets.w.data]) for (const method of ['set', 'delete'] as const) {
+        const real = (m[method] as (...a: string[]) => unknown).bind(m)
+        m[method] = ((...a: string[]) => {
+          if (at) return
+          const r = real(...a)
+          if (++k === n) {
+            at = { data: new Map(data), secrets: new Map(secrets.w.data) }
+            // Nothing leaves a computer that stopped, now or later
+            c.door.turn = async () => false
+            c.disk.late = () => new Promise(() => {})
+          }
+          return r
+        }) as never
+      }
+      g.before = async () => { if (at) await new Promise(() => {}) }
+      press(c).catch(() => {})
+      await Promise.race([c.run(6), new Promise((r) => { const t = setInterval(() => { if (at) { clearInterval(t); r(0) } }, 1); setTimeout(() => { clearInterval(t); r(0) }, 2_000) })])
+      stopped = at !== null
+      if (!at) break
+      g.before = async () => {}
+      const x = await computer(g, { data: (at as any).data, secrets: fakeSecrets((at as any).secrets) })
+      await x.entering.resume()
+      await x.run()
+      const name = `${kind} ${n}`
+      if (!x.entering.inTeam()) {
+        assert.equal(x.entering.waiting(), null, name)
+        const again = ended(press(x))
+        await x.run()
+        assert.equal(again.how, 'in', name)
+      }
+      isIn(x, g.team())
+      if (kind !== 'join') await shownIsInForce(x, g, name)
+    }
+  }
+})
+
+test('a refusal that nobody signed never takes a computer out of a team whose log names it', async () => {
+  for (const kind of ['create', 'join', 'recover'] as const) {
+    const { g, press } = await way(kind)
+    const c = await computer(g)
+    let done = false
+    g.after = async (f) => { if (['append', '/v1/teams'].includes(f.type)) done = true }
+    let no = 6
+    g.before = async (f) => {
+      if (!done || no <= 0) return
+      if (f.type === 'auth' && c.team.me().person) { no--; throw new ServiceError('unauthenticated') }
+    }
+    const p = ended(press(c))
+    if (kind === 'create') {
+      // Its log is read on its own connection: the first one is cut there
+      const before = g.before
+      g.before = async (f) => { if (f.type === 'log' || done) await before(f) }
+    }
+    await c.run(30)
+    assert.notEqual(p.how, 'open', kind)
+    assert.ok(c.team.me().person, kind)
+    isIn(c, g.team())
+    if (kind !== 'join') await shownIsInForce(c, g, kind)
+  }
+})
+
+test('the reason of an earlier refusal is not the next code\'s', async () => {
+  const { t, ana, g, c } = await acme()
+  c.door.repeat = true
+  const { id, code } = await invitation(g, ana)
+  await t.keep(await t.signed('invite-revoked', ana, { invite: id }))
+  const no = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  await c.run()
+  assert.equal(no.how, 'invite_closed')
+  const good = ended(c.entering.join({ code: (await invitation(g, ana)).code, name: 'Cat', label: 'x' }))
+  await c.run()
+  assert.equal(good.how, 'in')
+  isIn(c, t)
+})
+
+test('taken by the service and not kept here: this computer\'s own key is next, though the code\'s connection is over', async () => {
+  for (const kind of ['join', 'recover'] as const) {
+    const { g, press } = await way(kind)
+    const c = await computer(g)
+    g.after = async (f) => {
+      if (f.type !== 'append') return
+      c.disk.instead = (_, key) => (key.startsWith('log/') ? new HostSays('action_failed') : null)
+      // The service closes: nothing that is thrown there dials again
+      c.door.over = true
+    }
+    const p = ended(press(c))
+    await c.run(3)
+    c.disk.instead = () => null
+    g.after = async () => {}
+    await c.run()
+    assert.notEqual(p.how, 'open', kind)
+    isIn(c, g.team())
+  }
+})
+
+test('an epoch that comes while an owner is coming back: its key is held too, and is in the new list', async () => {
+  const { t, ana, g, c } = await acme()
+  const [code, recovery] = [await operator('owner'), P.writeRecovery(t.recovery.first20, t.state.team)]
+  g.codes.set(code, null)
+  let once = true
+  g.before = async (f) => { if (f.type === 'append' && once) { once = false; await t.rekey(ana) } }
+  const p = ended(c.entering.recover({ code, recovery, label: 'x' }))
+  await c.run()
+  assert.equal(p.how, 'in')
+  assert.equal(t.state.epochs.length, 3)
+  isIn(c, t)
+})
+
+test('an invitation whose list lacks the key in force is no key: nothing is confirmed, and it is said', async () => {
+  const { t, ana, g, c } = await acme()
+  await t.rekey(ana)
+  const key = t.keys[1]
+  Object.assign(t.keys, { 1: null })
+  const { id, code } = await invitation(g, ana)
+  t.keys[1] = key
+  const p = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  await c.run()
+  assert.deepEqual([p.how, c.entering.noKeys(), g.wraps.has(id)], ['in', true, true])
+  // A new epoch is for this computer too
+  await t.rekey(ana)
+  const d = await c.again()
+  await d.entering.resume()
+  await d.run()
+  assert.deepEqual([d.entering.noKeys(), d.entering.waiting()], [false, null])
+  assert.deepEqual(d.team.key(3), t.keys[2])
+})
+
+test('refused while the disk or the key store fails: the press ends, and the next one works once they answer', async () => {
+  for (const what of ['disk', 'keys'] as const) {
+    const { t, ana, g, c } = await acme()
+    const { id, code } = await invitation(g, ana)
+    await t.keep(await t.signed('invite-revoked', ana, { invite: id }))
+    const set = c.secrets.api.set
+    g.before = async (f) => {
+      if (f.type !== 'auth') return
+      if (what === 'disk') c.disk.instead = (m) => (m === 'set' || m === 'delete' ? new HostSays('action_failed') : null)
+      else c.secrets.api.set = async () => { throw new HostSays('action_failed') }
+    }
+    const no = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+    await c.run(3)
+    assert.equal(no.how, 'invite_closed', what)
+    g.before = async () => {}
+    c.disk.instead = () => null
+    c.secrets.api.set = set
+    if (c.vault.state() !== 'ready') await c.vault.open(true)
+    const good = ended(c.entering.join({ code: (await invitation(g, ana)).code, name: 'Cat', label: 'x' }))
+    await c.run()
+    assert.equal(good.how, 'in', what)
+    isIn(c, t)
+  }
+})
+
+test('every press ends: removed at once, no address, or a log without this computer', async () => {
+  const one = await acme()
+  one.g.after = async (f) => { if (f.type === 'append') await one.t.remove(one.ana, { persons: [one.t.state.persons.at(-1)!.id] }) }
+  const removed = ended(one.c.entering.join({ code: (await invitation(one.g, one.ana)).code, name: 'Cat', label: 'x' }))
+  await one.c.run()
+  assert.deepEqual([removed.how, one.c.entering.waiting(), one.c.team.gone()?.how], ['in', null, 'removed'])
+
+  const two = await acme()
+  two.c.door.address = false
+  const nowhere = ended(two.c.entering.join({ code: (await invitation(two.g, two.ana)).code, name: 'Cat', label: 'x' }))
+  await two.c.run()
+  assert.equal(nowhere.how, 'lost')
+  isOut(two.c)
+
+  const three = await acme()
+  three.g.after = async (f) => { if (f.type === 'append') throw new ServiceError('lost') }
+  const hidden = ended(three.c.entering.join({ code: (await invitation(three.g, three.ana)).code, name: 'Cat', label: 'x' }))
+  await three.c.run()
+  assert.notEqual(hidden.how, 'open')
 })

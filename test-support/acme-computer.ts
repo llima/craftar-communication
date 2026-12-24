@@ -56,11 +56,13 @@ export async function computer(g: Gate, o: { data?: Map<string, string>; secrets
   const soon = () => new Promise((r) => setTimeout(r, 2))
   /** Connections and waits that are over, until nothing more is due or `most` of them passed */
   const run = async (most = 12) => {
-    for (let n = 0, idle = 0; n < most && idle < 15; ) {
+    let seen = -1
+    for (let n = 0, idle = 0; n < most && idle < 25; ) {
       await soon()
-      const due = later.shift()
+      const [due, done] = [later.shift(), disk.w.writes.length + secrets.w.writes + g.posts.length]
       due?.()
       if (due || (await door.turn())) [n, idle] = [n + 1, 0]
+      else if (done !== seen) [seen, idle] = [done, 0]
       else idle++
     }
     await soon()

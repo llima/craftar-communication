@@ -40,16 +40,22 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
 
   /** One computer's connection. It dials when `turn` is called: the tests hold the time. */
   const door = (on: On) => {
-    const d = { who: null as Login | null, redial: false, open: false, stopped: false }
+    const d = { who: null as Login | null, redial: false, open: false, stopped: false, address: true, over: false, why: null as Line['why'], repeat: false }
     const as = (who: Login | null) => {
       d.who = who
       d.open = false
-      d.redial = who !== null
+      d.redial = who !== null && d.address
+      // As `Connection` does while the wait of the last refusal holds
+      if (who && d.repeat && d.why) void on.line({ state: 'offline', why: d.why })
     }
+    const line = (): Line => ({ state: !d.who || !d.address ? 'off' : d.open ? 'ready' : 'offline', why: d.why })
     const end = async (why: Line['why'], again: boolean) => {
       const { who } = d
       d.open = false
       d.redial = again
+      d.why = why
+      // The log is still served to a computer that was removed
+      if (why === 'removed') d.open = true
       await on.line({ state: 'offline', why })
       void who
     }
@@ -88,7 +94,9 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
       try {
         await on.ready({ type: 'ready', seq: t!.state.seq, event: w.service!.next() - 1, wrap })
       } catch {
-        if (d.who === who) await end('lost', true)
+        // After the join the service closes: what the owner throws then reaches nobody
+        if (d.over && who.role !== 'machine') d.open = false
+        else if (d.who === who) await end('lost', true)
         return true
       }
       return true
@@ -119,7 +127,7 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
       await g.after(f)
       return { type: 'ok', n: 1 }
     }
-    return Object.assign(d, { as, ask: ask as any, turn, online: () => d.open })
+    return Object.assign(d, { as, line, ask: ask as any, turn, online: () => d.open })
   }
   return Object.assign(g, { post: post as any, door, team, at: AT })
 }

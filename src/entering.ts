@@ -8,6 +8,7 @@ import {
 } from '../protocol/index'
 import type { TeamClock } from './clock'
 import { ServiceError, type Connection, type Line, type Login, type post, type Ready } from './connection'
+import { StoreFailed } from './host'
 import { newRecovery, type Recovery } from './recovery'
 import type { Blob, Store } from './store'
 import { NotSent, type Team } from './team'
@@ -42,7 +43,7 @@ export class Entering {
   private readonly team: Team
   private readonly recovery: Recovery
   private readonly clock: TeamClock
-  private readonly connection: Pick<Connection, 'as' | 'ask'>
+  private readonly connection: Pick<Connection, 'as' | 'ask' | 'line'>
   private readonly post: typeof post
   private readonly random: (n: number) => Bytes
   private readonly after: (ms: number, run: () => void) => void
@@ -52,13 +53,16 @@ export class Entering {
   /** Why the code's own connection was refused, after its record may have left: this computer's key is tried once more */
   private refusal: ErrorCode | null = null
   private role: Login['role'] = 'machine'
-  /** After an answer that did not come, this computer's own key says whether it was stored */
-  private ownNext = false
   private failures = 0
   private keysMissing = false
+  /** While `as` runs: what it tells is the wait of an earlier end, and says nothing of who dials now */
+  private dialling = false
+  /** This entry ended, and what is left of it goes once the disk and the key store take it */
+  private over = false
+  private clearing: Promise<void> | null = null
 
   constructor(p: {
-    vault: Vault; store: Store; team: Team; recovery: Recovery; clock: TeamClock; connection: Pick<Connection, 'as' | 'ask'>
+    vault: Vault; store: Store; team: Team; recovery: Recovery; clock: TeamClock; connection: Pick<Connection, 'as' | 'ask' | 'line'>
     post: typeof post; random(n: number): Bytes; after(ms: number, run: () => void): void
   }) {
     this.vault = p.vault
@@ -114,10 +118,7 @@ export class Entering {
     })
     const { state } = await applyRecord(null, record)
     const pending: Pending = { kind: 'create', code: p.code.trim(), record, machine: { id: m.id, label: p.label }, tried: false }
-    return this.begin(m, state.team, [key], pending, async () => {
-      await this.recovery.keep(await newRecovery(first20, state.team), 1)
-      this.postTeam(pending)
-    })
+    return this.begin(m, state.team, [key], pending, async () => this.postTeam(pending), async () => this.recovery.keep(await newRecovery(first20, state.team), 1))
   }
 
   async join(p: { code: string; name: string | null; label: string }): Promise<Entry> {
@@ -161,22 +162,36 @@ export class Entering {
   /** What the connection says of itself */
   async line(l: Line): Promise<void> {
     const p = this.blob.get()
-    if (!p || this.keysMissing || l.state !== 'offline' || l.why === null) return
+    if (!p || this.dialling || this.over || this.keysMissing || l.state !== 'offline' || l.why === null) return
     const why = l.why
     if (LATER.includes(why)) {
       // Nothing left: the press ends here, and is made again
       if (!p.tried && this.press) await this.undo(new ServiceError(why === 'garbage' ? 'lost' : (why as ErrorCode)))
       else this.press?.resolve('waiting')
-      if (this.ownNext) await this.asMachine()
       return
     }
     if (this.role !== 'machine') return this.codeRefused(p, why as ErrorCode)
+    if (why === 'removed' || why === 'team_deleted') return this.wentOut(why)
     // The record is not in the log: the code is tried again, and when that was refused too, this is the end
     if (why !== 'unauthenticated' && why !== 'not_found') return
+    // The log that was verified here names this computer: the service lost it, or lies, and nobody signed that it left
+    if (this.team.me().person) {
+      this.press?.resolve('waiting')
+      return this.after(Math.min(1_000 * 2 ** this.failures++, MINUTE), () => void this.asMachine().catch(() => {}))
+    }
     if (this.refusal) return this.undo(new ServiceError(this.refusal))
     this.press?.resolve('waiting')
     if (p.kind === 'create') this.postTeam(p)
     else await this.byCode(p)
+  }
+
+  /** It was in the team, and was taken out of it: only the log says so */
+  private async wentOut(why: 'removed' | 'team_deleted'): Promise<void> {
+    await this.team.refused(why).catch(() => {})
+    const how = this.team.gone()?.how
+    const known = how === 'removed' || how === 'deleted'
+    if (known) await this.blob.put(null)
+    this.press?.resolve(known ? 'in' : 'waiting')
   }
 
   // Beginning and ending
@@ -189,7 +204,9 @@ export class Entering {
 
   /** Not in a team, and with a key store */
   private async free(): Promise<void> {
-    if (this.press || this.blob.get()) throw new ServiceError('forbidden')
+    if (this.press) throw new ServiceError('forbidden')
+    if (this.over) await this.forget()
+    if (this.blob.get()) throw new ServiceError('forbidden')
     if (this.vault.state() === 'missing') await this.vault.open((await this.store.look()) !== 'nothing')
     const state = this.vault.state()
     if (state !== 'none' && (state !== 'ready' || this.vault.secret().team !== null)) throw new ServiceError('forbidden')
@@ -205,8 +222,9 @@ export class Entering {
     return { id: this.id(), seeds, sign, pub: { sign: sign.pub, box: box.pub } }
   }
 
-  /** The keys, read back, then what waits, then the first try */
-  private async begin(m: Awaited<ReturnType<Entering['newMachine']>>, team: string, keys: Bytes[], pending: Pending, go: () => Promise<void>): Promise<Entry> {
+  /** What waits first, then the team in the key store, read back, then the first try: a stop before the team is there ends the
+   * entry, and after it nothing that the record needs is missing. `first`: what else has to be kept by then. */
+  private async begin(m: Awaited<ReturnType<Entering['newMachine']>>, team: string, keys: Bytes[], pending: Pending, go: () => Promise<void>, first = async () => {}): Promise<Entry> {
     await this.free()
     // Two presses at a time
     if (this.press) throw new ServiceError('forbidden')
@@ -220,11 +238,13 @@ export class Entering {
     try {
       const mine = { team, machine: { id: m.id, ...m.seeds }, keys: keys.map(toB64) }
       if (this.vault.state() === 'none') {
-        await this.vault.create({ v: 1, storage: toB64(this.random(32)), ...mine })
+        await this.vault.create({ v: 1, storage: toB64(this.random(32)), ...mine, team: null, keys: [] })
         await this.store.open()
-        this.team.load()
-      } else await this.vault.keep((s) => ({ ...s, ...mine }))
+      }
       await this.blob.put(pending)
+      await first()
+      await this.vault.keep((s) => ({ ...s, ...mine }))
+      this.team.load()
       await go()
     } catch (e) {
       await this.undo(e)
@@ -239,19 +259,30 @@ export class Entering {
 
   private async undo(e: unknown): Promise<void> {
     this.connection.as(null)
-    try {
-      await this.forget()
-    } finally {
-      this.press?.reject(e)
-    }
+    this.over = true
+    await this.clear()
+    this.press?.reject(e)
+  }
+
+  private async clear(): Promise<void> {
+    if (this.over) await this.forget().catch(() => this.after(MINUTE, () => void this.clear()))
   }
 
   /** This computer is in no team, and another code may be tried. What waited goes last: a stop before it ends here again. */
-  private async forget(): Promise<void> {
-    if (this.vault.state() !== 'ready') return
+  private forget(): Promise<void> {
+    return (this.clearing ??= this.forgetting().finally(() => { this.clearing = null }))
+  }
+
+  private async forgetting(): Promise<void> {
+    if (this.vault.state() !== 'ready') {
+      if (this.blob.get()) throw new StoreFailed()
+      this.over = false
+      return
+    }
     await this.vault.keep((s) => ({ ...s, team: null, keys: [] }))
     for (const name of ['log', 'records', 'recovery', 'pending'] as const) await this.store.blob(name).put(null)
     this.refusal = null
+    this.over = false
     this.team.load()
   }
 
@@ -311,9 +342,12 @@ export class Entering {
   }
 
   private connect(who: Login): void {
-    this.ownNext = false
     this.role = who.role
+    this.dialling = true
     this.connection.as(who)
+    this.dialling = false
+    // No address to dial: nobody will tell of it
+    if (this.connection.line().state === 'off') void this.line({ state: 'offline', why: 'lost' }).catch(() => {})
   }
 
   private async codeRefused(p: Pending, why: ErrorCode): Promise<void> {
@@ -333,9 +367,8 @@ export class Entering {
         sent = true
         await this.team.again(p.record)
       } else {
-        const old = p.kind === 'recover' ? await this.oldKeys(p.recovery) : []
         await this.team.append(async (s) => {
-          const { record, prepare } = p.kind === 'join' ? await this.makeJoin(p, s) : await this.makeRecover(p, s, old)
+          const { record, prepare } = p.kind === 'join' ? await this.makeJoin(p, s) : await this.makeRecover(p, s, await this.oldKeys(p.recovery))
           return {
             record,
             secret: async () => {
@@ -353,8 +386,7 @@ export class Entering {
       if (code === null) throw e
       if (code !== 'log_conflict' && !LATER.includes(code)) return before ? this.codeRefused(p, code as ErrorCode) : this.undo(e)
       this.press?.resolve('waiting')
-      this.ownNext = true
-      throw e
+      // This computer's own key says whether it was stored. Thrown, it could reach nobody: the service closes after a join.
     }
     await this.asMachine()
   }
@@ -446,7 +478,7 @@ export class Entering {
     const state = this.team.state()
     const me = state?.machines.find((m) => m.id === machine.id)
     // The log is not whole, or does not have this computer: nothing is over
-    if (!state || !me) return
+    if (!state || !me) return void this.press?.resolve('waiting')
     const invite = state.invites.find((i) => i.id === me.invite)
     if (wrap && invite && p?.kind === 'join') {
       const c = (await readCode(p.code)) as Extract<Code, { team: string }>
@@ -454,10 +486,11 @@ export class Entering {
       if (keys) await this.keepKeys(keys)
     }
     const held = this.vault.secret().keys
-    // The epoch it entered in came by the invitation alone
-    this.keysMissing = invite !== undefined && !held.slice(0, invite.epoch).some((k) => k !== null)
+    // The epoch it entered in came by the invitation alone, and a later one by its own record
+    const whole = !invite || !!held[invite.epoch - 1]
+    this.keysMissing = !whole && !held[state.epochs.length - 1]
     if (this.keysMissing) return void this.press?.resolve('in')
-    if (wrap) await this.connection.ask({ type: 'keys-stored' }, 'ok')
+    if (wrap && whole) await this.connection.ask({ type: 'keys-stored' }, 'ok')
     if (p) await this.blob.put(null)
     this.refusal = null
     this.press?.resolve('in')
