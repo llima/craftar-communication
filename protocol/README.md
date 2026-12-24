@@ -66,7 +66,7 @@ The associated data is UTF-8 text: a label, then values as they appear in the JS
 
 The part after the dot is the base64url of the code's bytes followed by the first 4 bytes of the SHA-256 of the prefix, dot included, and those bytes.
 
-The recovery code is 56 characters of base32 (A to Z, 2 to 7), in groups of four with hyphens. It is 20 random bytes, then the first 15 bytes of the team id.
+The recovery code is 56 characters of base32 (A to Z, 2 to 7), in groups of four with hyphens. It is 20 random bytes, then the first 15 bytes of the team id. It is typed by hand or pasted: letter case, hyphens, spaces and line breaks are ignored.
 
 ## Log records
 
@@ -85,11 +85,13 @@ Every payload has `v` (1), `type`, `team` (absent in `genesis`), `seq` (from 1, 
 | `recover` | the current recovery key; the new machine in `machineSig` | `person`, `machine`, `machines`, `recoveryKeys`, `epoch` | brings back an owner, removes their earlier machines |
 | `team-deleted` | an owner | | deletes the team |
 
+Inside them: `person` is `{id, name}`, `machine` is `{id, sign, box, label}`, `recoveryKeys` is `{sign, box}`. A name and a label are 1 to 60 characters on one line.
+
 A `machineSig` signs exactly what `sig` signs: the same payload bytes under the same `log` prefix.
 
 ### An open invitation
 
-It is not used, not revoked, and of the current epoch. One of kind `machine` that someone else issued is open only while the person it names has no machine, so the first machine that enters closes the others. `openInvites` gives the open ones; expiry is left to the server. A `join` or an `invite-revoked` for one that is not open is `invite_closed`.
+The team is not deleted, and the invitation is not used, not revoked, and of the current epoch. One of kind `machine` that someone else issued is open only while the person it names has no machine, so the first machine that enters closes the others. `openInvites` gives the open ones; expiry is left to the server. A `join` or an `invite-revoked` for one that is not open is `invite_closed`.
 
 ### Epoch
 
@@ -112,7 +114,7 @@ The key list, in `recoveryWrap` and in the wrap of an invitation, is `K(1)` to `
 
 The title is 1 to 200 characters, no newline or tab. The text is 1 to 32,768 bytes of UTF-8, plain text; newline and tab are allowed.
 
-**Server checks**, in order: shape and size; the machine is current and is that person's (`unauthenticated`); the signature (`unauthenticated`); the epoch, older (`stale_epoch`) or above the current one (`invalid`); the head (`invalid`); the recipient, equal to the sender (`invalid`) or not current (`not_a_member`).
+**Server checks**, in order: shape and size; the team goes on (`team_deleted`) and is this one (`invalid`); the machine is current and is that person's (`unauthenticated`); the signature (`unauthenticated`); the epoch, older (`stale_epoch`) or above the current one (`invalid`); the head (`invalid`); the recipient, equal to the sender (`invalid`) or not current (`not_a_member`).
 
 **Receiver checks**, in order: shape, size, `v`, `team`, and that it is mine. If the log holds the machine in `from`: signature (`unauthenticated`); head beyond the log (`head_ahead`) or another hash (`log_split`); machine current at `head.seq` and that person's (`unauthenticated`); epoch in force at `head.seq` (`invalid`). If the log does not hold it: `head_ahead` when the head is beyond the log, else `unauthenticated`.
 
@@ -121,7 +123,7 @@ The title is 1 to 200 characters, no newline or tab. The text is 1 to 32,768 byt
 Address: `wss://<host>/v1/teams/<team id>`.
 
 1. The server sends `hello` `{nonce, time, versions, incarnation}`.
-2. The client sends `auth` `{payload, sig}`. The payload is `{v, nonce, team, host, role, id, code}`.
+2. The client sends `auth` `{payload, sig}`. The payload is `{v, nonce, team, host, role, id, code}`: `id` is the machine or the invitation, absent for `recovery`; `code` is the operator's code, present only for `recovery`. `host` and `code` are one line of text.
 3. The server answers `ready` `{seq, event, wrap}`, or an error.
 
 | Role | Signs with | May |
@@ -129,6 +131,15 @@ Address: `wss://<host>/v1/teams/<team id>`.
 | `machine` | the machine's key | everything its person may do |
 | `invite` | the invitation's key | `log`, and `append` its `join` |
 | `recovery` | the recovery key in force | `log`, and `append` its `recover` |
+
+### The two calls
+
+| Call | Body | Answer |
+|------|------|--------|
+| `POST /v1/teams` | `{code, record}`, the record being a `genesis` | `{team}` |
+| `POST /v1/owner-codes` | `{code}` | `{team}`: which team the code is for, without consuming it |
+
+`readTeamRequest` and `readOwnerRequest` read them, with a frame's limits of size and depth; the record is left for `readRecord`. The answer is 200. An error is `{type: "error", code}`, with `retryAfter` where stated, and status 400, except `code_invalid` 403, `too_large` 413, `rate_limited` 429 and `internal` 500.
 
 ### Client frames
 
@@ -169,6 +180,8 @@ Address: `wss://<host>/v1/teams/<team id>`.
 | `message` | `message`, `receivedAt` |
 | `delivered` | `id`, `at` |
 | `deleted` | `id` |
+
+The `wrap` of `append` and of `ready` is `{nonce, ct}`; in `ready` it is `null` when there is none. An item of `messages` is `{event, message, receivedAt, deliveredAt}`, and one of `machines` is `{id, label, lastSeen}`: the last field of each is a time or `null`.
 
 ### Error codes
 
@@ -244,24 +257,36 @@ Address: `wss://<host>/v1/teams/<team id>`.
 
 **The server:**
 
-- whether a record, a message or an operator's code was already stored, before any other check, so that a repeat gets the same answer;
-- the clock: `at` within 24 hours, except in `genesis`, and `expiresAt`; neither for a `lost` record;
-- that an invitation has not expired, before its key opens a connection or its `join` is taken;
-- the two persons of a conversation, that a message with no `inReplyTo` starts a new one, and `conversation_gone`;
-- that `wrap` comes with every `invite` that is not `lost`, and with nothing else;
-- that what a connection brings is its own: a record's `by`, a message's `from.machine`, the invitation of a `join`;
-- in `auth`: the nonce, the team, the host, and the signature against the key that the role names;
-- an operator's code: that it exists, is in time, and is of the kind asked for, since `codeHash` does not cover the kind;
-- the limits of persons, machines, invitations, records and messages.
+- *Opening.* `auth`: that the nonce and the host are the ones of this connection. `checkAuth` answers for the team, the key, a closed invitation, a deleted team and a removed machine (`current` false: the answer is `removed`, and only `log` is served up to its removal). For a machine of a deleted team, `team_deleted`, and only `log` is served. Then the invitation's expiry, by the server's clock.
+- *An operator's code:* that it exists, is in time, is unused, is of the kind asked for (`codeHash` does not cover the kind), and, for a `recover`, that it was issued **for this team**; it is consumed in the same write that accepts the `recover`. In `POST /v1/teams` it is judged before the record is read.
+- *What a role may send:* `invite` only `log` and its own `join`; `recovery` only `log` and its own `recover`.
+- *Whose it is:* a record's `by` (unless `lost`) and a message's `from.machine` are the connection's machine. `history`, `sync` and live events give a person only their own messages; `delete` is the sender's; `ack` ignores an id that is not theirs; `retention-preview` is for owners.
+- *`lost`* is accepted only while a restore has the team closed; otherwise `forbidden`, unless the record is already stored.
+- *Repeats:* whether a record or a message was already stored, before any other check, so that a repeat gets the same answer.
+- *The clock:* `at` within 24 hours, except in `genesis`, and `expiresAt`; neither for a `lost` record.
+- *A conversation:* its two persons, that a message with no `inReplyTo` starts a new one, and `conversation_gone`.
+- *A `wrap`* comes with every `invite` that is not `lost`, and with nothing else.
+- *The limits* of persons, machines, invitations, records and messages.
+- *The answer.* `unknown_version`, `unknown_type` and `unknown_field` are not error codes: they are answered as `invalid`, and an `auth` with another `v` as `unsupported_version`. A `rate_limited` carries `retryAfter`, and an `unsupported_version` carries `versions`.
 
-**The plugin:**
+**The plugin, on what it receives:**
 
-- that a message did not arrive after the event that removed its sender's machine;
-- the two persons of the conversation, as far as it holds the earlier messages;
-- that the content opens: `checkReceived` never decrypts, so nothing is shown before `openMessage` answers;
-- that a failure to read one message refuses that message only, and the next one is read;
-- that a failure of the key store refuses nothing: the item is read again when the store answers;
-- that a log is never replaced by a shorter one, and that the team id of an invitation or of a recovery code is the one it reads.
+- `removed` and `team_deleted` are only words of the server: nothing is erased and nobody is told they were removed before the signed record that says so was verified.
+- `head_ahead`: ask for the log and check again; if it still is, refuse and warn. `log_split`: refuse and warn. A refusal whose `where` is `unsigned` names nobody, since no signature was checked.
+- An id already received or deleted, or an `at` older than the period kept, is never announced as new.
+- A message did not arrive after the event that removed its sender's machine. A removal already in the log when the cursor starts counts as passed.
+- The two persons of the conversation, as far as it holds the earlier messages.
+- That the content opens: `checkReceived` never decrypts, so nothing is shown before `openMessage` answers.
+- `unknown_version`, `unknown_type` and `unknown_field` ask the person to update; any other refusal is a warning.
+- A failure to read one message refuses that message only, and the next one is read. A failure of the key store refuses nothing: the item is read again when the store answers.
+- A log is never replaced by a shorter one, and the team id of an invitation or of a recovery code is the one it reads.
+- `retryAfter` and `versions` may be absent from an `error`.
+
+**The plugin, on what it makes:**
+
+- Every nonce, ephemeral secret, `K(n)`, id and code comes from a new draw of the platform's random source, on every attempt: `sealMessage`, `seal`, `wrapForBox` and `makeEpoch` take them from the caller and cannot tell a repeated one.
+- A line ending in a text becomes one newline before sealing: `checkText` refuses a carriage return.
+- No invitation is made without the current epoch's key.
 
 Both: a failure that is not a `Refused` is a fault of the reader. It is that item's refusal, and never ends anything else.
 
@@ -291,7 +316,7 @@ node protocol/vectors/generate.mjs --check
 
 ### Format
 
-Each file has `actors` and `cases`. `actors` is `{<label>: {id, sign, box}}`: an id and the two private seeds.
+Each file has `cases`, and every one but `encoding.json` has `actors`, `{<label>: {id, sign, box}}`: an id and the two private seeds, `null` where that actor has none.
 
 A case is `{name, op, in, out}` or `{name, op, in, refuse}`.
 
@@ -307,7 +332,7 @@ A case is `{name, op, in, out}` or `{name, op, in, refuse}`.
 
 `log.json` also has `records`: a number in a chain's `records` is a place in that list.
 
-`message.json` has `states`: a string in `state` is a name in that object.
+`message.json` and `frames.json` have `states`: a string in `state` is a name in that object.
 
 A string may be written as `{"$repeat": [<text>, <count>]}`, `{"$concat": [<part>, ...]}`, or `{"$b64": <part>}`. They nest.
 

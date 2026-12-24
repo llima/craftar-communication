@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import * as limits from '../protocol/limits'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -34,6 +35,15 @@ for (const c of allCases) {
     await c.run()
   })
 }
+
+test('the limits are the contract\'s', () => {
+  assert.deepEqual({ ...limits }, {
+    LEVELS: 16, TEXT_BYTES: 32768, TITLE_CHARS: 200, NAME_CHARS: 60, CT_BYTES: 73728, FRAME_BYTES: 1048576,
+    RECORD_BYTES: 720000, MESSAGE_BYTES: 102400, WRAP_BYTES: 524288, SMALL_RECORD_BYTES: 4096, RECORDS_PER_DAY: 200,
+    OFFER_RECORDS: 1000, OFFER_BYTES: 8 * 1048576, MESSAGES_PER_HOUR: 60, PERSONS: 100, MACHINES: 5, OPEN_INVITES: 20,
+    RETENTION_MIN: 30, RETENTION_MAX: 36500
+  })
+})
 
 // ---- the folder itself: both sides run this code, so it must run anywhere and depend on nothing outside
 
