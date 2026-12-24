@@ -158,6 +158,9 @@ function main() {
   }
 
   allMarkedRanges = mergeRanges(allMarkedRanges)
+  
+  // Keep Default_Ignorable_Code_Point alone for skeleton function
+  const ignorableOnly = mergeRanges(ignorableRanges)
 
   // Generate the marks file
   let marksContent = `// Generated from Unicode 16.0.0 data files by scripts/unicode.mjs
@@ -168,6 +171,14 @@ function main() {
 export const MARKED_RANGES: [number, number][] = [
 `
   for (const [start, end] of allMarkedRanges) {
+    marksContent += `  [0x${start.toString(16).toUpperCase()}, 0x${end.toString(16).toUpperCase()}],\n`
+  }
+  marksContent += `]
+
+// Ranges of Default_Ignorable_Code_Point alone (for skeleton function, UTS 39)
+export const IGNORABLE_RANGES: [number, number][] = [
+`
+  for (const [start, end] of ignorableOnly) {
     marksContent += `  [0x${start.toString(16).toUpperCase()}, 0x${end.toString(16).toUpperCase()}],\n`
   }
   marksContent += `]

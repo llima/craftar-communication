@@ -1,6 +1,6 @@
 // The only place that prepares other people's text (Spec 69 section 5.4)
 
-import { MARKED_RANGES } from './unicode-marks'
+import { MARKED_RANGES, IGNORABLE_RANGES } from './unicode-marks'
 import { getConfusable } from './unicode-confusables'
 import { countCharacters } from '../protocol/text'
 
@@ -131,16 +131,59 @@ export function quoted(name: string): string {
 
 // ----- skeleton -----
 
+/** Check if a code point is Default_Ignorable_Code_Point */
+function isIgnorable(codePoint: number): boolean {
+  let lo = 0
+  let hi = IGNORABLE_RANGES.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1
+    const [start, end] = IGNORABLE_RANGES[mid]
+    if (codePoint < start) {
+      hi = mid - 1
+    } else if (codePoint > end) {
+      lo = mid + 1
+    } else {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * Computes the skeleton of a string for confusable detection (UTS 39).
- * Process: NFD normalize, apply confusable mappings, NFD normalize again.
+ * Process: NFD normalize, REMOVE Default_Ignorable_Code_Point, apply confusable mappings, NFD normalize again.
  * No case folding - skeleton preserves case.
  */
 export function skeleton(s: string): string {
-  // NFD normalize (no case folding)
+  // Step 1: NFD normalize
   let result = s.normalize('NFD')
   
-  // Apply confusable mappings
+  // Step 2: Remove Default_Ignorable_Code_Point characters
+  let noIgnorable = ''
+  for (let i = 0; i < result.length; i++) {
+    const code = result.charCodeAt(i)
+    let cp: number
+    
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < result.length) {
+      const next = result.charCodeAt(i + 1)
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        cp = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00)
+        if (!isIgnorable(cp)) {
+          noIgnorable += result[i] + result[i + 1]
+        }
+        i++
+        continue
+      }
+    }
+    
+    cp = code
+    if (!isIgnorable(cp)) {
+      noIgnorable += result[i]
+    }
+  }
+  result = noIgnorable
+  
+  // Step 3: Apply confusable mappings
   let mapped = ''
   for (let i = 0; i < result.length; i++) {
     const code = result.charCodeAt(i)
@@ -166,7 +209,7 @@ export function skeleton(s: string): string {
     }
   }
   
-  // NFD normalize again
+  // Step 4: NFD normalize again
   return mapped.normalize('NFD')
 }
 
@@ -377,6 +420,9 @@ export function counts(s: string): { lines: number; characters: number } {
 
 // ----- parts -----
 
+/** Regex to find all our marks: [U+XXXX], [N spaces], [N empty lines] */
+const MARK_PATTERN = /\[(?:U\+[0-9A-F]{4,6}|[0-9]+ (?:spaces|empty lines))\]/g
+
 /**
  * Splits text into parts that fit within `room` characters.
  * Each line costs its length + 3 ('| ' prefix and newline).
@@ -415,8 +461,17 @@ export function parts(s: string, room: number): { text: string; cut: boolean }[]
         currentSize = 0
       }
       
+      // Find all marks in this line so we can avoid cutting inside them
+      const marks: { start: number; end: number }[] = []
+      let match
+      const markRegex = new RegExp(MARK_PATTERN.source, 'g')
+      while ((match = markRegex.exec(line)) !== null) {
+        marks.push({ start: match.index, end: match.index + match[0].length })
+      }
+      
       // Cut the line into pieces that fit
       let remaining = line
+      let offset = 0 // Track position in original line
       while (remaining.length > 0) {
         // Max chars we can fit: room - 3 (for '| \n') - 11 (for '[continues]')
         const maxChars = room - 3 - 11
@@ -427,7 +482,7 @@ export function parts(s: string, room: number): { text: string; cut: boolean }[]
           currentSize = remaining.length + 3
           remaining = ''
         } else {
-          // Need to cut - find safe cut point (not in surrogate pair or our marks)
+          // Need to cut - find safe cut point
           let cutPoint = maxChars
           
           // Don't cut inside a surrogate pair
@@ -436,37 +491,29 @@ export function parts(s: string, room: number): { text: string; cut: boolean }[]
             cutPoint-- // Don't split after high surrogate
           }
           
-          // Don't cut inside any of our marks:
-          // - [U+XXXX] with 4 to 6 hex digits
-          // - [N spaces] where N is a number
-          // - [N empty lines] where N is a number
-          const beforeCut = remaining.slice(Math.max(0, cutPoint - 20), cutPoint)
+          // The cut position in the original line is offset + cutPoint
+          const cutInOriginal = offset + cutPoint
           
-          // Check for [U+XXXX] marks
-          const uMarkStart = beforeCut.lastIndexOf('[U+')
-          if (uMarkStart !== -1 && !beforeCut.slice(uMarkStart).includes(']')) {
-            // We're inside a [U+XXXX] mark, cut before it
-            cutPoint = cutPoint - (beforeCut.length - uMarkStart)
-          }
-          
-          // Check for [N spaces] marks
-          const spacesMatch = beforeCut.match(/\[\d+ ?s?p?a?c?e?s?$/)
-          if (spacesMatch) {
-            // We're inside a [N spaces] mark, cut before it
-            cutPoint = cutPoint - spacesMatch[0].length
-          }
-          
-          // Check for [N empty lines] marks
-          const emptyMatch = beforeCut.match(/\[\d+ ?e?m?p?t?y? ?l?i?n?e?s?$/)
-          if (emptyMatch) {
-            // We're inside a [N empty lines] mark, cut before it
-            cutPoint = cutPoint - emptyMatch[0].length
+          // Check if the cut falls strictly inside any mark
+          for (const mark of marks) {
+            if (cutInOriginal > mark.start && cutInOriginal < mark.end) {
+              // Cut is strictly inside this mark - move to mark's start
+              const newCutPoint = mark.start - offset
+              if (newCutPoint > 0) {
+                cutPoint = newCutPoint
+              } else {
+                // Mark is at the start of this piece - move cut to mark's end
+                cutPoint = mark.end - offset
+              }
+              break
+            }
           }
           
           if (cutPoint <= 0) cutPoint = 1 // Always cut at least 1 char
           
           const piece = remaining.slice(0, cutPoint)
           result.push({ text: piece, cut: true })
+          offset += cutPoint
           remaining = remaining.slice(cutPoint)
         }
       }

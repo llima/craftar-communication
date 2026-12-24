@@ -279,6 +279,14 @@ test('skeleton normalizes accents via NFD', () => {
   assert.equal(skeleton('e\u0301'), skeleton('\u00e9'))
 })
 
+test('skeleton removes Default_Ignorable_Code_Point characters', () => {
+  // U+200B (Zero Width Space) is Default_Ignorable_Code_Point
+  // 'Ana' and 'A\u200Bna' should have the same skeleton
+  assert.equal(skeleton('Ana'), skeleton('A\u200Bna'))
+  // U+00AD (Soft Hyphen) is also Default_Ignorable_Code_Point
+  assert.equal(skeleton('Ana'), skeleton('A\u00ADna'))
+})
+
 // ----- addresses tests -----
 
 test('addresses gives short id when two names are equal', () => {
@@ -759,144 +767,144 @@ test('parts of line exactly room long returns single part not cut', () => {
   assert.equal(result[0].text, line)
 })
 
-test('parts never cuts inside [U+XXXX] mark (4 digits)', () => {
-  // Create a line that would need to be cut, with [U+200B] at positions near the cut
-  const room = 50
-  const prefix = 'a'.repeat(20)
-  const mark = '[U+200B]'
-  const suffix = 'b'.repeat(30)
-  const line = prefix + mark + suffix // 20 + 8 + 30 = 58 chars
-  
-  // Test cut before mark
-  const result1 = parts(prefix + mark + suffix, room)
-  for (const part of result1) {
-    // No part should end with an incomplete mark
-    assert.ok(!part.text.endsWith('[U+'), 'should not cut after [U+')
-    assert.ok(!part.text.endsWith('[U+2'), 'should not cut after [U+2')
-    assert.ok(!part.text.endsWith('[U+20'), 'should not cut after [U+20')
-    assert.ok(!part.text.endsWith('[U+200'), 'should not cut after [U+200')
-    assert.ok(!part.text.endsWith('[U+200B'), 'should not cut after [U+200B')
-  }
-})
-
-test('parts never cuts inside [U+XXXXX] mark (5 digits)', () => {
-  const room = 50
-  const prefix = 'a'.repeat(20)
-  const mark = '[U+E0041]'
-  const suffix = 'b'.repeat(30)
-  const line = prefix + mark + suffix
-  
-  const result = parts(line, room)
-  for (const part of result) {
-    assert.ok(!part.text.endsWith('[U+'), 'should not cut after [U+')
-    assert.ok(!part.text.endsWith('[U+E'), 'should not cut after [U+E')
-    assert.ok(!part.text.endsWith('[U+E0'), 'should not cut after [U+E0')
-    assert.ok(!part.text.endsWith('[U+E00'), 'should not cut after [U+E00')
-    assert.ok(!part.text.endsWith('[U+E004'), 'should not cut after [U+E004')
-    assert.ok(!part.text.endsWith('[U+E0041'), 'should not cut after [U+E0041')
-  }
-})
-
-test('parts never cuts inside [U+XXXXXX] mark (6 digits)', () => {
-  const room = 50
-  const prefix = 'a'.repeat(20)
-  const mark = '[U+10FFFF]'
-  const suffix = 'b'.repeat(30)
-  const line = prefix + mark + suffix
-  
-  const result = parts(line, room)
-  for (const part of result) {
-    assert.ok(!part.text.endsWith('[U+'), 'should not cut after [U+')
-    assert.ok(!part.text.endsWith('[U+1'), 'should not cut after [U+1')
-    assert.ok(!part.text.endsWith('[U+10'), 'should not cut after [U+10')
-    assert.ok(!part.text.endsWith('[U+10F'), 'should not cut after [U+10F')
-    assert.ok(!part.text.endsWith('[U+10FF'), 'should not cut after [U+10FF')
-    assert.ok(!part.text.endsWith('[U+10FFF'), 'should not cut after [U+10FFF')
-    assert.ok(!part.text.endsWith('[U+10FFFF'), 'should not cut after [U+10FFFF')
-  }
-})
-
-test('parts never cuts inside [N spaces] mark', () => {
-  const room = 50
-  const prefix = 'a'.repeat(15)
-  const mark = '[25 spaces]'
-  const suffix = 'b'.repeat(30)
-  const line = prefix + mark + suffix
-  
-  const result = parts(line, room)
-  for (const part of result) {
-    // Should not cut inside the mark
-    assert.ok(!part.text.match(/\[[\d]+ space$/), 'should not cut inside [N spaces]')
-    assert.ok(!part.text.match(/\[[\d]+ spaces$/), 'should not cut before closing ]')
-    assert.ok(!part.text.endsWith('[25'), 'should not cut after [25')
-    assert.ok(!part.text.endsWith('[25 '), 'should not cut after [25 ')
-    assert.ok(!part.text.endsWith('[25 s'), 'should not cut after [25 s')
-  }
-})
-
-test('parts never cuts inside [N empty lines] mark', () => {
-  const room = 50
-  const prefix = 'a'.repeat(15)
-  const mark = '[10 empty lines]'
-  const suffix = 'b'.repeat(30)
-  const line = prefix + mark + suffix
-  
-  const result = parts(line, room)
-  for (const part of result) {
-    // Should not cut inside the mark
-    assert.ok(!part.text.match(/\[[\d]+ empty$/), 'should not cut inside [N empty lines]')
-    assert.ok(!part.text.match(/\[[\d]+ empty lines$/), 'should not cut before closing ]')
-    assert.ok(!part.text.endsWith('[10'), 'should not cut after [10')
-    assert.ok(!part.text.endsWith('[10 '), 'should not cut after [10 ')
-    assert.ok(!part.text.endsWith('[10 e'), 'should not cut after [10 e')
-  }
-})
-
-test('parts handles mark at every offset around the cut for long line', () => {
-  // For each mark type, test with the mark starting at various positions around the cut point
+// Comprehensive test: for each mark type, with 0 to 120 letters before it, 150 after and room 60,
+// no cut falls strictly inside the mark, the pieces join to the input, every piece costs at most room.
+test('parts never cuts inside a mark, pieces join to input, and each costs at most room', () => {
   const room = 60
-  const maxChars = room - 3 - 11 // 46 chars max before cut
+  const marks = ['[U+200B]', '[U+E0041]', '[U+10FFFD]', '[25 spaces]', '[10 empty lines]']
   
-  const marks = ['[U+200B]', '[U+E0041]', '[U+10FFFF]', '[25 spaces]', '[10 empty lines]']
+  // Helper to compute the cost of a part
+  const cost = (p: { text: string; cut: boolean }): number => {
+    // Each line costs its length + 3 ('| ' prefix and newline)
+    // A cut line adds 11 more ('[continues]')
+    const lines = p.text.split('\n')
+    let total = 0
+    for (const line of lines) {
+      total += line.length + 3
+    }
+    if (p.cut) total += 11
+    return total
+  }
+  
+  // Helper to find where cuts fell in the original input
+  const findCutPositions = (input: string, pieces: { text: string; cut: boolean }[]): number[] => {
+    const positions: number[] = []
+    let pos = 0
+    for (let i = 0; i < pieces.length; i++) {
+      pos += pieces[i].text.length
+      if (i < pieces.length - 1 && pieces[i].cut) {
+        positions.push(pos)
+      } else if (i < pieces.length - 1) {
+        pos += 1 // newline between non-cut parts
+        positions.push(pos)
+      }
+    }
+    return positions
+  }
   
   for (const mark of marks) {
-    // Test mark starting at positions: cut-10 to cut+5
-    for (let offset = -10; offset <= 5; offset++) {
-      const startPos = maxChars + offset - mark.length
-      if (startPos < 0) continue
+    for (let prefixLen = 0; prefixLen <= 120; prefixLen++) {
+      const prefix = 'a'.repeat(prefixLen)
+      const suffix = 'b'.repeat(150)
+      const input = prefix + mark + suffix
       
-      const prefix = 'a'.repeat(startPos)
-      const suffix = 'b'.repeat(80)
-      const line = prefix + mark + suffix
+      const result = parts(input, room)
       
-      const result = parts(line, room)
-      const joined = result.map((p, i) => {
-        if (i > 0 && result[i - 1].cut) return p.text
-        return (i > 0 ? '\n' : '') + p.text
-      }).join('')
-      
-      // Verify the joined result equals the input (not on per-line basis since this is a single line)
-      let reconstructed = ''
+      // 1. The pieces joined are the input
+      let joined = ''
       for (let i = 0; i < result.length; i++) {
         if (i > 0 && !result[i - 1].cut) {
-          reconstructed += '\n'
+          joined += '\n'
         }
-        reconstructed += result[i].text
+        joined += result[i].text
       }
-      assert.equal(reconstructed, line, `mark ${mark} at offset ${offset} should reconstruct correctly`)
+      assert.equal(joined, input, `mark ${mark} with ${prefixLen} prefix: joined should equal input`)
       
-      // Check no part ends inside the mark
-      for (const part of result) {
-        if (part.cut) {
-          // The cut part should not end inside any of our marks
-          const text = part.text
-          // Check for incomplete [U+XXXX] marks
-          assert.ok(!text.match(/\[U\+[0-9A-F]{0,5}$/), `part should not end inside [U+XXXX]: "${text.slice(-15)}"`)
-          // Check for incomplete [N spaces] marks
-          assert.ok(!text.match(/\[\d+ ?s?p?a?c?e?s?$/), `part should not end inside [N spaces]: "${text.slice(-15)}"`)
-          // Check for incomplete [N empty lines] marks
-          assert.ok(!text.match(/\[\d+ ?e?m?p?t?y? ?l?i?n?e?s?$/), `part should not end inside [N empty lines]: "${text.slice(-20)}"`)
+      // 2. Every piece costs at most room
+      for (let i = 0; i < result.length; i++) {
+        const c = cost(result[i])
+        assert.ok(c <= room, `mark ${mark} with ${prefixLen} prefix: part ${i} costs ${c}, should be at most ${room}`)
+      }
+      
+      // 3. No cut falls strictly inside the mark
+      // Find where the mark is in the input
+      const markStart = prefixLen
+      const markEnd = prefixLen + mark.length
+      
+      // Find where the cuts are
+      let pos = 0
+      for (let i = 0; i < result.length - 1; i++) {
+        pos += result[i].text.length
+        if (result[i].cut) {
+          // This is a cut position - check it's not strictly inside the mark
+          assert.ok(
+            pos <= markStart || pos >= markEnd,
+            `mark ${mark} with ${prefixLen} prefix: cut at ${pos} is strictly inside mark [${markStart}, ${markEnd})`
+          )
+        } else {
+          pos += 1 // newline
         }
+      }
+    }
+  }
+})
+
+// Same test for an emoji outside the BMP
+test('parts never cuts inside a mark for emoji outside BMP', () => {
+  const room = 60
+  // U+1F600 is an emoji outside BMP, it doesn't become a mark but we test surrogate handling
+  const emoji = '\u{1F600}' // Grinning face emoji
+  
+  // Helper to compute the cost of a part
+  const cost = (p: { text: string; cut: boolean }): number => {
+    const lines = p.text.split('\n')
+    let total = 0
+    for (const line of lines) {
+      total += line.length + 3
+    }
+    if (p.cut) total += 11
+    return total
+  }
+  
+  for (let prefixLen = 0; prefixLen <= 120; prefixLen++) {
+    const prefix = 'a'.repeat(prefixLen)
+    const suffix = 'b'.repeat(150)
+    const input = prefix + emoji + suffix
+    
+    const result = parts(input, room)
+    
+    // 1. The pieces joined are the input
+    let joined = ''
+    for (let i = 0; i < result.length; i++) {
+      if (i > 0 && !result[i - 1].cut) {
+        joined += '\n'
+      }
+      joined += result[i].text
+    }
+    assert.equal(joined, input, `emoji with ${prefixLen} prefix: joined should equal input`)
+    
+    // 2. Every piece costs at most room
+    for (let i = 0; i < result.length; i++) {
+      const c = cost(result[i])
+      assert.ok(c <= room, `emoji with ${prefixLen} prefix: part ${i} costs ${c}, should be at most ${room}`)
+    }
+    
+    // 3. No cut falls inside the emoji (surrogate pair)
+    // The emoji is 2 UTF-16 code units
+    const emojiStart = prefixLen
+    const emojiEnd = prefixLen + 2
+    
+    let pos = 0
+    for (let i = 0; i < result.length - 1; i++) {
+      pos += result[i].text.length
+      if (result[i].cut) {
+        // This is a cut position - check it's not strictly inside the emoji
+        assert.ok(
+          pos <= emojiStart || pos >= emojiEnd,
+          `emoji with ${prefixLen} prefix: cut at ${pos} is strictly inside emoji [${emojiStart}, ${emojiEnd})`
+        )
+      } else {
+        pos += 1
       }
     }
   }
