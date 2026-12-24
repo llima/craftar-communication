@@ -290,7 +290,7 @@ export class Plugin {
     const team = new Team({ vault, store, ask, clock, connected })
     const drafts = new Drafts(store.table<Draft>('drafts'), now)
     const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, look(this.orca.host), (id): Promise<void> => mail.handed(id))
-    const mail: Mail = new Mail({ team, store, deliveries, drafts, ask, clock, after, arrived: (i) => this.arrived(i), notDelivered: (id): Promise<void> => outbox.notDelivered(id) })
+    const mail: Mail = new Mail({ team, store, deliveries, drafts, ask, clock, after, arrived: (i) => this.arrived(i), notDelivered: (id): Promise<void> => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id) })
     const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, ask, clock, connected, after })
     const recovery = new Recovery({ team, store })
     const changes = new Changes({ team, mail, vault, store, recovery, ask, clock, connected, random: randomBytes, after })
@@ -309,7 +309,7 @@ export class Plugin {
     // Until the team is open again, with the log that is here, nothing else is asked
     if (!(await its.restorer.ready(r))) return
     if (!(await its.entering.ready(r)) || this.settle()) return
-    await its.mail.resume(r)
+    if (!(await its.restorer.open(r, () => its.mail.resume(r)))) return
     if (this.settle()) return
     // Each tries again by itself: what one of them could not do keeps no message from coming
     await this.quietly(() => its.outbox.run())
@@ -534,7 +534,7 @@ export class Plugin {
   private refresh(): void {
     this.watch()
     this.mend()
-    const unsure = this.outbox.back().filter((b) => b.why === 'unconfirmed' || b.why === 'not_delivered').length
+    const unsure = this.outbox.back().filter((b) => !this.drafts.get(b.draft.id)).length
     const now = item({ toSend: this.drafts.all().length + unsure, toHand: this.mail.toHand().length, offline: this.down, trying: this.vault.state() !== 'locked' || this.timers.has('mend') })
     const text = JSON.stringify(now)
     if (text !== this.bar) {

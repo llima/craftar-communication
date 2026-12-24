@@ -26,7 +26,11 @@ export class Restorer {
   /** Before anything else of a connection. `false`: nothing more is read or sent on it. */
   async ready(r: { seq: number; event: number }): Promise<boolean> {
     this.stop = false
-    if (!this.compares()) return true
+    if (!this.compares()) {
+      // A log that ends before the one here is a restore too, when the service says that it is closed
+      if (r.seq >= (this.team.state()?.seq ?? 0) || (await this.isOpen(r.event))) return true
+      this.team.shuts()
+    }
     // Each confirmation closes every connection: one that opened stays so to the end of this one
     for (let conflicts = 0; ; ) {
       if (await this.isOpen(r.event)) return this.goesOn(r.seq, r.event)
@@ -36,6 +40,19 @@ export class Restorer {
         if (await this.isOpen(r.event)) return this.goesOn(r.seq, r.event)
       } else if (how === 'log_conflict' && ++conflicts < 2) continue
       this.stop = how !== null
+      return false
+    }
+  }
+
+  /** What is asked once the team is open. One that is closed says so to whatever is asked first, also under the name it had. */
+  async open(r: { seq: number; event: number }, work: () => Promise<void>): Promise<boolean> {
+    try {
+      await work()
+      return true
+    } catch (e) {
+      if (!(e instanceof ServiceError) || e.code !== 'restoring') throw e
+      this.team.shuts()
+      if (await this.ready(r)) throw new ServiceError('lost')
       return false
     }
   }

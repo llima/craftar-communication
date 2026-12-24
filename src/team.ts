@@ -34,8 +34,8 @@ export class NotSent extends ServiceError {}
 type Said = { kind: 'two_logs' | 'hidden_change'; machine: string; seq: number; hash: string }
 /** `bad`: by `seq`, the epochs whose key did not open here. `read`: those of them that the person dismissed. `out`: the last record that the
  * team's log and this one share, once a restored team was opened with another log. */
-/** `opened`: the service's last event when a restored team was found to be open again */
-type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[]; bad: number[]; read: number[]; out?: number; opened?: number }
+/** `opened`: the service's last event when a restored team was found to be open again. `times`: how often that happened under the name it had */
+type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[]; bad: number[]; read: number[]; out?: number; opened?: number; times?: number }
 /** A retention that a longer one replaced at that time */
 export type Period = { days: number; to: string }
 /** `at`: when it came, by the service's time */
@@ -65,6 +65,8 @@ export class Team {
   private stranger = false
   /** How many times in a row the service was closed before anything was asked */
   private closed = 0
+  /** It let this computer in and is closed all the same: a restore, also when it goes on under the same name */
+  private shut = false
   private unproved = false
   /** The log was read to its head since the last `hello` */
   private whole = false
@@ -96,7 +98,7 @@ export class Team {
     // They go with their log: alone they may be of any team
     this.records = this.held ? (this.recordsBlob.get() ?? []) : []
     this.stop = null
-    this.unknown = this.stranger = this.unproved = this.whole = false
+    this.unknown = this.stranger = this.unproved = this.whole = this.shut = false
     this.closed = 0
     this.own = this.vault.state() === 'ready' ? this.vault.secret().machine.id : null
     // A disk that takes nothing now is asked again with the next reading
@@ -180,16 +182,16 @@ export class Team {
 
   /** The database behind the service was replaced: until it is confirmed nothing it shows is kept (Spec 68 section 8.4) */
   restoring(): boolean {
-    return this.held !== null && this.incarnation !== null && this.held.incarnation !== this.incarnation
+    return this.held !== null && this.incarnation !== null && (this.shut || this.held.incarnation !== this.incarnation)
   }
 
   opened(): number | null {
     return this.held?.opened ?? null
   }
 
-  /** The service whose log this is */
+  /** The service whose log this is, and whose events are counted: another one after each restore */
   known(): string | null {
-    return this.held?.incarnation ?? null
+    return this.held && this.held.incarnation + (this.held.times ? ` ${this.held.times}` : '')
   }
 
   out(): number | null {
@@ -224,13 +226,19 @@ export class Team {
     return all.length === this.seq() - seq ? all.map((r) => r.record) : null
   }
 
+  shuts(): void {
+    this.shut = this.held !== null
+  }
+
   /** The team is open again, with a log that begins with this one */
   adopt(opened?: number): Promise<void> {
     const from = this.incarnation
     return this.queue.run(async () => {
       this.same(from)
       const { out: _, opened: __, ...held } = this.held as Held
-      await this.keep({ ...held, incarnation: from as string, ...(opened !== undefined && { opened }) })
+      const times = (held.times ?? 0) + (this.shut && held.incarnation === from ? 1 : 0)
+      await this.keep({ ...held, incarnation: from as string, ...(times > 0 && { times }), ...(opened !== undefined && { opened }) })
+      this.shut = false
     })
   }
 
@@ -240,6 +248,7 @@ export class Team {
     return this.queue.run(async () => {
       this.same(from)
       if (this.held && this.held.out !== common) await this.keep({ ...this.held, out: common })
+      this.shut = false
     })
   }
 

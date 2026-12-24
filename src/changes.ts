@@ -122,7 +122,7 @@ export class Changes {
     try {
       await this.tidy()
       const w = this.held()
-      if (!w || !this.connected()) return
+      if (!w || !this.connected() || this.apart()) return
       if (this.over) await this.end(w, this.over.why)
       else if (!w.sent && this.ours !== markOf(w)) await this.unsent(w)
       else await (w.record ? this.again(w, w.record) : this.deleteAgain(w))
@@ -258,10 +258,16 @@ export class Changes {
     return { done: true, invite }
   }
 
+  /** The service is restored, or this computer is out of its team: nothing leaves */
+  private apart(): boolean {
+    return this.team.restoring() || this.team.out() !== null
+  }
+
   private async pressDelete(p: Press): Promise<boolean> {
     const id = p.target as string
     if (p.seen !== this.view(p.act, id)) throw new Stopped('changed')
     if (!this.mail.item(id)?.mine) throw new ServiceError('forbidden')
+    if (this.apart()) throw new NotSent('restoring')
     if (!this.connected()) throw new NotSent('lost')
     const w: Waiting = { act: p.act, target: id, owner: false, record: null, place: null, wrap: null, sent: false }
     await this.keep(w)
@@ -414,7 +420,7 @@ export class Changes {
   }
 
   private wake(): void {
-    if (this.due || !this.waiting() || !this.connected()) return
+    if (this.due || !this.waiting() || !this.connected() || this.apart()) return
     this.due = true
     const mine = this.timer
     const ms = Math.max(Math.min(1_000 * 2 ** this.failures++, MINUTE), Math.min(this.retryAfter, 24 * 60 * MINUTE))

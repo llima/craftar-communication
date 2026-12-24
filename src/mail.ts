@@ -72,6 +72,8 @@ export class Mail {
   private readonly after: (ms: number, run: () => void) => void
   /** Before a message that the service lost is said to be: its text goes back to the person */
   private readonly notDelivered: (id: string) => Promise<void>
+  /** One that the service lost is erased here: its text goes from wherever it waits for a press */
+  private readonly forget: (id: string) => Promise<void>
   private readonly openOne: typeof openMessage
   private readonly blobs: { cursor: Blob<Cursor>; ids: Blob<Ids>; refusals: Blob<KeptRefusal[]> }
   /** What the network and the disk change together: a page, an event, a deletion */
@@ -99,7 +101,7 @@ export class Mail {
 
   constructor(p: {
     team: Team; store: Store; deliveries: Deliveries; drafts: Drafts; ask: Connection['ask']; clock: TeamClock; arrived(i: Item): void
-    after(ms: number, run: () => void): void; notDelivered(id: string): Promise<void>
+    after(ms: number, run: () => void): void; notDelivered(id: string): Promise<void>; forget(id: string): Promise<void>
     open?: typeof openMessage
   }) {
     this.team = p.team
@@ -111,6 +113,7 @@ export class Mail {
     this.arrived = p.arrived
     this.after = p.after
     this.notDelivered = p.notDelivered
+    this.forget = p.forget
     this.openOne = p.open ?? openMessage
     this.blobs = { cursor: p.store.blob('cursor'), ids: p.store.blob('ids'), refusals: p.store.blob('refusals') }
     this.load()
@@ -462,7 +465,6 @@ export class Mail {
         // It has it no more: that is what was asked
         if (!k || !(e instanceof ServiceError) || e.code !== 'not_found') throw e
       }
-      this.ids.own = { ...this.ids.own, [id]: this.today() }
       await this.deleted(id)
       await this.commit()
     })
@@ -845,16 +847,18 @@ export class Mail {
   }
 
   private async past(i: HistoryItem, conversation: string | null): Promise<void> {
+    // What was refused before a restore was told then, under another number
+    const refuse = (why: Refusal) => { if (!this.cursor?.redo || i.event > this.cursor.start) this.refuse(i.event, why) }
     const m = this.read(i.message)
-    if (typeof m === 'string') return void this.refuse(i.event, m)
+    if (typeof m === 'string') return void refuse(m)
     if (!(await this.isThere(m, i.message))) return
     if (this.isGone(m.id) || this.expired(i.receivedAt) || (conversation && m.conversation !== conversation)) return
     if (this.local(m.id)) return i.deliveredAt ? this.delivered(m.id, i.deliveredAt) : undefined
     const why = this.isPast(m, i.event) ? 'proof' : (await this.judge(m, i.message)) ?? (await this.between(m, false))
     if (why === 'wait') return
-    if (why) return void this.refuse(i.event, why)
+    if (why) return void refuse(why)
     const content = await this.open(m)
-    if (typeof content === 'string' && content !== 'no_key') return void this.refuse(i.event, content)
+    if (typeof content === 'string' && content !== 'no_key') return void refuse(content)
     await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, false)
     const kept = this.store.messages.get(m.id)
     if (!kept) return this.remember(m, i)
@@ -891,6 +895,8 @@ export class Mail {
   }
 
   private async deleted(id: string): Promise<void> {
+    // Also from another computer of this person, or when the answer to the press was lost
+    if (this.local(id)?.from === this.team.me().person) this.ids.own = { ...this.ids.own, [id]: this.today() }
     // Told again, it makes no room
     if (this.isGone(id) && !this.store.messages.get(id) && !this.fetched.has(id)) return
     this.ids.gone[id] = this.today()
@@ -905,6 +911,7 @@ export class Mail {
     const drafts = this.drafts.all().filter((d) => d.inReplyTo === id).map((d) => this.drafts.discard(d.id))
     const failed = [...first, ...(await Promise.allSettled(drafts))].find((r) => r.status === 'rejected')
     if (failed) throw (failed as PromiseRejectedResult).reason
+    if (this.isLost(id)) await this.forget(id)
     await this.store.table<string>('aside').remove(id)
     await this.store.messages.remove(id)
     this.fetched.delete(id)

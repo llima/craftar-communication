@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { write } from '../test-support/acme-mail'
-import { acme, soon, type Plugin } from '../test-support/acme-plugin'
+import { acme, plugin, soon, type Plugin } from '../test-support/acme-plugin'
 import { restore } from '../test-support/acme-restore'
 import { newMachine } from '../test-support/acme-team'
 import * as P from '../protocol/index'
@@ -16,6 +16,8 @@ const redo = (p: Plugin) => p.store.blob<{ redo?: unknown; at: number }>('cursor
 async function over(p: Plugin): Promise<void> {
   for (let i = 0; i < 400 && redo(p) !== null; i++) await soon(2)
   assert.equal(redo(p), null)
+  // On the disk too
+  await p.mail.sweep()
 }
 const back = (p: Plugin) => p.outbox.back().map((b) => [b.draft.id, b.draft.text, b.why])
 /** The team is open again as it was at that event */
@@ -403,7 +405,7 @@ test('what is still to be read is not asked of a team that this computer was lef
   s.record(await t.add('settings', ana, { retentionDays: 40 }))
   await p.connect()
   const r = await restored(a, s.next() - 1)
-  s.before = async (f) => { if (f.type === 'history') throw new ServiceError('internal') }
+  s.before = async (f) => { if (f.type === 'sync' && f.after === 0) throw new ServiceError('internal') }
   await p.connect(r.incarnation)
   await soon(20)
   assert.ok(redo(p) !== null)
@@ -442,4 +444,224 @@ test('the id of a lost message proves nothing: only what this person signed, and
   assert.deepEqual(back(p).map(([x]) => x), [id])
   await p.mail.event(s.message(await write(t, ana, ben.person, { id, conversation, title: 'T', text: 'lost' })) as never)
   assert.deepEqual(back(p), [])
+})
+
+/** The person's other computer, with what this one had */
+async function second(a: Acme) {
+  const m = await a.t.join(a.ana, 'Ana', await newMachine(a.ana.person))
+  for (const r of a.t.records.slice(-2)) a.s.record(r)
+  // Under a key that it has
+  a.s.record(await a.t.rekey(a.ana))
+  const q = await plugin(m, a.s)
+  await q.connect()
+  while ((await q.mail.older(null)).more);
+  return q
+}
+
+test('a lost message is signed again by the computer that sends it again, with the same id', async () => {
+  const a = await acme()
+  const { p, s, ben } = a
+  const q = await second(a)
+  await p.connect()
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  await q.mail.event(s.events.at(-1) as never)
+  const r = await restored(a, event)
+  await q.connect(r.incarnation)
+  await over(q)
+  assert.deepEqual(back(q), [[id, 'lost', 'not_delivered']])
+  await q.outbox.press({ id }, 'lost')
+  await q.outbox.run()
+  const there = s.events.filter((e) => e.kind === 'message').map((e) => P.readMessage((e as any).message))
+  assert.deepEqual(there.map((m) => [m.id, m.from.machine]), [[id, q.team.me().machine]])
+  assert.deepEqual([back(q), q.outbox.waiting()], [[], []])
+  // The first computer finds it, and asks for nothing
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual(back(p), [])
+})
+
+test('a lost message whose Send is refused keeps its id for the next one, a restart included', async () => {
+  for (const code of ['rate_limited', 'limit_reached'] as const) {
+    const a = await acme()
+    const { p, s, ben } = a
+    const event = s.next() - 1
+    const id = await sends(a, p, ben.person, 'lost')
+    const r = await restored(a, event)
+    await p.connect(r.incarnation)
+    await over(p)
+    s.before = async (f) => { if (f.type === 'send') throw new ServiceError(code, 1) }
+    await p.outbox.press({ id }, 'lost')
+    await p.outbox.run()
+    assert.deepEqual([code, back(p), p.outbox.waiting()], [code, [[id, 'lost', 'refused']], []])
+    const q = await p.again()
+    await q.outbox.restart()
+    assert.deepEqual(q.outbox.back(), p.outbox.back())
+    s.before = async () => {}
+    if (code === 'rate_limited') await assert.rejects(q.outbox.press({ id }, 'lost'), (e) => e instanceof ServiceError && e.code === code)
+    q.time.ms += 60_000
+    await q.connect(r.incarnation)
+    await q.outbox.press({ id }, 'lost')
+    await q.outbox.run()
+    const there = s.events.filter((e) => e.kind === 'message').map((e) => P.readMessage((e as any).message).id)
+    assert.deepEqual([there, back(q), q.mail.all().length], [[id], [], 1])
+  }
+})
+
+test('a deletion that this person made is made again, whichever way it was known', async () => {
+  const a = await acme()
+  const { p, s, ben } = a
+  const [one, two] = [await sends(a, p, ben.person, 'one'), await sends(a, p, ben.person, 'two')]
+  const [events, event] = [[...s.events], s.next() - 1]
+  // The answer is lost, and the event comes first; and one from the person's other computer
+  s.drop(one)
+  await p.connect()
+  s.drop(two)
+  await p.connect()
+  assert.deepEqual(p.mail.all(), [])
+  s.events = events
+  s.more = 0
+  const r = await restored(a, event)
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual(s.events.filter((e) => e.kind === 'deleted').map((e) => (e as any).id).sort(), [one, two].sort())
+})
+
+test('another message has its id, and the history does not answer: nothing goes again, and the others leave', async () => {
+  const a = await acme()
+  const { p, s, ben, cat } = a
+  const sent: string[] = []
+  let broken = true
+  s.before = async (f) => {
+    if (f.type === 'history' && broken) throw new ServiceError('invalid')
+    if (f.type !== 'send') return
+    const m = P.readMessage(f.message)
+    sent.push(m.id)
+    if (m.to === ben.person) throw new ServiceError('id_conflict')
+  }
+  const id = await sends(a, p, ben.person, 'one')
+  const next = await sends(a, p, cat.person, 'two')
+  for (let n = 0; n < 4; n++) await p.outbox.run()
+  assert.deepEqual([sent, back(p), p.outbox.waiting()], [[id, next], [[id, 'one', 'unconfirmed']], []])
+  // It is asked again, a restart included, and then settled
+  const conversation = p.outbox.back()[0].draft.conversation ?? (p.store.table<{ conversation: string }>('outbox').get(id)!.conversation)
+  s.before = async (f) => { if (f.type === 'send') sent.push('x') }
+  s.message(await write(a.t, { ...a.ana }, ben.person, { id, conversation, title: 'T', text: 'one' }))
+  broken = false
+  const q = await p.again()
+  await q.outbox.restart()
+  await q.connect()
+  await q.outbox.run()
+  assert.deepEqual([sent.length, back(q), q.mail.item(id)?.sent], [2, [], 'sent'])
+})
+
+test('a message with that id is another one unless its writer, its reader and its signature are right', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben, cat } = a
+  const wrong = [
+    [ben, ana.person, {}], [ana, cat.person, {}], [ana, ben.person, { sign: P.toB64(P.randomBytes(32)) }], [ana, ben.person, { title: 'U' }],
+  ] as const
+  for (const [from, to, more] of wrong) {
+    const d = (await p.drafts.add({ to: ben.person, conversation: null, inReplyTo: null, title: 'T', text: 'same', origin: NOWHERE })) as { id: string }
+    s.before = async (f) => {
+      if (f.type !== 'send') return
+      s.before = async () => {}
+      const { id, conversation } = P.readMessage(f.message)
+      s.message(await write(t, from, to, { id, conversation, title: 'T', text: 'same', ...more }))
+    }
+    await p.outbox.press(d, 'same')
+    await p.outbox.run()
+    assert.deepEqual(back(p).map(([x]) => x), [d.id])
+    await p.outbox.discard(back(p)[0][0] as string)
+  }
+})
+
+test('the whole history is read before a message is said to be lost, however long it is', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const id = await sends(a, p, ben.person, 'the first')
+  for (let n = 0; n < 60; n++) s.message(await write(t, ben, ana.person, { text: `m${n}` }))
+  await p.connect()
+  const r = await restored(a, s.next() - 1)
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual([back(p), p.mail.item(id)?.sent], [[], 'sent'])
+})
+
+test('a reading of the deletions that ends before its event is not a whole one', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const m = await write(t, ben, ana.person)
+  s.message(m)
+  await p.connect()
+  s.drop(m.id)
+  const r = await restored(a, s.next() - 1)
+  s.closed = async (f) => (f.type === 'sync' && f.after === 0 ? { type: 'events', n: 1, events: [], upTo: 1, more: false } : null)
+  await p.connect(r.incarnation)
+  await soon(20)
+  assert.ok(redo(p) !== null && p.mail.item(m.id))
+  s.closed = null
+  p.timers.splice(0).forEach((run) => run())
+  await over(p)
+  assert.equal(p.mail.item(m.id), null)
+})
+
+test('a lost message that is deleted leaves its text nowhere, pressed or not', async () => {
+  for (const pressed of [false, true]) {
+    const a = await acme()
+    const { p, s, ben } = a
+    const event = s.next() - 1
+    const id = await sends(a, p, ben.person, 'lost')
+    const r = await restored(a, event)
+    await p.connect(r.incarnation)
+    await over(p)
+    if (pressed) {
+      s.before = async (f) => { if (f.type === 'send') throw new ServiceError('lost') }
+      await p.outbox.press({ id }, 'lost')
+      await p.outbox.run()
+      s.before = async () => {}
+    }
+    s.drop(id)
+    await p.connect(r.incarnation)
+    assert.deepEqual([p.store.table('outbox').all(), p.outbox.waiting(), back(p)], [[], [], []])
+  }
+})
+
+test('what was discarded, and a refusal that was dismissed, do not come back at the next restore', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  s.message(await write(t, ben, ana.person, { sign: P.toB64(P.randomBytes(32)) }))
+  await p.connect()
+  await p.mail.dismiss(p.mail.refusals()[0].id)
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  for (let n = 0; n < 2; n++) {
+    const r = await restored(a, event)
+    await p.connect(r.incarnation)
+    await over(p)
+    if (n === 0) await p.outbox.discard(id)
+    assert.deepEqual([n, back(p), p.mail.refusals().filter((x) => !(x as any).dismissed).length], [n, [], 0])
+  }
+})
+
+test('nothing that waited is changed for a team that this computer is out of', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const id = await sends(a, p, ben.person, 'one')
+  const seq = t.state.seq
+  s.record(await t.add('settings', ana, { retentionDays: 40 }))
+  await p.connect()
+  s.before = async (f) => { if (f.type === 'delete') throw new ServiceError('lost') }
+  await p.changes.press({ act: 'delete-message', target: id, seen: p.changes.view('delete-message', id) } as never).catch(() => {})
+  assert.ok(p.changes.waiting())
+  const r = await restore(s, seq)
+  await r.confirm()
+  await p.connect(r.incarnation)
+  assert.equal(p.team.out(), seq)
+  const asked: string[] = []
+  s.before = async (f) => void asked.push(f.type)
+  await p.changes.run()
+  p.timers.splice(0).forEach((run) => run())
+  await soon(20)
+  assert.deepEqual([asked, p.mail.item(id)?.id], [[], id])
 })

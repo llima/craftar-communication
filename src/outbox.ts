@@ -5,7 +5,7 @@
 //
 // A text is in one place. Where a stop or a failed write left it in two, the later one counts, and nothing leaves before that.
 
-import { checkText, checkTitle, isCurrent, randomBytes, Refused, sealMessage, signKey, fromB64, TITLE_CHARS, toB64 } from '../protocol/index'
+import { checkText, checkTitle, isCurrent, randomBytes, readMessage, Refused, sealMessage, signKey, fromB64, TITLE_CHARS, toB64 } from '../protocol/index'
 import type { ErrorCode, LogState, Signed } from '../protocol/index'
 import type { TeamClock } from './clock'
 import { ServiceError, type Connection } from './connection'
@@ -34,8 +34,8 @@ export type Why = 'recipient_left' | 'not_delivered' | 'conversation_gone' | 'un
 /** `until`: *Send* waits for that time */
 export type Back = { draft: Draft; why: Why; code: ErrorCode | null; until: string | null }
 
-/** `wire`: the bytes that go again. `next`: its id as a draft, once it was tried. `unconfirmed`: another message holds its id, and nothing sends it again. `lost`: it was sent, and the service lost it: only a press sends it again. */
-type Kept = Leaving & { wire: Signed | null; next: string | null; unconfirmed: boolean; lost?: boolean }
+/** `wire`: the bytes that go again. `next`: its id as a draft, once it was tried. `unconfirmed`: another message holds its id, and nothing sends it again. `lost`: it was sent, and the service lost it: only a press sends it again. `asks`: whether that other message is this one was not answered yet. */
+type Kept = Leaving & { wire: Signed | null; next: string | null; unconfirmed: boolean; asks?: boolean; lost?: boolean }
 type Returned = { id: string; why: Why; code: ErrorCode | null; until: string | null }
 type Asked = { conversation: string; origin: Origin; at: number }
 
@@ -91,7 +91,7 @@ export class Outbox {
   async restart(): Promise<void> {
     for (const l of this.table.all()) if (l.lost && !this.isLost(l)) await this.table.remove(l.id)
     for (const { id } of this.table.all()) await this.settle(id)
-    for (const { id } of this.returned.all()) if (!this.drafts.get(id)) await this.returned.remove(id)
+    for (const { id } of this.returned.all()) if (!this.drafts.get(id) && !this.lost(id)) await this.returned.remove(id)
   }
 
   /** The person's *Send*, of this draft with this text. It ends once the message is kept, and then it leaves when it can. `false`: there is no such draft now. */
@@ -100,7 +100,9 @@ export class Outbox {
       // The same text is the same message, for whoever has it already
       const same = this.lost(draft.id)
       if (same && same.text === text) {
+        this.mayGo(same.id)
         await this.table.put(same.id, { ...same, lost: false, pressedAt: Math.max(this.now(), ...this.table.all().map((l) => l.pressedAt + 1)) })
+        await this.returned.remove(same.id).catch(() => {})
         return true
       }
       const lost = same ?? this.unconfirmed(draft.id)
@@ -110,8 +112,7 @@ export class Outbox {
       checkText(text)
       const title = d.inReplyTo === null ? (d.title ?? titleOf(text)) : null
       if (d.conversation === null) checkTitle(title)
-      const until = this.returned.get(d.id)?.until
-      if (until && Date.parse(until) > this.now()) throw new ServiceError('rate_limited', Math.ceil((Date.parse(until) - this.now()) / 1_000))
+      this.mayGo(d.id)
       const { id, to, inReplyTo, origin } = d
       const pressedAt = Math.max(this.now(), d.at + 1, ...this.table.all().map((l) => l.pressedAt + 1))
       // The row that it came back from. One of the same id is replaced.
@@ -127,11 +128,18 @@ export class Outbox {
     return taken
   }
 
+  private mayGo(id: string): void {
+    const until = this.returned.get(id)?.until
+    if (until && Date.parse(until) > this.now()) throw new ServiceError('rate_limited', Math.ceil((Date.parse(until) - this.now()) / 1_000))
+  }
+
   /** The person's *Discard*, of a draft or of what came back */
   discard(id: string): Promise<void> {
     return this.moves.run(async () => {
-      if (this.unconfirmed(id) || this.lost(id)) await this.table.remove(id)
-      else await this.drafts.discard(id)
+      if (this.unconfirmed(id) || this.lost(id)) {
+        await this.table.remove(id)
+        await this.returned.remove(id)
+      } else await this.drafts.discard(id)
     })
   }
 
@@ -156,15 +164,25 @@ export class Outbox {
       if (!i || !c || !wire || this.table.get(id)?.lost) return
       await this.table.put(id, {
         id, to: i.to, conversation: i.conversation, inReplyTo: i.inReplyTo, title: c.title ?? null, text: c.text, origin: this.origin(i.conversation) ?? NOWHERE,
-        pressedAt: Date.parse(i.at), tried: true, wire, next: newId(), unconfirmed: false, lost: true,
+        pressedAt: Date.parse(i.at), tried: true, next: newId(), unconfirmed: false, lost: true,
+        // Another computer of this person signed it: this one signs it again
+        wire: readMessage(wire).from.machine === this.team.me().machine ? wire : null,
       })
+    })
+  }
+
+  /** Its message is erased here: neither its text nor a press on it stays */
+  forget(id: string): Promise<void> {
+    return this.moves.run(async () => {
+      if (this.table.get(id)) await this.table.remove(id)
+      if (this.returned.get(id)) await this.returned.remove(id)
     })
   }
 
   /** From here on its text is a draft with a new id, and still says why it came back */
   private async asDraft(l: Kept): Promise<Draft> {
     const d = this.draftOf(l)
-    await this.returned.put(d.id, { id: d.id, ...(l.lost ? NOT_DELIVERED : UNCONFIRMED) })
+    await this.returned.put(d.id, { id: d.id, ...(l.lost ? this.said(l.id) : UNCONFIRMED) })
     await this.drafts.back(d)
     await this.leave(l)
     return d
@@ -201,7 +219,7 @@ export class Outbox {
   }
 
   waiting(): Leaving[] {
-    return this.inOrder().filter((l) => !l.unconfirmed && !l.lost && !this.over.has(l.id) && !this.came(l)).map((l) => this.known(l)).map(({ wire: _, next: __, unconfirmed: ___, lost: ____, ...l }) => l)
+    return this.inOrder().filter((l) => !l.unconfirmed && !l.lost && !this.over.has(l.id) && !this.came(l)).map((l) => this.known(l)).map(({ wire: _, next: __, unconfirmed: ___, lost: ____, asks: _____, ...l }) => l)
   }
 
   /** What came back, until it is sent again or discarded */
@@ -211,7 +229,13 @@ export class Outbox {
       return draft && (!this.table.get(id) || this.over.has(id)) ? [{ draft, why, code, until }] : []
     })
     const rows = this.inOrder().filter((l) => l.unconfirmed || this.isLost(l))
-    return [...drafts, ...rows.map((l) => ({ draft: { ...this.draftOf(l), id: l.id }, ...(l.lost ? NOT_DELIVERED : UNCONFIRMED) }))]
+    return [...drafts, ...rows.map((l) => ({ draft: { ...this.draftOf(l), id: l.id }, ...(l.lost ? this.said(l.id) : UNCONFIRMED) }))]
+  }
+
+  /** Why one that the service lost is still here: its last press may have been refused */
+  private said(id: string): Omit<Returned, 'id'> {
+    const r = this.returned.get(id)
+    return r ? { why: r.why, code: r.code, until: r.until } : NOT_DELIVERED
   }
 
   /** Of the last one sent in it from this computer */
@@ -248,6 +272,7 @@ export class Outbox {
       for (let again = false; ; again = true) {
         if (this.holds()) return
         const l = held.has(to) ? null : await this.settle(id)
+        if (l?.asks) await this.looks(l)
         if (!l || l.unconfirmed || l.lost) break
         const end = await this.one(l)
         if (end === 'done') break
@@ -260,6 +285,23 @@ export class Outbox {
     }
   }
 
+  /** Whether the message that has its id is the one that was pressed. Nothing is sent for that, and no other message waits for it. */
+  private async looks(l: Kept): Promise<void> {
+    let there = false
+    try {
+      there = await this.mail.holds(l)
+    } catch (e) {
+      if (e instanceof ServiceError) return
+      throw e
+    }
+    await this.moves.run(async () => {
+      const now = this.table.get(l.id)
+      if (!now?.asks || this.over.has(l.id)) return
+      if (there) await this.table.remove(l.id)
+      else await this.table.put(l.id, { ...now, asks: false })
+    })
+  }
+
   /** The service asked for time, whoever the message is for */
   private holds(): boolean {
     const now = this.now()
@@ -267,7 +309,7 @@ export class Outbox {
   }
 
   private wake(): void {
-    if (this.due || !this.connected() || !(this.waiting().length || this.over.size)) return
+    if (this.due || !this.connected() || !(this.waiting().length || this.over.size || this.table.all().some((l) => l.asks))) return
     this.due = true
     this.after(AGAIN_MS, () => {
       this.due = false
@@ -380,16 +422,8 @@ export class Outbox {
         return 'again'
       case 'id_conflict':
         // Another computer of this person may have sent it, or this one before it was lost
-        try {
-          if (await this.mail.holds(l)) {
-            await this.table.remove(l.id)
-            return 'done'
-          }
-        } catch (x) {
-          if (x instanceof ServiceError) return 'wait'
-          throw x
-        }
-        await this.table.put(l.id, { ...l, wire: null, unconfirmed: true })
+        await this.table.put(l.id, (l = { ...l, wire: null, unconfirmed: true, asks: true }))
+        await this.looks(l)
         return 'done'
       case 'not_a_member': {
         // The service says so: the log knows
@@ -410,6 +444,12 @@ export class Outbox {
   private giveBack(l: Kept, why: Why, code: ErrorCode | null, until: string | null = null): Promise<'done'> {
     return this.moves.run<'done'>(async () => {
       if (this.over.has(l.id) || this.table.get(l.id)?.pressedAt !== l.pressedAt) return 'done'
+      // Somebody may have it already: it stays the same message, unless its conversation is gone
+      if (this.mail.isLost(l.id) && why !== 'conversation_gone') {
+        await this.returned.put(l.id, { id: l.id, why, code, until })
+        await this.table.put(l.id, { ...l, lost: true })
+        return 'done'
+      }
       const draft = this.draftOf(l)
       // Its reason first: a draft with none would look as if it was never sent
       await this.returned.put(draft.id, { id: draft.id, why, code, until })

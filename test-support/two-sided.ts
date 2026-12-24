@@ -187,8 +187,8 @@ async function takesBack(team: string, at: string, copy: boolean, comes: () => b
 }
 async function confirms(team: string, choice: { seq: number; hash: string; offer?: string }) {
   let a = await desk('restore confirm', team, JSON.stringify(choice))
-  // They answer for what they saw
-  if (a.needs) a = await desk('restore confirm', team, JSON.stringify({ ...choice, answered: a.needs, seen: a.seen }))
+  // They answer for what they saw, and look again when an offer came meanwhile
+  for (let n = 0; n < 5 && a.needs; n++) a = await desk('restore confirm', team, JSON.stringify({ ...choice, answered: a.needs, seen: a.seen }))
   assert.equal(a.stage, 'open', JSON.stringify(a))
 }
 

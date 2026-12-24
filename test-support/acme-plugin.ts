@@ -42,7 +42,7 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, async () => ({ answered: true, open: true, agent: 'claude', session: 's' }), (id) => mail.handed(id))
   const drafts = new Drafts(store.table<Draft>('drafts'), now)
   const news: Item[] = []
-  mail = new Mail({ team, store, deliveries, drafts, ask: s.ask, clock, after: (_, run) => void timers.push(run), arrived: (i) => news.push(i), notDelivered: (id) => outbox.notDelivered(id), open: o.open })
+  mail = new Mail({ team, store, deliveries, drafts, ask: s.ask, clock, after: (_, run) => void timers.push(run), arrived: (i) => news.push(i), notDelivered: (id) => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id), open: o.open })
   const timers: (() => void)[] = []
   const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, ask: s.ask, clock, connected, after: (_, run) => void timers.push(run) })
   const recovery = new Recovery({ team, store })
@@ -58,9 +58,7 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   const connect = async (incarnation = INCARNATION) => {
     hello(incarnation)
     team.served()
-    const goes = await restorer.ready(s.ready())
-    if (goes) await mail.resume(s.ready())
-    return goes
+    return (await restorer.ready(s.ready())) && restorer.open(s.ready(), () => mail.resume(s.ready()))
   }
   const again = (over: typeof o = {}) => plugin(m, s, { data, secrets, time, ...over })
   const hand = (message: string, terminal = 't1') => deliveries.make({ message, terminal, agent: 'claude', session: 's', workspace: 'w', tab: 'COORDINATOR', where: 'acme' })

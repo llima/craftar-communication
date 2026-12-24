@@ -224,3 +224,14 @@ test('left out, and then the service of before is there again: it goes on', asyn
   assert.equal(await p.connect(first), true)
   assert.deepEqual([p.team.out(), p.team.gone(), p.team.following()], [null, null, true])
 })
+
+test('closed under the name it had: said to be restored, offered to, and it goes on with its cursor', async () => {
+  const { p, r, s, seq } = await lost()
+  const name = p.team.known() as string
+  assert.equal(await p.connect(name), false)
+  assert.deepEqual([kinds(p), r.offered], [['restoring'], [1, 2, 3].map((x) => seq + x)])
+  await r.confirm(3)
+  assert.equal(await p.connect(name), true)
+  const { start } = p.store.blob<{ start: number }>('cursor').get()!
+  assert.deepEqual([kinds(p), p.team.following(), start], [[], true, s.next() - 1])
+})
