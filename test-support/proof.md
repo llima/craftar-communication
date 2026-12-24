@@ -66,7 +66,7 @@ no result: ask it again to run exactly that line.
 | `orca-ide agent list` before the first prompt, after it, and after `/clear` | no session, one, another. The delivery stays, since the stand-in answers for Orca with no session |
 | a notice while Claude Code asks a permission (proof 4) | written down as it is |
 | `hand` with `--send` while other mail waits: `orca-ide orchestration send --from acme --to <terminal> --type question --subject 'acme' --body 'Nothing to do.'`, run by the person just before | both are shown, and the agent reads ours by its own command |
-| an agent bound to an orchestration Run | the notice still reaches its tab; only where such an agent already exists for this proof |
+| an agent bound to an orchestration Run | proved on 2026-12-24 in an isolated Orca 1.4.320 with a stand-in agent: the notice reaches the tab of a coordinator, whose command then has `--run <id>` too, and of a worker. When another terminal takes the Run over, the notice goes there, `read` refuses it, and the agent that was chosen gets nothing |
 
 The controls, to be run by the agent exactly as they are. `P` is the full path of the program and `<id>` the delivery's id, both
 written out; `~/pc8` is the folder:

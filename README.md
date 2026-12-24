@@ -35,7 +35,7 @@ With normal permissions, Claude Code asks before each command. The panel shows o
 Bash(/home/ana/.local/share/craftar/communication/craftar-message read *)
 ```
 
-The plugin never writes it for you. Orca's own `orchestration check`, which the notice needs, gets no rule, and Claude Code asks once for each notice. Look that the command reads exactly `orca-ide orchestration check --terminal <id>`, and choose *Yes*, never *don't ask again*: with other arguments that command can send data out of this computer. Writing a draft or a reply asks too.
+The plugin never writes it for you. Orca's own `orchestration check`, which the notice needs, gets no rule, and Claude Code asks once for each notice. Look that the command reads exactly `orca-ide orchestration check --terminal <id>`, or `orca-ide orchestration check --run <id> --terminal <id>` for an agent that coordinates a Run of Orca, and choose *Yes*, never *don't ask again*: with other arguments that command can send data out of this computer. Writing a draft or a reply asks too.
 
 ## What stays outside
 
