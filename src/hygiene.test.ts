@@ -788,7 +788,8 @@ test('orca.log only in src/worker.ts', () => {
 })
 
 test('no relative import ending in .js or .ts in src/ or test-support/', () => {
-  const offenders = findBadImportExtensions(allSrcAndTestSupportFiles())
+  // protocol.test.ts holds imports as text, for rules of its own; the type check reads its real ones
+  const offenders = findBadImportExtensions(allSrcAndTestSupportFiles().filter((f) => f.path !== 'src/protocol.test.ts'))
   assert.deepEqual(offenders, [])
 })
 
