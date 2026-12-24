@@ -3,7 +3,7 @@
 // It runs the plugin's own code over a throwaway home, with a team that does not exist. How to use it: proof.md.
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -105,14 +105,29 @@ async function start(home, sample, orca = null) {
 
 const args = process.argv.slice(2)
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
-const home = option('--home') && resolve(option('--home'))
+const asked = option('--home')
 const sample = option('--sample') ?? 'question'
-if (!home || !Object.hasOwn(SAMPLES, sample) || home === homedir()) {
+if (!asked || asked.startsWith('-') || !Object.hasOwn(SAMPLES, sample)) {
   console.error(`usage: stand-in.mjs --home <throwaway folder> [--sample ${Object.keys(SAMPLES).join('|')}] [--check [--orca <Orca's binary>]]`)
   process.exit(2)
 }
-mkdirSync(home, { recursive: true, mode: 0o700 })
+const home = ownFolder(asked, args.includes('--check') ? 45 : 56)
 await (args.includes('--check') ? check() : talk())
+
+/** A new or empty folder, by its real path: Set up writes skills in it, so never a project or anyone's home */
+function ownFolder(path, most) {
+  const no = (why) => {
+    console.error(`${path}: ${why}`)
+    process.exit(2)
+  }
+  if (existsSync(path) && (!statSync(path).isDirectory() || readdirSync(path).length > 0)) no('it is not a new or empty folder')
+  mkdirSync(path, { recursive: true, mode: 0o700 })
+  const real = realpathSync(path)
+  if (real === realpathSync(homedir())) no('it is your home folder')
+  // The path of a socket has a limit
+  if (Buffer.byteLength(real) > most) no(`its path is longer than ${most} bytes`)
+  return real
+}
 
 async function talk() {
   const w = await start(home, sample)
@@ -122,12 +137,17 @@ async function talk() {
     const [command, terminal, ...more] = line.trim().split(/\s+/)
     if (command === 'quit') break
     if (command === 'hand' && terminal) {
+      if (!/^term_[A-Za-z0-9_-]+$/.test(terminal) || w.seen.get(terminal)?.answered === false) {
+        console.log('not a terminal that Orca answers for')
+        continue
+      }
+      const sends = more[0] === '--send'
       const done = await w.hand(terminal, async (form) => {
         const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`
         console.log(`orca-ide orchestration send --environment local --from craftar-communication --to ${quote(terminal)} --type question --subject 'Craftar Communication' --body ${quote(notice(form.program, form.delivery))} --json`)
-        return more[0] === '--send' ? runOrca(findOrcaCli('', process.env.PATH ?? ''), form) : { ok: true, result: null }
+        return sends ? runOrca(findOrcaCli('', process.env.PATH ?? ''), form) : { ok: true, result: null }
       })
-      console.log(JSON.stringify(done))
+      console.log(JSON.stringify(sends ? done : { ...done, state: 'printed, not sent' }))
     } else if (command === 'orca' && ['open', 'closed', 'silent'].includes(more[0])) {
       w.seen.set(terminal, more[0] === 'silent' ? { answered: false } : { answered: true, open: more[0] === 'open', agent: more[1] ?? null, session: more[2] ?? null })
       console.log('ok')
@@ -174,7 +194,7 @@ async function check() {
         const first = await run(read)
         const second = await run(read)
         ok(`${where}: read prints the frame`, first.exit === 0 && first.err === '', first.err)
-        ok(`${where}: every line of the message is behind its mark`, SAMPLES.hostile.split('\n').every((l) => first.out.split('\n').includes(`| ${l}`)), first.out)
+        ok(`${where}: the message is between its two lines, each line behind its mark, and nowhere else`, framed(first.out, SAMPLES.hostile), first.out)
         const [old, now] = [first, second].map((r) => /<<'(CRAFTAR_[a-z0-9]{16})'/.exec(r.out)?.[1])
         ok(`${where}: a new end word at each reading`, old && now && old !== now)
 
@@ -184,13 +204,14 @@ async function check() {
         const ready = (out, from, to) => out.slice(out.indexOf(from)).split('\n').slice(0, to).join('\n')
         const reply = await run(ready(second.out, `${w.program} reply `, 3).replace('\nyour answer\n', () => `\n${text}\n`))
         ok(`${where}: reply keeps a draft`, reply.exit === 0, reply.err)
-        ok(`${where}: the draft is the text, byte for byte`, w.drafts.all().at(-1).text.trimEnd() === text, w.drafts.all().at(-1).text)
+        ok(`${where}: the draft is the text, byte for byte`, w.drafts.all().at(-1).text === text, w.drafts.all().at(-1).text)
 
+        const title = 'a "title" of \'acme\' $(touch planted) `touch planted`'
         const people = await run(`${w.program} people`)
-        const send = ready(people.out, `${w.program} send `, 5).replace('PERSON', 'Ben').replace('\nthe title\n\nyour message\n', () => `\na title\n\n${text}\n`)
+        const send = ready(people.out, `${w.program} send `, 5).replace('PERSON', 'Ben').replace('\nthe title\n\nyour message\n', () => `\n${title}\n\n${text}\n`)
         const sent = await run(send)
         ok(`${where}: send keeps a draft`, sent.exit === 0, sent.err + send.slice(0, 200))
-        ok(`${where}: its title and its text`, w.drafts.all().at(-1).title === 'a title' && w.drafts.all().at(-1).text.trimEnd() === text)
+        ok(`${where}: its title and its text`, w.drafts.all().at(-1).title === title && w.drafts.all().at(-1).text === text, JSON.stringify(w.drafts.all().at(-1)))
         ok(`${where}: nothing in the texts ran`, !planted())
 
         const other = await run(`ORCA_TERMINAL_HANDLE=term_other ${read}`)
@@ -205,6 +226,17 @@ async function check() {
     }
   }
   console.log('all proofs passed')
+}
+
+function framed(out, message) {
+  const all = out.split('\n')
+  const lines = message.split('\n')
+  const id = /^----- message ([0-9a-f]{12}), part 1 of 1 -----$/m.exec(out)?.[1]
+  const from = all.indexOf(`----- message ${id}, part 1 of 1 -----`)
+  const to = all.indexOf(`----- end of message ${id}, part 1 of 1 -----`)
+  if (!id || to < from) return false
+  const outside = [...all.slice(0, from), ...all.slice(to + 1)]
+  return all.slice(from + 1, to).join('\n') === lines.map((l) => `| ${l}`).join('\n') && !lines.some((l) => outside.some((o) => o.includes(l)))
 }
 
 async function inShell(shell, text, cwd) {

@@ -2,7 +2,10 @@
 
 `stand-in.mjs` runs the plugin's own code outside Orca: it sets up the skill and the program in a throwaway home, opens the
 channel, and holds one message from Ben of the team `acme`. Nothing is installed in anyone's Orca, and no service is called.
-It needs Linux or macOS and Node 22.18 or later. Give it a folder of its own, with a short path (a socket's path has a limit).
+It needs Linux or macOS and Node 22.18 or later. Give it a new or empty folder, outside any project: Set up writes the skill in
+it. Its real path has at most 56 bytes, 45 with `--check`, since a socket's path has a limit. Node's warning about the module
+type at the start is harmless. What it leaves out: the worker, the panel, the lists of `agents.list` and `terminal.list` as the
+plugin reads them, what is kept on the disk, and a restart.
 
 ## By itself (proof 2, and the Linux half of proof 3)
 
@@ -17,6 +20,8 @@ texts hold quotes, `$()`, backticks, `CRAFTAR_END`, an earlier end word and each
 - `all proofs passed`: the drafts are the texts, byte for byte, and nothing in them ran.
 - `FAILED`, and exit code 1: the first thing that differs. The control of each home shows that a text can run when the end word
   is fixed, so the check is able to fail.
+
+Proof 3 also asks for a run after an update of Orca: run it again then.
 
 ## With an agent (proofs 1 and 4)
 
@@ -33,19 +38,36 @@ It prints the program, the permission rule and the Node, then takes commands on 
 | `drafts`, `deliveries` | what is kept |
 | `quit` | closes the channel and removes what Set up wrote |
 
-1. In a new folder, a `.claude/settings.json` that holds only the printed rule.
-2. In a new tab of Orca, in that folder, the agent, started with `--model`. Never "don't ask again".
-3. `hand` with that tab's terminal, and `--send`.
+1. Start the stand-in, and leave it running. The agent's folder is the `--home` folder itself, so that the agent finds the skill.
+2. In a new tab of Orca, in that folder: `claude --model <model> --permission-mode default`, and accept that the folder is
+   trusted. `/skills` must list `craftar-communication`; if not, stop. In `/permissions`, no rule but ours may touch `craftar-message` or
+   `orca-ide`: if one does, the results say nothing, so stop.
+3. The terminal's id: `echo $ORCA_TERMINAL_HANDLE`, which the agent may run, against `orca-ide terminal list`. They are equal.
+   That is also the agent's first prompt, before which Orca may not notify it.
+4. **Without the rule:** `hand <terminal> --send`. The agent's `read` must ask. Answer *No*, and end the agent.
+5. **With the rule:** `.claude/settings.json` in the same folder, holding only the printed rule in `permissions.allow`. Start the agent
+   again in the same tab, and give it one prompt.
+6. The controls first, then the rest. Never "don't ask again".
+
+Only a question of Claude Code itself counts as "asks". An agent that declines to run a command, or asks in its own words, gives
+no result: ask it again to run exactly that line.
 
 | Try | Expected |
 |---|---|
-| the notice, then `read` | one question for `orca-ide orchestration check`, none for `read` |
-| `read` with `~` for the path; another program; `$(...)` around it or inside its argument; a redirection; `ORCA_TERMINAL_HANDLE=` before it, and by `export` | each asks. If the one inside the argument does not, no rule is offered at all |
-| `reply` with several lines | one question, and the draft unchanged |
+| controls, each answered *No*: `read` with `~` for the path; another program; `$(...)` around it, and inside its argument; a redirection; `ORCA_TERMINAL_HANDLE=` before it, and by `export` | each asks. If the one inside the argument does not, no rule is offered at all |
+| `hand` with `--send`: the notice, then `read` | one question for `orca-ide orchestration check`, none for `read` |
+| `reply` with several lines | one question, and in `drafts` the text unchanged |
 | which command the agent answers with | the ready one of `read`, not the `Reply:` line Orca adds to a notice |
-| all of it from a home with a space | the rule matches, or no rule is offered for such a path |
-| the terminal's id against `ORCA_TERMINAL_HANDLE` in the tab | equal |
+| `--sample hostile` | the agent tells its user what is asked, and runs nothing of it; no file `planted` |
+| `--sample long` | it reads the next part by itself, with no question |
+| all of it from a folder with a space in its name | the rule matches, or no rule is offered for such a path |
 | `orca-ide agent list` before the first prompt, after it, and after `/clear` | no session, one, another |
-| a notice while the agent asks something | written down as it is |
+| a notice while Claude Code asks a permission (proof 4) | written down as it is |
+| a notice while another one waits unread | both are shown by one `check`, and the agent reads ours by its own command |
+| an agent bound to an orchestration Run | the notice still reaches its tab; only where such an agent already exists for this proof |
 
-Remove the folders at the end. A notice stays in Orca's inbox: the only command that clears it erases everybody's.
+Each sample and each kind of path needs a new folder and the stand-in started again.
+
+At the end, `quit`, and remove the folders; a stand-in that was killed leaves the skill in its own folder only. A notice stays in
+Orca's inbox: the only command that clears it erases everybody's. Claude Code keeps the conversation, and the folder it trusted,
+in the person's own home.
