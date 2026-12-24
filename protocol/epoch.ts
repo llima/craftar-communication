@@ -1,0 +1,77 @@
+// Epoch creation and opening
+
+import { Refused } from './refused'
+import { type Bytes } from './bytes'
+import { type BoxKey } from './crypto'
+import { type Epoch } from './log'
+import { keyCheck, wrapForBox, openBox, packKeys, unpackKeys, aad, recoveryKeys, type BoxWrap } from './keys'
+
+export type MakeEpochParams = {
+  team: string | 'genesis'
+  number: number
+  key: Bytes
+  keys: (Bytes | null)[]
+  machines: { id: string; box: string }[]
+  recoveryBox: string
+  random: (n: number) => Bytes
+}
+
+export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
+  const check = await keyCheck(p.key, p.number)
+  
+  const wraps: ({ machine: string } & BoxWrap)[] = []
+  for (const m of p.machines) {
+    const machineAad = aad.machine(p.team, p.number, m.id)
+    const eph = p.random(32)
+    const nonce = p.random(12)
+    const wrap = await wrapForBox(m.box, p.key, machineAad, eph, nonce)
+    wraps.push({ machine: m.id, ...wrap })
+  }
+  
+  const recoveryAad = aad.recovery(p.team, p.number)
+  const allKeys = [...p.keys, p.key]
+  const keyList = packKeys(allKeys)
+  const recoveryEph = p.random(32)
+  const recoveryNonce = p.random(12)
+  const recoveryWrap = await wrapForBox(p.recoveryBox, keyList, recoveryAad, recoveryEph, recoveryNonce)
+  
+  return { number: p.number, check, wraps, recoveryWrap }
+}
+
+export async function openEpoch(
+  own: BoxKey,
+  machine: string,
+  team: string | 'genesis',
+  e: Epoch
+): Promise<Bytes | null> {
+  const wrap = e.wraps.find(w => w.machine === machine)
+  if (!wrap) return null
+  
+  const machineAad = aad.machine(team, e.number, machine)
+  try {
+    const key = await openBox(own, wrap, machineAad)
+    if (key.length !== 32) return null
+    const check = await keyCheck(key, e.number)
+    if (check !== e.check) return null
+    return key
+  } catch {
+    return null
+  }
+}
+
+export async function openRecovery(
+  first20: Uint8Array,
+  team: string | 'genesis',
+  e: Epoch,
+  checks: string[]
+): Promise<(Bytes | null)[]> {
+  const rk = await recoveryKeys(first20)
+  const recoveryAad = aad.recovery(team, e.number)
+  try {
+    const keyList = await openBox(rk.box, e.recoveryWrap, recoveryAad)
+    return await unpackKeys(keyList, checks)
+  } catch (err) {
+    if (err instanceof Refused) return checks.map(() => null)
+    throw err
+  }
+}

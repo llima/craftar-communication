@@ -16,6 +16,26 @@ import {
   unpackKeys
 } from '../keys'
 import { signPayload, verifyPayload, readPayload } from '../signed'
+import {
+  writeCode,
+  readCode,
+  codeHash,
+  writeRecovery,
+  readRecovery,
+  matchesTeam
+} from '../codes'
+import {
+  applyRecord,
+  readRecord,
+  openInvites,
+  type LogState
+} from '../log'
+import {
+  makeEpoch,
+  openEpoch,
+  openRecovery
+} from '../epoch'
+import { FRAME_BYTES } from '../limits'
 
 export type Case = { file: string; name: string; run(): Promise<void> }
 
@@ -25,10 +45,12 @@ type VectorCase = {
   in: Record<string, unknown>
   out?: Record<string, unknown>
   refuse?: Reason
+  at?: number
 }
 
 type VectorFile = {
   actors?: Record<string, unknown>
+  records?: unknown[]   // log.json: a number in a chain is a place here
   cases: VectorCase[]
 }
 
@@ -59,7 +81,58 @@ function expandValue(v: unknown): unknown {
   return result
 }
 
-function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
+// the place in its chain of a record that was refused
+const refusedAt = new WeakMap<Refused, number>()
+
+function deepFreeze<T>(v: T): T {
+  if (v !== null && typeof v === 'object') {
+    Object.freeze(v)
+    Object.values(v).forEach(deepFreeze)
+  }
+  return v
+}
+
+// the same JSON whatever the order of the fields
+function sorted(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sorted)
+  if (v === null || typeof v !== 'object') return v
+  return Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sorted(x)]))
+}
+
+async function largeEpoch(persons: number, machines: number, epochs: number): Promise<unknown> {
+  const bytes = (kind: number, n: number, length: number) => {
+    const b = new Uint8Array(length)
+    b.set([kind, n >> 8, n & 255])
+    return b
+  }
+  const id = (kind: number, n: number) => toB64(bytes(kind, n, 16))
+  const signer = await signKey(bytes(9, 0, 32))
+  const rows: LogState['machines'] = []
+  for (let n = 0; n < machines; n++) {
+    const box = await boxKey(bytes(3, n, 32))
+    rows.push({ id: id(2, n), person: id(1, n % persons), label: 'Computer', sign: n === 0 ? signer.pub : `key ${n}`, box: box.pub, invite: null, from: 1, to: null })
+  }
+  const recovery = await boxKey(bytes(4, 0, 32))
+  const zeros = toB64(new Uint8Array(32))
+  const state: LogState = {
+    team: zeros, teamName: 'Acme', seq: epochs, hash: zeros, retentionDays: 365, deleted: false,
+    recoveryKeys: { sign: 'recovery sign', box: recovery.pub },
+    epochs: Array.from({ length: epochs }, (_, i) => ({ number: i + 1, seq: i + 1, check: zeros })),
+    persons: Array.from({ length: persons }, (_, n) => ({ id: id(1, n), name: 'Acme', role: 'owner' as const, from: 1, to: null })),
+    machines: rows, invites: [], usedKeys: []
+  }
+  let drawn = 0
+  const epoch = await makeEpoch({
+    team: zeros, number: epochs + 1, key: bytes(5, 0, 32), keys: Array.from({ length: epochs }, () => null),
+    machines: rows, recoveryBox: recovery.pub, random: n => bytes(6, drawn++, n)
+  })
+  const record = await signPayload('log', signer, { v: 1, type: 'rekey', team: zeros, seq: epochs + 1, prev: zeros, at: '2026-01-05T10:00:00Z', by: id(2, 0), epoch })
+  const after = await applyRecord(state, record)
+  const frame = JSON.stringify({ type: 'append', ref: 'x'.repeat(64), record })
+  return { accepted: after.state.epochs.length === epochs + 1, fits: new TextEncoder().encode(frame).length < FRAME_BYTES }
+}
+
+async function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
   switch (op) {
     case 'b64': {
       const text = input['text'] as string
@@ -222,6 +295,106 @@ function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
       const pub = input['pub'] as string
       return checkBoxPub(pub).then(() => ({}))
     }
+    case 'writeCode': {
+      const kind = input['kind'] as 'team' | 'owner' | 'invite' | 'machine'
+      const secret = fromB64(input['secret'] as string)
+      if (kind === 'team' || kind === 'owner') {
+        return writeCode({ kind, secret }).then(code => ({ code }))
+      } else {
+        const team = input['team'] as string
+        const invite = input['invite'] as string
+        return writeCode({ kind, team, invite, secret }).then(code => ({ code }))
+      }
+    }
+    case 'readCode': {
+      const code = input['code'] as string
+      return readCode(code).then(c => {
+        if (c.kind === 'team' || c.kind === 'owner') {
+          return { kind: c.kind, secret: toB64(c.secret) }
+        } else {
+          const cc = c as { kind: 'invite' | 'machine'; team: string; invite: string; secret: import('../bytes').Bytes }
+          return { kind: cc.kind, team: cc.team, invite: cc.invite, secret: toB64(cc.secret) }
+        }
+      })
+    }
+    case 'codeHash': {
+      const secret = fromB64(input['secret'] as string)
+      return codeHash(secret).then(hash => ({ hash }))
+    }
+    case 'writeRecovery': {
+      const first20 = fromB64(input['first20'] as string)
+      const team = input['team'] as string
+      return Promise.resolve({ code: writeRecovery(first20, team) })
+    }
+    case 'readRecovery': {
+      const code = input['code'] as string
+      const result = readRecovery(code)
+      return Promise.resolve({ first20: toB64(result.first20), teamStart: toB64(result.teamStart) })
+    }
+    case 'matchesTeam': {
+      const teamStart = fromB64(input['teamStart'] as string)
+      const team = input['team'] as string
+      return Promise.resolve({ matches: matchesTeam(teamStart, team) })
+    }
+    case 'chain': {
+      const records = input['records'] as unknown[]
+      let state: LogState | null = null
+      for (const [i, r] of records.entries()) {
+        try {
+          const before: LogState | null = state && deepFreeze(state)   // applyRecord never changes the state it is given
+          state = (await applyRecord(before, r)).state
+        } catch (e) {
+          if (e instanceof Refused) refusedAt.set(e, i + 1)
+          throw e
+        }
+      }
+      return { state }
+    }
+    case 'readRecord': {
+      const { record, hash, bytes } = await readRecord(input['record'])
+      return { record, hash, bytes: toB64(bytes) }
+    }
+    case 'makeEpoch': {
+      const team = input['team'] as string
+      const number = input['number'] as number
+      const key = fromB64(input['key'] as string)
+      const keys = (input['keys'] as (string | null)[]).map(k => k ? fromB64(k) : null)
+      const machines = input['machines'] as { id: string; box: string }[]
+      const recoveryBox = input['recoveryBox'] as string
+      const randomBytes = fromB64(input['random'] as string)
+      let offset = 0
+      const random = (n: number) => {
+        const result = randomBytes.slice(offset, offset + n)
+        offset += n
+        return result
+      }
+      const epoch = await makeEpoch({ team, number, key, keys, machines, recoveryBox, random })
+      return Promise.resolve({ epoch })
+    }
+    case 'openEpoch': {
+      const boxSecret = fromB64(input['box'] as string)
+      const machine = input['machine'] as string
+      const team = input['team'] as string
+      const epoch = input['epoch'] as Parameters<typeof openEpoch>[3]
+      const own = await boxKey(boxSecret)
+      const result = await openEpoch(own, machine, team, epoch)
+      return Promise.resolve({ key: result ? toB64(result) : null })
+    }
+    case 'openRecovery': {
+      const first20 = fromB64(input['first20'] as string)
+      const team = input['team'] as string
+      const epoch = input['epoch'] as Parameters<typeof openRecovery>[2]
+      const checks = input['checks'] as string[]
+      const keys = await openRecovery(first20, team, epoch, checks)
+      return Promise.resolve({ keys: keys.map(k => k ? toB64(k) : null) })
+    }
+    case 'openInvites': {
+      const state = input['state'] as LogState
+      const invites = openInvites(state)
+      return Promise.resolve({ invites })
+    }
+    case 'largeEpoch':
+      return largeEpoch(input['persons'] as number, input['machines'] as number, input['epochs'] as number)
     default:
       throw new Error(`unknown op: ${op}`)
   }
@@ -230,7 +403,7 @@ function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
 export function cases(load: (file: string) => unknown): Case[] {
   const result: Case[] = []
 
-  const files = ['encoding.json', 'keys.json']
+  const files = ['encoding.json', 'keys.json', 'codes.json', 'log.json']
   for (const file of files) {
     const data = load(file) as VectorFile
     for (const c of data.cases) {
@@ -239,6 +412,9 @@ export function cases(load: (file: string) => unknown): Case[] {
         name: c.name,
         async run() {
           const input = expandValue(c.in) as Record<string, unknown>
+          if (c.op === 'chain') {
+            input['records'] = (input['records'] as unknown[]).map(r => (typeof r === 'number' ? data.records![r] : r))
+          }
           if (c.refuse !== undefined) {
             try {
               await runOp(c.op, input)
@@ -248,6 +424,9 @@ export function cases(load: (file: string) => unknown): Case[] {
                 if (e.reason !== c.refuse) {
                   throw new Error(`expected ${c.refuse}, got ${e.reason}`)
                 }
+                if (refusedAt.get(e) !== c.at) {
+                  throw new Error(`expected the refusal at ${c.at}, got ${refusedAt.get(e)}`)
+                }
               } else {
                 throw e
               }
@@ -255,7 +434,7 @@ export function cases(load: (file: string) => unknown): Case[] {
           } else {
             const got = await runOp(c.op, input)
             const expected = expandValue(c.out)
-            if (JSON.stringify(got) !== JSON.stringify(expected)) {
+            if (JSON.stringify(sorted(got)) !== JSON.stringify(sorted(expected))) {
               throw new Error(
                 `mismatch:\n  got: ${JSON.stringify(got)}\n  expected: ${JSON.stringify(expected)}`
               )
