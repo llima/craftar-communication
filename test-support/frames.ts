@@ -1,0 +1,173 @@
+// What the worker answers in each frame of the panel, `acme` data only, and what the person presses to reach it.
+// `layout.mjs` draws them in a real Chrome. Loaded by a page: it imports types only.
+
+import type { Rows, RowView, Talk } from '../src/requests'
+import type { Counts, DraftView, FoundView, GoneView, HandView, Inbox, Notice, NoticeKind, Sent, SetupView, TeamView, View, Who } from '../src/view'
+
+export type Frame = {
+  view: Partial<View>
+  /** The text of every message, and the agents of every list */
+  text?: string
+  rows?: Rows
+  history?: { items: FoundView[]; before: number | null; say: string | null }
+  talk?: Talk
+  changes?: { seq: number; at: string; type: string; text: string | null; by: string | null }[]
+  /** Pressed in turn, by the words on them. `>` : inside the row that begins with the words before it. */
+  press?: string[]
+  /** Put in the fields, in their order */
+  type?: string[]
+  /** What the view turns into after that */
+  then?: Partial<View>
+  /** Scrolled to its end */
+  end?: true
+}
+
+const Q = 'Hi Ben, which status does the API return for an unpaid invoice older than 30 days? We need it for the shop\u2019s reminder.'
+const A = 'It returns "overdue". The field due_since holds the date it became overdue.'
+const T = 'Status of an unpaid invoice'
+const LONG = 'The reminder job of acme-shop fails for some invoices. This is what we see:\n\n1. The job reads every invoice older than 30 days.\n2. It asks the API for the status of each one.\n3. For 12 of them the API answers with no status.\n\nInvoices of the test account:\nacme-0101\nacme-0102\nacme-0107\nacme-0110\nacme-0113\n\nCan you check whether the API skips invoices with two payments?'
+const KEEPS = ' Craftar Communication keeps trying.'
+const RULE = 'Bash(/home/ana/.local/share/craftar/communication/craftar-message read *)'
+const FOLDERS = ['~/.claude/skills/craftar-communication', '~/.agents/skills/craftar-communication', '~/.local/share/craftar/communication']
+
+const at = (h: number, m: number) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString() }
+const day = (month: number, d: number, h = 10) => new Date(new Date().getFullYear(), month - 1, d, h, 42).toISOString()
+const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString()
+const P = (name: string, short: string | null = null): Who => ({ id: name, name, short })
+const counts = (lines = 1): Counts => ({ lines, characters: 9, bytes: 9 })
+const none = { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 }
+
+const draft = (o: Partial<DraftView> = {}): DraftView => ({ id: 'd1', to: P('Ben'), reply: false, title: T, by: 'COORDINATOR in acme-shop', counts: counts(), why: null, canSend: true, until: null, ...o })
+const hand = (o: Partial<HandView> = {}): HandView => ({ id: 'm1', from: P('Ana'), title: T, at: at(10, 42), counts: counts(), closed: null, orphan: null, alike: null, reply: false, failed: null, ...o })
+const agent = (where: string, o: Partial<RowView> = {}): RowView => ({ terminal: 't ' + where + (o.state ?? ''), name: 'COORDINATOR', where, state: 'idle', since: null, coordinator: true, off: null, press: 'p', ...o })
+const list = (...rows: RowView[]): Rows => ({ rows, chosen: null, gone: null, cut: false })
+const sent = (id: string, o: Partial<Sent> = {}): Sent => ({ conversation: id, person: P('Ben'), title: T, state: 'delivered', at: at(10, 42), ...o })
+const found = (id: string, o: Partial<Sent> = {}): FoundView => ({ ...sent(id, o), id, receivedAt: at(10, 42), event: 1 })
+const notice = (kind: NoticeKind, text: string, o: Partial<Notice> = {}): Notice => ({ id: kind, kind, title: null, text, more: null, act: null, press: null, code: null, ...o })
+
+export const READY: SetupView = { state: 'ready', hand: true, node: '/usr/bin/node', folders: FOLDERS, notes: [], rule: RULE, card: null, press: 'x' }
+const NOT_SET: SetupView = { ...READY, state: 'none', hand: false, rule: null }
+const EMPTY: Inbox = { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: none }
+
+type Person = TeamView['people'][number]
+const computer = (id: string, label = 'Computer 1') => ({ id, label, press: 'p', typed: false, pending: null })
+const someone = (name: string, o: Partial<Person> = {}): Person => ({ who: P(name), me: false, role: 'member', since: null, pending: null, computers: [computer(name + '1')], press: { role: 'r', remove: 'x', code: 'c' }, removeTyped: false, ...o })
+const ana = someone('Ana', { me: true, role: 'owner', computers: [computer('a1', 'Office'), computer('a2', 'Laptop')] })
+const TEAM: TeamView = {
+  owner: true, oneOwner: false, retentionDays: 365, busy: false, people: [ana, someone('Ben'), someone('Cora', { computers: [] })],
+  computers: [{ ...computer('a1', 'Office'), here: true }, { ...computer('a2', 'Laptop'), here: false }], invites: [],
+  press: { invite: 'i', addComputer: 'a', recovery: 'r', retention: 't', deleteTeam: 'd' },
+}
+const invite = (o: Partial<TeamView['invites'][number]> = {}): TeamView['invites'][number] => ({ id: 'i1', kind: 'member', person: null, until: hours(48), code: 'EXAMPLE-INVITE-0000-0000-0000', press: 'p', ...o })
+const CHANGES = [['Cora joined', 'invited by Ana'], ['Ben has a new computer', 'code from Ben'], [null, null], ['Ben is now an owner', 'by Ana']].map(([text, by], i) => ({ seq: 9 - i, at: day(12, 24 - i, 9), type: 'x', text, by }))
+const FOUND: NonNullable<Frame['history']> = {
+  items: [
+    found('c1', { state: 'answered', at: day(12, 24) }), found('c2', { title: 'Colours of the new shop', person: P('Cora'), at: day(12, 20) }),
+    found('c3', { title: 'Invoices with no status, and what the reminder should say', person: P('Ben', '7kq2'), state: 'received', at: day(11, 8) }), found('c4', { title: null, state: 'sent', at: day(11, 2) }),
+  ],
+  before: null, say: null,
+}
+const item = (o: Partial<Talk['items'][number]> = {}): Talk['items'][number] => ({ id: 'm1', mine: true, from: P('Ana'), at: day(12, 24), counts: counts(), closed: null, read: null, canHand: false, press: 'd', ...o })
+const TALK: Talk = { title: T, person: P('Ben'), state: 'answered', more: false, say: null, items: [item(), item({ id: 'm2', mine: false, from: P('Ben'), at: day(12, 24, 11), read: 'COORDINATOR in acme-api', canHand: true, press: null })] }
+
+const inbox = (i: Partial<Inbox>, o: Partial<Frame> = {}): Frame => ({ ...o, view: { inbox: { ...EMPTY, ...i }, count: (i.drafts?.length ?? 0) + (i.toHand?.length ?? 0), ...o.view } })
+const told = (n: Notice, view: Partial<View> = {}): Frame => ({ view: { notices: [n], ...view } })
+const setup = (s: Partial<SetupView>): Frame => ({ view: { setup: { ...READY, ...s } } })
+const past = (press: string[] = [], o: Partial<Frame> = {}): Frame => ({ view: {}, history: FOUND, talk: TALK, ...o, press: ['History', ...press] })
+const team = (t: Partial<TeamView> = {}, press: string[] = [], o: Partial<Frame> = {}): Frame => ({ changes: CHANGES, ...o, press: ['Team', ...press], view: { team: { ...TEAM, ...t }, ...o.view } })
+const out = (screen: View['screen'], o: Partial<View> = {}): Partial<View> => ({ screen, teamName: null, online: false, inbox: null, team: null, ...o })
+const enter = (o: Partial<NonNullable<View['enter']>> = {}) => out('enter', { enter: { waiting: null, text: null, stopped: null, ...o } })
+const gone = (o: Partial<GoneView> = {}) => out('gone', { teamName: 'acme', gone: { how: 'removed', by: 'Ana', at: day(12, 24, 14), erased: false, press: 'g', ...o } })
+const JOINING = { waiting: 'join' as const, text: 'You are not in the team yet. You do not need to paste the code again.' + KEEPS }
+
+/** In every place where a person, or another computer, chooses the words */
+const BAD = '<img src=x onerror=alert(1)><b>x</b>'
+const bad = P(BAD, '7kq2')
+
+export const FRAMES: Record<string, Frame> = {
+  'inbox empty': inbox({}),
+  'inbox send': inbox({ drafts: [draft()] }),
+  'inbox choose an agent': inbox({ toHand: [hand()] }, { rows: list(agent('acme-api', { since: at(9, 12) }), agent('acme-api', { state: 'working', since: at(10, 5) }), agent('acme-docs'), agent('acme-shop', { state: 'none', off: 'Orca cannot notify it. Turn on agent status in Orca\'s settings.' })) }),
+  'inbox long draft': inbox({ drafts: [draft({ title: 'Invoices with no status', counts: counts(16) })] }, { text: LONG }),
+  'inbox edit': inbox({ drafts: [draft()] }, { press: ['Edit'] }),
+  'inbox offline': inbox({ leaving: [{ id: 'l', to: P('Ben'), title: T, pressedAt: at(10, 42), canCancel: true }], toHand: [hand({ from: P('Ben'), at: at(10, 31) })] },
+    { text: A, rows: { ...list(agent('acme-shop')), chosen: 't acme-shop' }, view: { online: false, notices: [notice('offline', 'Offline. Trying again on its own.')] } }),
+  'inbox coordinator closed': inbox({ toHand: [hand({ from: P('Ben'), at: at(10, 44) })] }, { text: A, rows: { ...list(agent('acme-api'), agent('acme-docs', { state: 'working' })), gone: 'acme-shop' } }),
+  'inbox delivered, not read': inbox({ withAgents: [{ id: 'a', from: P('Ana'), title: T, where: 'COORDINATOR in acme-api', note: 'That terminal has text you typed and did not send. The message goes in once you send or clear it.' }] }),
+  'inbox sent': inbox({ waiting: [sent('1', { title: 'Invoices with no status', state: 'sent', at: at(11, 20) }), sent('2', { person: P('Cora'), title: 'Colours of the new shop', at: at(11, 2) })], today: [sent('3', { state: 'answered', at: at(10, 44) })] }),
+  'inbox refused': told(notice('refused', 'A message was refused at 11:31. It could not be proved that someone in your team wrote it, so its text is not shown.', { act: 'dismiss' })),
+  'inbox no key': inbox({ toHand: [hand({ closed: 'This computer does not hold the key of this message yet. It opens by itself when the key arrives.' })] }),
+  'inbox names alike': inbox({ toHand: [hand({ from: P('Ana', '7kq2'), alike: 'Two people in your team have names that look like Ana. This is the one who joined on 24 Dec.' })] }, { rows: list(agent('acme-api')) }),
+  'inbox agent waits': inbox({ toHand: [hand()] }, { rows: list(agent('acme-api', { since: at(9, 12) }), agent('acme-docs', { state: 'waits', off: 'Answer its question first.' })) }),
+  'inbox not set up': inbox({ toHand: [hand()] }, { view: { setup: NOT_SET }, rows: list(agent('acme-api', { off: 'Your agents cannot read messages yet.' })) }),
+  'inbox not read in 24 hours': inbox({ toHand: [hand({ failed: 'COORDINATOR in acme-api did not read it in 24 hours. Choose again.' })] }, { rows: list(agent('acme-api')) }),
+  'card set up': setup({ state: 'none', card: 'setup' }),
+  'card rule': setup({ card: 'rule' }),
+  'card update': setup({ card: 'update' }),
+  'card nothing written': setup({ card: 'setup', notes: [{ path: FOLDERS[0], why: 'Another program put a folder there.', folder: true }] }),
+  'two Orcas': told(notice('other_orca', 'Another Orca on this computer already serves your agents. Hand messages over from there.')),
+
+  'history': past(),
+  'history empty': past([], { history: { items: [], before: null, say: null } }),
+  'history too many requests': past([], { history: { items: [], before: null, say: 'Too many requests. Try again at 11:20.' } }),
+  'conversation': past([T]),
+  'conversation hand over again': past([T, 'Hand over again'], { rows: list(agent('acme-api', { since: at(9, 12) }), agent('acme-docs', { state: 'working', since: at(10, 5) })) }),
+  'conversation delete': past([T, 'Delete for both']),
+  'conversation delete, long': past([T, 'Delete for both'], { text: LONG }),
+  'conversation delete, not done': past([T, 'Delete for both'], { view: { team: { ...TEAM, busy: true }, notices: [notice('pending', 'This message is not deleted yet. Ben still has it.' + KEEPS)] } }),
+
+  'team': team(),
+  'team, its end': team({}, [], { end: true }),
+  'team one owner': team({ oneOwner: true }),
+  'team member': team({ owner: false, people: [someone('Ben', { role: 'owner', press: null }), someone('Ana', { me: true, press: null })] }),
+  'team invitation': team({ invites: [invite()] }),
+  'team invitation, restarted': team({ invites: [invite({ code: null, until: hours(30) })] }),
+  'team own computer': team({ invites: [invite({ kind: 'machine', person: P('Ana'), until: hours(0.2) })] }),
+  'person': team({}, ['Ben']),
+  'person with no computer': team({}, ['Cora']),
+  'person with a code': team({ invites: [invite({ kind: 'machine', person: P('Cora'), until: hours(47) })] }, ['Cora']),
+  'ask remove': team({ people: [ana, someone('Ben')] }, ['Remove']),
+  'ask remove an owner': team({ people: [ana, someone('Ben', { role: 'owner', removeTyped: true })] }, ['Remove']),
+  'ask make owner': team({}, ['Ben', 'Make owner']),
+  'ask retention': team({}, ['Change'], { type: ['90'] }),
+  'ask recovery code': team({}, ['Change the recovery code']),
+  'ask delete team': team({}, ['Delete team']),
+  'team not done': team({ busy: true, people: [ana, someone('Ben', { pending: 'still in the team' })] }, [], { view: { notices: [notice('pending', 'Ben is not removed yet. Ben is still in the team and can still read new messages.' + KEEPS)] } }),
+  'team new recovery code': team({}, [], { view: { notices: [
+    notice('recovery_code', 'Ben was an owner and may have the recovery code, so your team has a new one. The old one no longer works. Keep this one somewhere safe. It is shown only now.', { title: 'Ben was removed', act: 'saved', code: 'EXAMPLE-RECOVERY-0000-0000-0000' }),
+    notice('invites_cancelled', '1 open invitation stopped working. Invite that person again.', { act: 'dismiss' })] } }),
+  'team no agents\u2019 files': team({}, [], { end: true, view: { setup: NOT_SET } }),
+  'team files removed': team({}, ['Skill and program>Remove'], { end: true, then: { setup: NOT_SET } }),
+
+  'enter': { view: enter() },
+  'enter create': { view: enter(), type: ['EXAMPLE-CREATE-0000', 'acme', 'Ana'] },
+  'enter second computer': { view: enter(), type: ['EXAMPLE-MACHINE-0000'] },
+  'enter recover': { view: enter(), type: ['EXAMPLE-RECOVER-0000'] },
+  'enter waits': { view: enter(JOINING) },
+  'enter waits, typed': { view: enter(), type: ['EXAMPLE-INVITE-0000', 'Ben'], then: enter(JOINING) },
+  'enter recover waits': { view: enter({ waiting: 'recover', text: 'Your team is not recovered yet. Your lost computers are still on, and the old recovery code still works. Keep it.' + KEEPS }) },
+  'enter stopped': { view: enter({ stopped: 'This code no longer works. Ask for a new one.' }) },
+  'no key store': { view: out('no_store') },
+  'key store locked': { view: out('locked', { say: 'Offline. The key store of your system does not answer, so your messages cannot be read. Unlock it, then try again.' }) },
+  'service closed': { view: out('closed', { say: 'The service is not open yet. Update Craftar Communication when it is.' }) },
+  'team ready': told(notice('recovery_code', 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })),
+  'left': { view: gone() },
+  'left, its history': { view: gone(), press: ['Read the history'], history: FOUND },
+  'left, ask': { view: gone(), press: ['Delete this copy'] },
+  'not known': { view: gone({ how: 'unknown', by: null, at: null }) },
+  'deleted': { view: gone({ how: 'deleted', erased: true }) },
+  'update needed': told(notice('update', 'Your team uses something this version does not know. Update Craftar Communication in Orca\u2019s plugins to connect again. Nothing is lost.'), { online: false }),
+  'hidden change': told(notice('hidden_change', 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.', { act: 'check' })),
+  'two logs': told(notice('two_logs', 'Ben\u2019s computer and yours have two different histories of who belongs to the team. That message was refused. Compare with Ben, outside this app, before you send something private.')),
+  'bad key': told(notice('bad_key', 'The new team key that Ben made does not open here. You cannot read or send until an owner repairs it. Some messages written meanwhile may stay closed.', { act: 'repair', press: 'p', more: 'Only owners see this button.' })),
+  'restoring': told(notice('restoring', 'The service is restoring your team. You can read what is here. Messages you send leave when it is ready.', { more: 'For the operator, if asked: this computer has record 12, EXAMPLE-HASH' }), { online: false }),
+
+  'markup inbox': inbox({
+    drafts: [draft({ to: bad, title: BAD, by: BAD, why: BAD })], leaving: [{ id: 'l', to: bad, title: BAD, pressedAt: at(10, 42), canCancel: true }], toHand: [hand({ from: bad, title: BAD, alike: BAD, orphan: BAD, failed: BAD })],
+    withAgents: [{ id: 'a', from: bad, title: BAD, where: BAD, note: BAD }], waiting: [sent('1', { person: bad, title: BAD })], today: [sent('2', { person: bad, title: BAD })],
+  }, { text: BAD, rows: { ...list(agent(BAD, { name: BAD, off: BAD })), gone: BAD }, view: { teamName: BAD, notices: [notice('refused', BAD, { title: BAD, more: BAD })], setup: { ...READY, card: 'setup', folders: [BAD], node: BAD, notes: [{ path: BAD, why: BAD, folder: true }] } } }),
+  'markup history': past([], { history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null } }),
+  'markup conversation': past([BAD], { text: BAD, history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null }, talk: { ...TALK, title: BAD, person: bad, say: BAD, items: [item({ mine: false, from: bad, read: BAD, closed: BAD }), item({ id: 'm2' })] } }),
+  'markup team': team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)], pending: BAD })], computers: [{ ...computer('a1', BAD), here: true }], invites: [invite({ person: bad, kind: 'machine', code: BAD })] }, [], { changes: [{ seq: 1, at: day(12, 24), type: 'x', text: BAD, by: BAD }], view: { teamName: BAD } }),
+  'markup left': { view: { ...gone({ by: BAD }), teamName: BAD } },
+}
