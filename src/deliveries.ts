@@ -133,10 +133,10 @@ export class Deliveries {
     return made
   }
 
-  /** What Orca answered to the press made `at`; a later press of the same delivery is not touched */
+  /** What Orca answered to the press made `at`, with a reason when it still has to wait; a later press of the same delivery is not touched */
   async outcome(id: string, at: number, ok: boolean, reason: string | null): Promise<void> {
     const d = this.table.get(id)
-    if (d?.at === at) await this.table.put(id, { ...d, sent: ok ? 'sent' : 'failed', reason: ok ? null : reason })
+    if (d?.at === at) await this.table.put(id, { ...d, sent: ok ? 'sent' : 'failed', reason })
   }
 
   /** Whether it still holds, asked right before something is stored for it */
