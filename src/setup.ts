@@ -263,7 +263,8 @@ export class Setup {
       if (!its_) missing.push(run)
       else if (notes.length === 0) {
         if (!its_.isDirectory()) notes.push({ path: run, why: its_.isSymbolicLink() ? 'link' : 'folder' })
-        else if (openToOthers(its_, this.uid, null, false)) notes.push({ path: run, why: 'open' })
+        // The channel takes it only as Set up made it
+        else if (its_.uid !== this.uid || (its_.mode & 0o777) !== 0o700) notes.push({ path: run, why: 'open' })
       }
     } catch {
       notes.push({ path: this.home, why: 'disk' })
@@ -335,7 +336,8 @@ export class Setup {
       if (hash === null) return true
       return kind === 'update' && hash !== f.sha256 && recorded(f.path).some((r) => r.sha256 === hash)
     })
-    const others = (record?.files ?? []).filter((r) => !files.some((f) => f.path === r.path) && its(r.path))
+    // A path that a link now joins to one of these is that file, and is not kept apart
+    const others = (record?.files ?? []).filter((r) => its(r.path) && !files.some((f) => f.path === r.path || this.leads(f.path) === this.leads(r.path)))
     const entry = (f: File) => ({ path: f.path, sha256: f.sha256 })
     const folders = [...new Set([...(record?.folders ?? []), ...missing])]
 

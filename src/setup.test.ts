@@ -548,6 +548,7 @@ test('not ready, and no Hand over, once anything of it is open, leads away or ca
   const cases: [string, (w: Place) => unknown][] = [
     ['the folder of the program open', (w) => chmodSync(w.at(BASE), 0o777)],
     ['a folder of a skill open', (w) => chmodSync(w.at('.claude/skills'), 0o777)],
+    ['run that the channel would refuse', (w) => chmodSync(w.at(`${BASE}/run`), 0o755)],
     ['run open', (w) => chmodSync(w.at(`${BASE}/run`), 0o777)],
     ['run a file', (w) => (rmSync(w.at(`${BASE}/run`), { recursive: true }), writeFileSync(w.at(`${BASE}/run`), ''))],
     ['the folder of the program a link', (w) => (renameSync(w.at(BASE), join(w.top, 'out')), symlinkSync(join(w.top, 'out'), w.at(BASE)))],
@@ -615,4 +616,15 @@ test('Remove does not follow a folder that now leads away, and still knows it', 
   assert.ok(!existsSync(w.at(AGENTS)))
   assert.deepEqual(w.record!.files.map((f) => f.path), [w.at(`${CLAUDE}/SKILL.md`)])
   assert.equal(look.hand, false)
+})
+
+test('two skill folders joined by a link after Set up: Update still works', async (t) => {
+  const w = place(t)
+  await w.press()
+  rmSync(w.at('.claude/skills'), { recursive: true })
+  symlinkSync(w.at('.agents/skills'), w.at('.claude/skills'))
+  assert.equal((await w.make().check()).state, 'ready')
+  next(w)
+  const l = await w.press('update')
+  assert.deepEqual([l.state, l.notes], ['ready', []])
 })
