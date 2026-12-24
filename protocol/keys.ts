@@ -2,12 +2,10 @@
 
 import { Refused } from './refused'
 import { toB64, fromB64, type Bytes } from './bytes'
-import { hkdf, seal, open, boxKey, type BoxKey, type SignKey, signKey } from './crypto'
+import { hkdf, seal, open, boxKey, type BoxKey, type SignKey, signKey, PREFIX } from './crypto'
 
 export type Wrap = { nonce: string; ct: string }
 export type BoxWrap = { eph: string; nonce: string; ct: string }
-
-const PREFIX = 'craftar-communication/v1/'
 
 export async function keyCheck(k: Uint8Array, epoch: number): Promise<string> {
   const salt = new TextEncoder().encode(String(epoch))
@@ -62,14 +60,16 @@ export async function wrapForBox(
 }
 
 export async function openBox(own: BoxKey, w: BoxWrap, aad: string): Promise<Bytes> {
+  const ephRaw = fromB64(w.eph, 32)
+  const nonceRaw = fromB64(w.nonce, 12)
+  const ctRaw = fromB64(w.ct)
   const shared = await own.agree(w.eph)
-  const ephRaw = fromB64(w.eph)
-  const ownPubRaw = fromB64(own.pub)
+  const ownPubRaw = fromB64(own.pub, 32)
   const salt = new Uint8Array(64)
   salt.set(ephRaw, 0)
   salt.set(ownPubRaw, 32)
   const wrapKey = await hkdf(shared, salt, 'box-wrap')
-  return open(wrapKey, fromB64(w.nonce), fromB64(w.ct), aad)
+  return open(wrapKey, nonceRaw, ctRaw, aad)
 }
 
 export const aad = {

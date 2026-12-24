@@ -2,7 +2,7 @@
 // Never imports any file from protocol/
 // Run twice: same bytes. --check: writes nothing, exits 1 naming the first file that differs.
 
-import { createHash, createHmac, createCipheriv, createDecipheriv, generateKeyPairSync, sign, verify, diffieHellman, createPrivateKey, createPublicKey } from 'node:crypto'
+import { createHash, createHmac, createCipheriv, createDecipheriv, sign, verify, diffieHellman, createPrivateKey, createPublicKey } from 'node:crypto'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -423,10 +423,9 @@ function generateKeysJson() {
   cases.push({ name: 'signPub y=p not canonical invalid', op: 'signPub', in: { pub: toB64(yP) }, refuse: 'invalid' })
   const yP1 = Buffer.from('eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f', 'hex')
   cases.push({ name: 'signPub y=p+1 not canonical invalid', op: 'signPub', in: { pub: toB64(yP1) }, refuse: 'invalid' })
-  const yP2 = Buffer.from('efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f', 'hex')
-  // Actually p+2 in little endian
-  const yP2Correct = Buffer.from('efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f', 'hex')
-  cases.push({ name: 'signPub y=p+2 not canonical invalid', op: 'signPub', in: { pub: toB64(yP2Correct) }, refuse: 'invalid' })
+  // y = p+2 in little endian
+  const yP2 = Buffer.from('efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f', 'hex')
+  cases.push({ name: 'signPub y=p+2 not canonical invalid', op: 'signPub', in: { pub: toB64(yP2) }, refuse: 'invalid' })
 
   // y = 2, 7, 8 (on no point)
   const y2 = Buffer.alloc(32)

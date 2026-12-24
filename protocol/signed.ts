@@ -2,12 +2,11 @@
 
 import { Refused } from './refused'
 import { toB64, fromB64, utf8, readJson, type Bytes } from './bytes'
-import { verify, type SignKey } from './crypto'
+import { checkFields } from './text'
+import { verify, type SignKey, PREFIX } from './crypto'
 
 export type Signed = { payload: string; sig: string }
 export type Kind = 'log' | 'message' | 'auth'
-
-const PREFIX = 'craftar-communication/v1/'
 
 export async function signPayload(
   kind: Kind,
@@ -43,19 +42,11 @@ export async function verifyPayload(
 }
 
 export function readPayload(s: unknown): { bytes: Bytes; value: Record<string, unknown> } {
-  if (s === null || typeof s !== 'object') {
-    throw new Refused('invalid', 'signed')
-  }
-  
-  const obj = s as Record<string, unknown>
-  if (typeof obj['payload'] !== 'string') {
-    throw new Refused('invalid', 'payload')
-  }
-  if (typeof obj['sig'] !== 'string') {
-    throw new Refused('invalid', 'sig')
-  }
+  const obj = checkFields(s, ['payload', 'sig'], [])
   
   const bytes = fromB64(obj['payload'])
+  fromB64(obj['sig'], 64)  // validate sig length
+  
   const value = readJson(bytes)
   
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
