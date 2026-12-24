@@ -971,25 +971,27 @@ test('a new computer joins a team whose log is longer than one connection may br
 })
 
 test('an owner comes back to a team whose log is longer than one connection may bring', async () => {
-  const { t, ana, g, c } = await acme(2)
-  for (let i = 0; i < 14; i++) {
-    // Each list lacks an earlier key, so that every epoch has to be read
-    const had = t.keys[i]
-    Object.assign(t.keys, { [i]: null })
-    await t.rekey(ana)
-    t.keys[i] = had
+  for (const why of ['lost', 'rate_limited'] as const) {
+    const { t, ana, g, c } = await acme(2)
+    for (let i = 0; i < 14; i++) {
+      // Each list lacks an earlier key, so that every epoch has to be read
+      const had = t.keys[i]
+      Object.assign(t.keys, { [i]: null })
+      await t.rekey(ana)
+      t.keys[i] = had
+    }
+    let left = 0
+    g.before = async (f) => { if (f.type === 'log' && left-- <= 0) throw new ServiceError(why) }
+    const code = await operator('owner')
+    g.codes.set(code, null)
+    const back = ended(c.entering.recover({ code, recovery: P.writeRecovery(t.recovery.first20, t.state.team), label: 'x' }))
+    for (let i = 0; i < 30 && back.how !== 'in'; i++) {
+      left = 3
+      await c.run(1)
+    }
+    assert.equal(back.how, 'in', why)
+    assert.deepEqual(t.keys.map((_, i) => c.team.key(i + 1) !== null), t.keys.map(() => true))
   }
-  let left = 0
-  g.before = async (f) => { if (f.type === 'log' && left-- <= 0) throw new ServiceError('lost') }
-  const code = await operator('owner')
-  g.codes.set(code, null)
-  const back = ended(c.entering.recover({ code, recovery: P.writeRecovery(t.recovery.first20, t.state.team), label: 'x' }))
-  for (let i = 0; i < 30 && back.how !== 'in'; i++) {
-    left = 3
-    await c.run(1)
-  }
-  assert.equal(back.how, 'in')
-  assert.deepEqual(t.keys.map((_, i) => c.team.key(i + 1) !== null), t.keys.map(() => true))
 })
 
 test('a long log cut once, and then no connection at all: the press ends', async () => {
@@ -1084,7 +1086,7 @@ test('records that lost their log are nobody\u2019s, and are not kept beside tho
   assert.deepEqual(c.store.blob<any>('records').get().map((r: any) => r.record.payload), t.records.map((r) => r.payload))
 })
 
-test('a join made again that the service asks to wait: the connection ends with that wait', async () => {
+test('a join made again that the service asks to wait: the connection is told why', async () => {
   const { t, ana, g, c } = await acme(2)
   const { code } = await invitation(g, ana)
   let appends = 0
@@ -1095,4 +1097,15 @@ test('a join made again that the service asks to wait: the connection ends with 
   g.before = async () => {}
   await c.run(8)
   isIn(c, t)
+})
+
+test('a creation that the service asks to wait: it is not posted again before that', async () => {
+  const { g, code } = await empty()
+  const c = await computer(g)
+  let posts = 0
+  g.before = async (f) => { if (f.type === '/v1/teams' && ++posts <= 2) throw new ServiceError(posts === 1 ? 'internal' : 'rate_limited', posts === 1 ? null : 600) }
+  const made = ended(c.entering.create({ code, ...NEW }))
+  await c.run(8)
+  assert.deepEqual([made.how, posts, c.waits.slice(0, 2)], ['waiting', 3, [1_000, 600_000]])
+  isIn(c, g.team())
 })

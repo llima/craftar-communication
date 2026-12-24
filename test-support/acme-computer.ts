@@ -53,7 +53,9 @@ export async function computer(g: Gate, o: { data?: Map<string, string>; secrets
   await team.load()
   const recovery = new Recovery({ team, store })
   const later: (() => void)[] = []
-  entering = new Entering({ vault, store, team, recovery, clock, connection: door, post: g.post, random: P.randomBytes, after: (_, run) => void later.push(run) })
+  /** Every wait that was asked for, in milliseconds */
+  const waits: number[] = []
+  entering = new Entering({ vault, store, team, recovery, clock, connection: door, post: g.post, random: P.randomBytes, after: (ms, run) => { waits.push(ms); later.push(run) } })
   const soon = () => new Promise((r) => setTimeout(r, 2))
   /** Connections and waits that are over, until nothing more is due or `most` of them passed */
   const run = async (most = 12) => {
@@ -68,6 +70,6 @@ export async function computer(g: Gate, o: { data?: Map<string, string>; secrets
     }
     await soon()
   }
-  return { vault, store, team, clock, recovery, entering, door, later, run, data, secrets, disk: disk.w, time, again: () => computer(g, { data, secrets }) }
+  return { vault, store, team, clock, recovery, entering, door, later, waits, run, data, secrets, disk: disk.w, time, again: () => computer(g, { data, secrets }) }
 }
 export type Computer = Awaited<ReturnType<typeof computer>>

@@ -410,7 +410,7 @@ export class Entering {
       if (first && (code === 'restoring' || code === 'rate_limited')) return this.undo(e)
       if (LATER.includes(code)) {
         this.press?.resolve('waiting')
-        return this.later(tried)
+        return this.later(tried, e instanceof ServiceError ? e.retryAfter : null)
       }
       if (first) return this.undo(e)
       // An earlier try may have made it
@@ -419,8 +419,8 @@ export class Entering {
     await this.asMachine()
   }
 
-  private later(p: Extract<Pending, { kind: 'create' }>): void {
-    this.after(Math.min(1_000 * 2 ** this.failures++, MINUTE), () => {
+  private later(p: Extract<Pending, { kind: 'create' }>, retryAfter: number | null = null): void {
+    this.after(Math.max(Math.min(1_000 * 2 ** this.failures++, MINUTE), Math.min((retryAfter ?? 0) * 1_000, 24 * 60 * MINUTE)), () => {
       if (this.kept()?.kind === 'create') this.postTeam(p)
     })
   }
@@ -498,7 +498,7 @@ export class Entering {
       // Another record is in the place of the first one, which can never land
       if (e instanceof Moved) return this.undo(e)
       const code = e instanceof ServiceError && !(e instanceof NotSent) ? e.code : null
-      if (!sent && code === 'lost' && this.readSoFar() > this.had) throw e
+      if (!sent && (code === 'lost' || code === 'rate_limited') && this.readSoFar() > this.had) throw e
       // Cut after the last page came: the connection that follows makes it
       if (!sent && this.passed && e instanceof NotSent) throw e
       if (!before && (!sent || code === null || code === 'restoring' || code === 'rate_limited')) return this.undo(e)
