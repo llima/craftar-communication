@@ -3,7 +3,7 @@
 // Only `press` puts one here. It is encrypted for the team and signed when it leaves, and once it was tried the same bytes go
 // again until the service answers.
 
-import { checkText, checkTitle, isCurrent, randomBytes, Refused, sealMessage, signKey, fromB64, toB64 } from '../protocol/index'
+import { checkText, checkTitle, isCurrent, randomBytes, Refused, sealMessage, signKey, fromB64, TITLE_CHARS, toB64 } from '../protocol/index'
 import type { ErrorCode, LogState, Signed } from '../protocol/index'
 import type { TeamClock } from './clock'
 import { ServiceError, type Connection } from './connection'
@@ -116,7 +116,7 @@ export class Outbox {
       for (const { id } of this.inOrder()) {
         for (let again = false; ; again = true) {
           const l = this.table.get(id)
-          if (!l || l.unconfirmed || this.cancelling.has(id)) break
+          if (!l || l.unconfirmed) break
           const end = await this.one(l)
           if (end === 'wait' || (end === 'again' && again)) return
           if (end === 'done') break
@@ -203,7 +203,7 @@ export class Outbox {
       case 'not_a_member':
         return this.giveBack(l, 'recipient_left', e.code)
       case 'conversation_gone':
-        return this.giveBack({ ...l, inReplyTo: null, title: await this.mail.title(l.conversation) }, 'conversation_gone', e.code)
+        return this.giveBack({ ...l, inReplyTo: null, title: (await this.mail.title(l.conversation)) ?? titleOf(l.text) }, 'conversation_gone', e.code)
       case 'rate_limited':
         await this.giveBack(l, 'refused', e.code, new Date(this.now() + (e.retryAfter ?? 1) * 1_000).toISOString())
         // The next ones would be refused as well
@@ -236,6 +236,12 @@ export class Outbox {
     if (inReplyTo === null) return sealMessage(header, { title: title ?? undefined, text }, key, sign, randomBytes(12))
     return sealMessage({ ...header, inReplyTo }, { text }, key, sign, randomBytes(12))
   }
+}
+
+/** Of one's own words, when the old title was erased with its message: a new conversation can not go without one */
+function titleOf(text: string): string | null {
+  const line = text.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).find((l) => l !== '')
+  return line ? [...line].slice(0, TITLE_CHARS).join('').trim() : null
 }
 
 const newId = () => toB64(randomBytes(16))

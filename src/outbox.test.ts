@@ -245,24 +245,22 @@ test('a conversation that is gone gives the draft of a new one, with the old tit
   const { t, ana, ben, s, p } = await acme()
   const m = await write(t, ben, ana.person, { title: 'The old title' })
   await p.mail.event(s.message(m))
-  for (const [held, title] of [[true, 'The old title'], [false, null]] as const) {
+  for (const [held, title] of [[true, 'The old title'], [false, 'The answer itself']] as const) {
     if (!held) await p.mail.event(s.event({ kind: 'deleted', id: m.id }) as P.TeamEvent)
     refuse(s, 'conversation_gone')
-    await press(p, ben.person, 'reply', { conversation: m.conversation, inReplyTo: m.id, title: null })
+    const text = held ? 'reply' : '\n \tThe answer\titself \nand more'
+    await press(p, ben.person, text, { conversation: m.conversation, inReplyTo: m.id, title: null })
     await p.outbox.run()
     const [{ draft: d, why }] = p.outbox.back()
-    assert.deepEqual([why, d.conversation, d.inReplyTo, d.title, d.text], ['conversation_gone', null, null, title, 'reply'])
+    assert.deepEqual([why, d.conversation, d.inReplyTo, d.title, d.text], ['conversation_gone', null, null, title, text])
     refuse(s, null)
     const n = s.count('send')
     await p.outbox.run()
     assert.equal(s.count('send'), n, 'never by itself')
-    if (title === null) await assert.rejects(p.outbox.press(d, 'reply'), P.Refused)
-    else {
-      await p.outbox.press(d, 'reply')
-      await p.outbox.run()
-      const got = await read(s, ben, sends(s).at(-1)!)
-      assert.deepEqual([got.title, got.inReplyTo, got.conversation === m.conversation], [title, undefined, false])
-    }
+    await p.outbox.press(d, text)
+    await p.outbox.run()
+    const got = await read(s, ben, sends(s).at(-1)!)
+    assert.deepEqual([got.title, got.inReplyTo, got.conversation === m.conversation], [title, undefined, false])
   }
 })
 
@@ -496,4 +494,27 @@ test('a computer that the log says is out makes no send', async () => {
   assert.equal(x.p.team.gone()?.how, 'deleted')
   await x.p.outbox.run()
   assert.deepEqual([sends(x.s).length, x.p.outbox.waiting()[0].tried], [0, false])
+})
+
+test('a title made of a long answer fits, and cuts no character in two', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const m = await write(t, ben, ana.person)
+  refuse(s, 'conversation_gone')
+  await press(p, ben.person, '\u{1F600}'.repeat(300), { conversation: m.conversation, inReplyTo: m.id, title: null })
+  await p.outbox.run()
+  const [{ draft: d }] = p.outbox.back()
+  assert.doesNotThrow(() => P.checkTitle(d.title))
+  assert.ok(d.title && d.title.length > 90)
+})
+
+test('one that was tried keeps its place before those pressed later, after a restart too', async () => {
+  const { ben, s, p } = await acme()
+  p.time.connected = false
+  const all = [await draft(p, ben.person), await draft(p, ben.person), await draft(p, ben.person)]
+  for (const d of all) await p.outbox.press(d, 'Hi')
+  await p.outbox.run()
+  p.time.connected = true
+  refuse(s, 'lost')
+  await p.outbox.run()
+  assert.deepEqual(ids((await p.again()).outbox.waiting()), ids(all))
 })
