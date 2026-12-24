@@ -368,14 +368,8 @@ function generateKeysJson() {
   const badMachineAad = aadMachine(teamId, 1, actors.bob.id)
   cases.push({ name: 'openBox bad machine invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: machineWrap, aad: badMachineAad }, refuse: 'invalid' })
 
-  // openBox: bad aad (another invitation)
-  const inviteAad = aadInvite(teamId, inviteId, 1)
-  const inviteEph = seedFrom('invite-eph')
-  const inviteNonce = seedFrom('invite-nonce').slice(0, 12)
-  const inviteWrap = wrapForBox(rk.box, keyList, inviteAad, inviteEph, inviteNonce)
+  // otherInviteId for use below
   const otherInviteId = toB64(sha256(Buffer.from('acme other invite')).slice(0, 16))
-  const badInviteAad = aadInvite(teamId, otherInviteId, 1)
-  cases.push({ name: 'openBox bad invite invalid', op: 'openBox', in: { secret: rk.boxSecret, wrap: inviteWrap, aad: badInviteAad }, refuse: 'invalid' })
 
   // openBox: machine-wrap opened as recovery-wrap
   cases.push({ name: 'openBox machine as recovery invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: machineWrap, aad: recoveryAad }, refuse: 'invalid' })
@@ -470,6 +464,166 @@ function generateKeysJson() {
 
   // boxPub: valid key accepted
   cases.push({ name: 'boxPub valid accepted', op: 'boxPub', in: { pub: aliceBox.pub }, out: {} })
+
+  // --- A1: Additional refusals for signPub and boxPub ---
+
+  // signPub: valid key with spare bit set in last character
+  // The last character of a 32 byte key (43 chars in base64url) encodes 4 bits with 2 spare
+  // Find Alice's pub and set a spare bit in the last char
+  const validSignPubRaw = fromB64(validSignPub)
+  const signPubSpare = toB64(validSignPubRaw).slice(0, -1) + 'B' // B has lower 2 bits set
+  cases.push({ name: 'signPub spare bit set invalid', op: 'signPub', in: { pub: signPubSpare }, refuse: 'invalid' })
+
+  // signPub: first character replaced by !
+  const signPubBang = '!' + validSignPub.slice(1)
+  cases.push({ name: 'signPub first char ! invalid', op: 'signPub', in: { pub: signPubBang }, refuse: 'invalid' })
+
+  // signPub: first character replaced by e (non-ASCII)
+  const signPubAccent = '\u00e9' + validSignPub.slice(1)
+  cases.push({ name: 'signPub first char e-acute invalid', op: 'signPub', in: { pub: signPubAccent }, refuse: 'invalid' })
+
+  // signPub: with = added (padding)
+  const signPubPadded = validSignPub + '='
+  cases.push({ name: 'signPub with padding invalid', op: 'signPub', in: { pub: signPubPadded }, refuse: 'invalid' })
+
+  // signPub: 31 bytes
+  const signPub31 = toB64(validSignPubRaw.slice(0, 31))
+  cases.push({ name: 'signPub 31 bytes invalid', op: 'signPub', in: { pub: signPub31 }, refuse: 'invalid' })
+
+  // signPub: 33 bytes
+  const signPub33Raw = Buffer.alloc(33)
+  validSignPubRaw.copy(signPub33Raw)
+  signPub33Raw[32] = 0
+  cases.push({ name: 'signPub 33 bytes invalid', op: 'signPub', in: { pub: toB64(signPub33Raw) }, refuse: 'invalid' })
+
+  // signPub: a number
+  cases.push({ name: 'signPub number invalid', op: 'signPub', in: { pub: 123 }, refuse: 'invalid' })
+
+  // signPub: null
+  cases.push({ name: 'signPub null invalid', op: 'signPub', in: { pub: null }, refuse: 'invalid' })
+
+  // boxPub: valid key with spare bit set in last character
+  const aliceBoxRaw = fromB64(aliceBox.pub)
+  const boxPubSpare = toB64(aliceBoxRaw).slice(0, -1) + 'B'
+  cases.push({ name: 'boxPub spare bit set invalid', op: 'boxPub', in: { pub: boxPubSpare }, refuse: 'invalid' })
+
+  // boxPub: first character replaced by !
+  const boxPubBang = '!' + aliceBox.pub.slice(1)
+  cases.push({ name: 'boxPub first char ! invalid', op: 'boxPub', in: { pub: boxPubBang }, refuse: 'invalid' })
+
+  // boxPub: first character replaced by e
+  const boxPubAccent = '\u00e9' + aliceBox.pub.slice(1)
+  cases.push({ name: 'boxPub first char e-acute invalid', op: 'boxPub', in: { pub: boxPubAccent }, refuse: 'invalid' })
+
+  // boxPub: with = added
+  const boxPubPadded = aliceBox.pub + '='
+  cases.push({ name: 'boxPub with padding invalid', op: 'boxPub', in: { pub: boxPubPadded }, refuse: 'invalid' })
+
+  // boxPub: 31 bytes
+  const boxPub31 = toB64(aliceBoxRaw.slice(0, 31))
+  cases.push({ name: 'boxPub 31 bytes invalid', op: 'boxPub', in: { pub: boxPub31 }, refuse: 'invalid' })
+
+  // boxPub: 33 bytes
+  const boxPub33Raw = Buffer.alloc(33)
+  aliceBoxRaw.copy(boxPub33Raw)
+  boxPub33Raw[32] = 0
+  cases.push({ name: 'boxPub 33 bytes invalid', op: 'boxPub', in: { pub: toB64(boxPub33Raw) }, refuse: 'invalid' })
+
+  // boxPub: a number
+  cases.push({ name: 'boxPub number invalid', op: 'boxPub', in: { pub: 123 }, refuse: 'invalid' })
+
+  // boxPub: null
+  cases.push({ name: 'boxPub null invalid', op: 'boxPub', in: { pub: null }, refuse: 'invalid' })
+
+  // --- A1: openBox refusals ---
+
+  // openBox: eph of 32 zeros
+  const zeroEph = toB64(Buffer.alloc(32))
+  const machineWrapZeroEph = { eph: zeroEph, nonce: machineWrap.nonce, ct: machineWrap.ct }
+  cases.push({ name: 'openBox eph 32 zeros invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: machineWrapZeroEph, aad: machineAad }, refuse: 'invalid' })
+
+  // openBox: eph of 31 bytes
+  const eph31 = toB64(Buffer.alloc(31))
+  const machineWrapEph31 = { eph: eph31, nonce: machineWrap.nonce, ct: machineWrap.ct }
+  cases.push({ name: 'openBox eph 31 bytes invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: machineWrapEph31, aad: machineAad }, refuse: 'invalid' })
+
+  // openBox: eph with spare bit set
+  const ephRaw = fromB64(machineWrap.eph)
+  const ephSpare = toB64(ephRaw).slice(0, -1) + 'B'
+  const machineWrapEphSpare = { eph: ephSpare, nonce: machineWrap.nonce, ct: machineWrap.ct }
+  cases.push({ name: 'openBox eph spare bit invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: machineWrapEphSpare, aad: machineAad }, refuse: 'invalid' })
+
+  // openBox: nonce of 11 bytes
+  const nonce11 = toB64(Buffer.alloc(11))
+  const machineWrapNonce11 = { eph: machineWrap.eph, nonce: nonce11, ct: machineWrap.ct }
+  cases.push({ name: 'openBox nonce 11 bytes invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: machineWrapNonce11, aad: machineAad }, refuse: 'invalid' })
+
+  // openBox: nonce of 13 bytes
+  const nonce13 = toB64(Buffer.alloc(13))
+  const machineWrapNonce13 = { eph: machineWrap.eph, nonce: nonce13, ct: machineWrap.ct }
+  cases.push({ name: 'openBox nonce 13 bytes invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: machineWrapNonce13, aad: machineAad }, refuse: 'invalid' })
+
+  // openBox: ct of 15 bytes (too short, needs at least 16 for tag)
+  const ct15 = toB64(Buffer.alloc(15))
+  const machineWrapCt15 = { eph: machineWrap.eph, nonce: machineWrap.nonce, ct: ct15 }
+  cases.push({ name: 'openBox ct 15 bytes invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: machineWrapCt15, aad: machineAad }, refuse: 'invalid' })
+
+  // --- A1: wrapBox refusals ---
+
+  // wrapBox: to of 32 zeros
+  const toZeros = toB64(Buffer.alloc(32))
+  cases.push({ name: 'wrapBox to 32 zeros invalid', op: 'wrapBox', in: { to: toZeros, plain: toB64(teamKey1), aad: machineAad, eph: toB64(ephSecret), nonce: toB64(wrapNonce) }, refuse: 'invalid' })
+
+  // wrapBox: to of 31 bytes
+  const to31 = toB64(Buffer.alloc(31))
+  cases.push({ name: 'wrapBox to 31 bytes invalid', op: 'wrapBox', in: { to: to31, plain: toB64(teamKey1), aad: machineAad, eph: toB64(ephSecret), nonce: toB64(wrapNonce) }, refuse: 'invalid' })
+
+  // --- A1: INVITATION wrap (symmetric, not a box) ---
+
+  // Replace the old "openBox bad invite invalid" with proper invitation tests
+  // Note: Invitation uses seal/open with the wrap key from inviteKeys, not openBox
+
+  const inviteWrapKey = fromB64(ik.wrap)
+  const inviteWrapNonce = seedFrom('invite-seal-nonce').slice(0, 12)
+  const inviteAadText = aadInvite(teamId, inviteId, 1)
+  const inviteSealCt = seal(inviteWrapKey, inviteWrapNonce, keyList, inviteAadText)
+  cases.push({ name: 'seal invite wrap', op: 'seal', in: { key: ik.wrap, nonce: toB64(inviteWrapNonce), plain: toB64(keyList), aad: inviteAadText }, out: { ct: toB64(inviteSealCt) } })
+  cases.push({ name: 'open invite wrap', op: 'open', in: { key: ik.wrap, nonce: toB64(inviteWrapNonce), ct: toB64(inviteSealCt), aad: inviteAadText }, out: { plain: toB64(keyList) } })
+
+  // open invite with another invitation's associated data
+  const otherInviteAad = aadInvite(teamId, otherInviteId, 1)
+  cases.push({ name: 'open invite bad invitation aad invalid', op: 'open', in: { key: ik.wrap, nonce: toB64(inviteWrapNonce), ct: toB64(inviteSealCt), aad: otherInviteAad }, refuse: 'invalid' })
+
+  // open invite with another epoch
+  const inviteAadEpoch2 = aadInvite(teamId, inviteId, 2)
+  cases.push({ name: 'open invite bad epoch aad invalid', op: 'open', in: { key: ik.wrap, nonce: toB64(inviteWrapNonce), ct: toB64(inviteSealCt), aad: inviteAadEpoch2 }, refuse: 'invalid' })
+
+  // --- A1: Recovery wrap with 'genesis' as the team ---
+
+  const recoveryGenesisAad = aadRecovery('genesis', 1)
+  const recoveryGenesisEph = seedFrom('recovery-genesis-eph')
+  const recoveryGenesisNonce = seedFrom('recovery-genesis-nonce').slice(0, 12)
+  const recoveryGenesisWrap = wrapForBox(rk.box, keyList, recoveryGenesisAad, recoveryGenesisEph, recoveryGenesisNonce)
+  cases.push({ name: 'wrapBox recovery genesis', op: 'wrapBox', in: { to: rk.box, plain: toB64(keyList), aad: recoveryGenesisAad, eph: toB64(recoveryGenesisEph), nonce: toB64(recoveryGenesisNonce) }, out: { wrap: recoveryGenesisWrap } })
+  cases.push({ name: 'openBox recovery genesis', op: 'openBox', in: { secret: rk.boxSecret, wrap: recoveryGenesisWrap, aad: recoveryGenesisAad }, out: { plain: toB64(keyList) } })
+
+  // --- A1: readPayload refusals ---
+
+  // readPayload: null
+  cases.push({ name: 'readPayload null invalid', op: 'readPayload', in: { signed: null }, refuse: 'invalid' })
+
+  // readPayload: payload missing
+  cases.push({ name: 'readPayload payload missing invalid', op: 'readPayload', in: { signed: { sig: signed.sig } }, refuse: 'invalid' })
+
+  // readPayload: sig missing
+  cases.push({ name: 'readPayload sig missing invalid', op: 'readPayload', in: { signed: { payload: signed.payload } }, refuse: 'invalid' })
+
+  // readPayload: sig of 63 bytes
+  const sig63 = toB64(Buffer.alloc(63))
+  cases.push({ name: 'readPayload sig 63 bytes invalid', op: 'readPayload', in: { signed: { payload: signed.payload, sig: sig63 } }, refuse: 'invalid' })
+
+  // readPayload: unknown_field (third field beside payload and sig)
+  cases.push({ name: 'readPayload unknown field', op: 'readPayload', in: { signed: { payload: signed.payload, sig: signed.sig, extra: 'value' } }, refuse: 'unknown_field' })
 
   return { actors, cases }
 }
