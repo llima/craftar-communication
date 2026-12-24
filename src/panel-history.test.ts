@@ -178,7 +178,7 @@ test('nothing of a conversation stays once this computer is out of the team', as
 })
 
 const LONG = 'a line of a long text\n'.repeat(20)
-const history = (f: (i: any) => unknown) => { w.answer = (name, i) => (name === 'cc.history' ? f(i) : name === 'cc.conversation' ? talks(i) : name === 'cc.changes' ? { items: [], before: null } : { ok: true }) }
+const history = (f: (i: any) => unknown) => { w.answer = (name, i) => (name === 'cc.history' ? f(i) : name === 'cc.conversation' ? talks(i) : name === 'cc.changes' ? { items: [], before: null } : name === 'cc.gone' ? { ids: [] } : { ok: true }) }
 
 test('Delete for both waits for the end of a text that scrolls, and for the text itself', async () => {
   list = { ...nothing, items: [sent()] }
