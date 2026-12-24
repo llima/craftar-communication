@@ -25,6 +25,7 @@ h1 span{color:var(--mut);font-weight:400;margin-left:6px}
 .c>.b,.c>.lk{align-self:flex-start}.c>*{flex:none;min-width:0;overflow-wrap:anywhere}
 .sec{margin:10px 0 0;font-size:13px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}.sec:first-child{margin-top:0}.sec i{font-style:normal;color:var(--attn);margin-left:6px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.n{display:flex;flex-direction:column;gap:10px;align-items:flex-start}.n>.note,.n>.code{align-self:stretch}
 .card.rows{gap:0;padding-block:4px}
 .t{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}.t b{font-size:14.5px;font-weight:650;min-width:0}
 .m{color:var(--mut);font-size:12.5px;margin:0}

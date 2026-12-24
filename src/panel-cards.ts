@@ -1,0 +1,122 @@
+// What more than one tab draws: the notices, the cards of the agents' files, and a text that is copied.
+
+import { h, select, type Kid, type Node_ } from './dom'
+import type { Did } from './requests'
+import { line, note, quiet, turn, type Ui } from './ui'
+import type { Notice, SetupView } from './view'
+
+/** A press that asks the worker: through `guard`, and what it said is drawn by `ui.said(at)` */
+export type Ask = { at: string; name: string; input: Record<string, string | number | null>; target: string; kind?: string; off?: boolean; seen?: string; label?: string; then?: (did: Did) => void }
+export const asks = (ui: Ui, words: string, a: Ask): Node_ =>
+  h('button', {
+    key: `${a.at} ${words}`, class: a.kind ?? 'b', label: a.label,
+    press: { target: a.target, off: a.off, seen: a.seen, act: async () => { const did = await ui.act(a.at, a.name, a.input); a.then?.(did) } },
+  }, words)
+
+/** To the clipboard. When that is refused the text on the page is selected, for the person's keyboard. */
+export async function copy(ui: Ui, at: string, text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    ui.say(at, null)
+    return true
+  } catch {
+    select(at)
+    ui.say(at, 'Could not copy. The text is selected: copy it with your keyboard.')
+    return false
+  }
+}
+/** What `copy` copies, with the name it selects it by */
+export const toCopy = (at: string, text: string, kind = 'msg'): Node_ => h(kind === 'msg' ? 'p' : 'div', { class: kind, key: 'copy ' + at, read: at }, text)
+
+// Notices
+
+const PLAIN: readonly Notice['kind'][] = ['other_orca', 'invites_cancelled']
+
+export function notices(ui: Ui, of: Notice[]): Kid[] {
+  return of.map((n) => h('div', { class: 'n', key: 'notice ' + n.id }, ...one(ui, n)))
+}
+
+function one(ui: Ui, n: Notice): Kid[] {
+  const at = 'notice ' + n.id
+  const press = (words: string, name: string, input: Ask['input'], kind = 'b') => asks(ui, words, { at, name, input, target: `${at} ${n.press ?? ''}`, kind })
+  if (n.kind === 'recovery_code') {
+    const code = n.code ?? ''
+    return [
+      quiet('Keep this recovery code somewhere safe. It is shown only now.'), toCopy(at, code, 'code'), ui.said(at),
+      line(turn('Copy code', () => void copy(ui, at, code), 'b go'), press('I saved it', 'cc.saved', { code })),
+    ]
+  }
+  return [
+    n.text !== '' && note(n.text, !PLAIN.includes(n.kind)),
+    n.act === 'check' && press('Check again', 'cc.check', {}, 'b go'),
+    n.act === 'repair' && press('Repair the team key', 'cc.act', { act: 'repair', target: null, press: n.press ?? '', typed: null, days: null }, 'b go'),
+    n.act === 'dismiss' && press('Dismiss', 'cc.dismiss', { id: n.id }),
+    n.more !== null && quiet(n.more),
+    ui.said(at),
+  ]
+}
+
+// The agents' files
+
+const title = (words: string) => h('b', {}, words)
+const runsWith = (s: SetupView) => s.node !== null && quiet(`The program runs with ${s.node}.`)
+
+/** The folders that cannot be used, and why */
+function blocked(s: SetupView): Kid[] {
+  const folders = s.notes.filter((n) => n.folder)
+  return folders.length === 0 ? [] : [
+    note('Nothing was written. One of the folders cannot be used:', true),
+    ...folders.flatMap((n, i) => [h('p', { class: 'msg', key: `path ${i}` }, n.path), h('p', { class: 'm', key: `why ${i}` }, n.why)]),
+  ]
+}
+/** The Node that was tried, or that there is none */
+const nodeNotes = (s: SetupView): Kid[] => s.notes.filter((n) => !n.folder).map((n) => note(n.why, true, n.why))
+
+const setupAct = (ui: Ui, act: 'install' | 'update', words: string): Node_ => {
+  const { setup } = ui.view
+  return asks(ui, words, { at: 'setup', name: 'cc.setup', input: { act, seen: setup.press }, target: setup.press, kind: 'b go' })
+}
+const later = (ui: Ui, card: string, words: string): Node_ => asks(ui, words, { at: 'setup', name: 'cc.later', input: { card }, target: card })
+
+/** The insides of the card of *Set up*, which also opens from a message that waits */
+export function setupCard(ui: Ui, no: Node_): Kid[] {
+  const { setup } = ui.view
+  const stopped = blocked(setup)
+  return [
+    title('Let your agents write to your team'),
+    ...(stopped.length > 0 ? stopped : [
+      quiet('Set up adds a skill for your agents and a small program they call. It writes only here:'),
+      h('p', { class: 'msg' }, setup.folders.join('\n')),
+      ...nodeNotes(setup), runsWith(setup),
+    ]),
+    ui.said('setup'),
+    line(setupAct(ui, 'install', 'Set up'), no),
+  ]
+}
+
+export function agentCard(ui: Ui): Node_ | null {
+  const { setup } = ui.view
+  const card = (...kids: Kid[]) => h('div', { class: 'card', key: 'card ' + setup.card }, ...kids)
+  if (setup.card === 'setup') return card(...setupCard(ui, later(ui, 'setup', 'Not now')))
+  if (setup.card === 'update') {
+    return card(
+      title('Update the agents\u2019 files'),
+      setup.state !== 'no_node' && quiet('This version of Craftar Communication brings a new skill and program. It replaces only the files that Set up wrote and nobody changed.'),
+      ...blocked(setup), ...nodeNotes(setup), setup.state === 'no_node' && runsWith(setup), ui.said('setup'),
+      line(setupAct(ui, 'update', 'Update'), later(ui, 'update', 'Later')),
+    )
+  }
+  if (setup.card === 'rule' && setup.rule !== null) {
+    const { rule } = setup
+    return card(
+      title('Your agents are ready'),
+      quiet('Claude Code asks before it reads a message. To stop that question for our command only, copy this rule to your settings.'),
+      toCopy('rule', rule),
+      quiet('It still asks once for each message, for this command of Orca. Choose Yes, never \u201cdon\u2019t ask again\u201d:'),
+      h('p', { class: 'msg' }, 'orca-ide orchestration check --terminal ...'), ui.said('rule'),
+      line(turn('Copy rule', () => void copy(ui, 'rule', rule), 'b go'), later(ui, 'rule', 'Keep asking')),
+    )
+  }
+  return null
+}
+

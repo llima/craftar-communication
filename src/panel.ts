@@ -5,6 +5,7 @@
 import { draw, h, type Kid, type Node_ } from './dom'
 import { PANEL_CSS } from './panel-styles'
 import type { Did } from './requests'
+import { inbox, inboxRead, measure } from './panel-inbox'
 import { restart } from './press'
 import { note, type Tab, type Ui } from './ui'
 import type { View } from './view'
@@ -39,6 +40,7 @@ async function read(): Promise<void> {
       if (now === null) continue
       view = now
       show()
+      void inboxRead(ui)
     } while (again)
   } finally {
     reading = false
@@ -52,7 +54,8 @@ const ui: Ui = {
     says.delete(at)
     let did: Did = { ok: false, say: 'The service did not answer. Try again when you are connected.', marked: null }
     try {
-      did = (await orca.plugin.request(name, input)) as Did
+      const said = (await orca.plugin.request(name, input)) as Did | { did: Did }
+      did = 'did' in said ? said.did : said
     } finally {
       if (!did.ok && did.say !== null) says.set(at, did.say)
       await read()
@@ -67,6 +70,7 @@ const ui: Ui = {
     show()
   },
   redraw: show,
+  read,
   go(to) {
     tab = to
     show()
@@ -75,7 +79,13 @@ const ui: Ui = {
 
 function show(): void {
   if (view === null) return
-  const { screen, teamName, online, count } = view
+  paint()
+  // Which texts do not fit is known once they are drawn
+  if (measure()) paint()
+}
+
+function paint(): void {
+  const { screen, teamName, online, count } = view as View
   const inside = screen === 'team'
   const words = online ? 'Connected' : 'Offline'
   draw(document.body, [
@@ -91,7 +101,8 @@ function show(): void {
 
 function body(): Kid[] {
   const { say } = view as View
-  return [say !== null && note(say)]
+  if (say !== null) return [note(say)]
+  return view!.inbox !== null && tab === 'Inbox' ? inbox(ui, view!.inbox) : []
 }
 
 const style = document.createElement('style')
@@ -99,7 +110,10 @@ style.textContent = PANEL_CSS
 document.head.appendChild(style)
 orca.plugin.on('cc.changed', () => void read())
 window.addEventListener('focus', () => void read())
-window.addEventListener('resize', () => restart(document.body))
+window.addEventListener('resize', () => {
+  show()
+  restart(document.body)
+})
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return
   restart(document.body)

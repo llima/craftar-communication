@@ -22,7 +22,10 @@ export class FakeElement extends FakeNode {
   value = ''
   disabled = false
   scrollTop = 0
-  scrollHeight = 20
+  private own: number | null = null
+  /** A text of more than 300 characters does not fit */
+  get scrollHeight() { return this.own ?? (this.textContent.length > 300 ? this.clientHeight + 300 : this.clientHeight) }
+  set scrollHeight(n: number) { this.own = n }
   /** A real page gives 0 to what is not drawn: a panel that is hidden, or an element that left */
   clientHeight = 20
   top = 0
@@ -67,12 +70,13 @@ export class FakeElement extends FakeNode {
 export function fakePage() {
   const listeners = new Map<string, Listener[]>()
   const on = (name: string, f: Listener) => void listeners.set(name, [...(listeners.get(name) ?? []), f])
+    const selected: FakeElement[] = []
   const [head, body, root] = [new FakeElement('head'), new FakeElement('body'), new FakeElement('html')]
   const document = {
     head, body, documentElement: root, visibilityState: 'visible', addEventListener: on,
     createElement: (tag: string) => new FakeElement(tag), createElementNS: (_: string, tag: string) => new FakeElement(tag), createTextNode: (t: string) => new FakeText(t),
   }
-  return { document, body, window: { addEventListener: on }, event: (name: string) => { for (const f of listeners.get(name) ?? []) f({}) } }
+  return { document, body, window: { addEventListener: on, getSelection: () => ({ selectAllChildren: (e: FakeElement) => { selected.push(e) } }) }, selected, event: (name: string) => { for (const f of listeners.get(name) ?? []) f({}) } }
 }
 
 /** As a person's hand does it: nothing for a button that is off */

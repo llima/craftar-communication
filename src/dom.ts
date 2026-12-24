@@ -46,6 +46,16 @@ function textOf(name: string): HTMLElement | null {
   return null
 }
 
+/** Whether a text does not fit in its place. `null`: it is not on the screen. */
+export const scrolls = (name: string): boolean | null => {
+  const e = textOf(name)
+  return e && e.clientHeight > 0 ? e.scrollHeight - e.clientHeight > 2 : null
+}
+export const select = (name: string): void => {
+  const e = textOf(name)
+  if (e) window.getSelection()?.selectAllChildren(e)
+}
+
 const idOf = (n: Node_ | string, at: Map<string, number>): string => {
   if (typeof n !== 'string' && n.props.press && n.props.key === undefined) throw new Error('key')
   // What it does is part of what it is: a button never keeps an act under other words

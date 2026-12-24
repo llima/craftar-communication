@@ -27,7 +27,7 @@ test('the panel starts when it is imported, and shows what the worker says', asy
   assert.equal(reads, 1)
   assert.equal(page.body.textContent, 'Craftar Communication')
   await changed({ ...base, count: 2 })
-  assert.equal(page.body.textContent, 'Craftar CommunicationacmeInbox 2HistoryTeam')
+  assert.ok(page.body.textContent.startsWith('Craftar CommunicationacmeInbox 2HistoryTeamNothing waits for you.'))
   const dot = page.body.all.find((e) => e.className.startsWith('dot'))!
   assert.equal(dot.getAttribute('aria-label'), 'Connected')
   await changed({ ...base, online: false })

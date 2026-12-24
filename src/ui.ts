@@ -16,6 +16,8 @@ export type Ui = {
   said(at: string): Node_ | null
   say(at: string, text: string | null): void
   redraw(): void
+  /** Asks the worker for the view again */
+  read(): Promise<void>
   go(tab: Tab): void
 }
 export type { Did }
