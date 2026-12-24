@@ -18,7 +18,9 @@ export function findChildProcessOutsideAllowed(
   files: { path: string; text: string }[],
   allowed: string[]
 ): string[] {
-  const pattern = /from ['"](?:node:)?child_process['"]/
+  // Match all ways a module can be loaded: static import, bare import, export from, dynamic import, require, process.getBuiltinModule
+  // With or without node: prefix, with single, double, or backtick quotes
+  const pattern = /(?:from|import|require|getBuiltinModule)\s*\(\s*['"`](?:node:)?child_process['"`]|(?:from|import)\s+['"`](?:node:)?child_process['"`]/
   const allowedSet = new Set(allowed)
   return files
     .filter((f) => !allowedSet.has(f.path))
@@ -31,7 +33,9 @@ export function findNetOutsideAllowed(
   files: { path: string; text: string }[],
   allowed: string[]
 ): string[] {
-  const pattern = /from ['"]node:net['"]/
+  // Match all ways a module can be loaded: static import, bare import, export from, dynamic import, require, process.getBuiltinModule
+  // With or without node: prefix, with single, double, or backtick quotes
+  const pattern = /(?:from|import|require|getBuiltinModule)\s*\(\s*['"`](?:node:)?net['"`]|(?:from|import)\s+['"`](?:node:)?net['"`]/
   const allowedSet = new Set(allowed)
   return files
     .filter((f) => !allowedSet.has(f.path))
@@ -72,7 +76,8 @@ export function findOrcaLogOutsideWorker(files: { path: string; text: string }[]
 
 /** Finds files with relative imports ending in .js or .ts. */
 export function findBadImportExtensions(files: { path: string; text: string }[]): string[] {
-  const pattern = /from\s+['"](\.\.?\/[^'"]+)\.(js|ts)['"]/
+  // Match relative paths with .j\u0073 or .t\u0073 extension
+  const pattern = /(?:from|import)\s*\(?\s*['"](\.\.?\/[^'"]+)\.(js|ts)['"]/
   return files.filter((f) => pattern.test(f.text)).map((f) => f.path)
 }
 
@@ -138,8 +143,15 @@ function loadFiles(dir: string, filter: (p: string) => boolean): { path: string;
 
 function productionSrcFiles(): { path: string; text: string }[] {
   const srcDir = join(ROOT, 'src')
-  if (!existsSync(srcDir)) return []
-  return loadFiles(srcDir, (p) => /\.ts$/.test(p) && !/\.test\.ts$/.test(p))
+  const programDir = join(ROOT, 'program')
+  const out: { path: string; text: string }[] = []
+  if (existsSync(srcDir)) {
+    out.push(...loadFiles(srcDir, (p) => /\.ts$/.test(p) && !/\.test\.ts$/.test(p)))
+  }
+  if (existsSync(programDir)) {
+    out.push(...loadFiles(programDir, (p) => /\.mjs$/.test(p)))
+  }
+  return out
 }
 
 function allSrcAndTestSupportFiles(): { path: string; text: string }[] {
@@ -153,7 +165,7 @@ function allSrcAndTestSupportFiles(): { path: string; text: string }[] {
 
 function repoTextFiles(): { path: string; text: string }[] {
   return collectFiles(ROOT)
-    .filter((f) => /\.(ts|json|md|yml|svg)$/.test(f) || f.endsWith('LICENSE'))
+    .filter((f) => /\.(ts|json|md|yml|svg|mjs|html)$/.test(f) || f.endsWith('LICENSE'))
     .filter((f) => !f.endsWith('package-lock.json'))
     .filter((f) => !f.includes('/protocol/'))
     .map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, 'utf8') }))
@@ -171,6 +183,16 @@ test('findDashes rejects a planted en dash', () => {
   assert.deepEqual(findDashes(files), ['x.ts'])
 })
 
+test('findDashes rejects em dash in .mjs file', () => {
+  const files = [{ path: 'x.mjs', text: 'const x = "hello \u2014 world"' }]
+  assert.deepEqual(findDashes(files), ['x.mjs'])
+})
+
+test('findDashes rejects en dash in .html file', () => {
+  const files = [{ path: 'x.html', text: '<p>hello \u2013 world</p>' }]
+  assert.deepEqual(findDashes(files), ['x.html'])
+})
+
 test('findChildProcessOutsideAllowed rejects a file not in the allowed list', () => {
   const files = [
     { path: 'src/orca-cli.ts', text: "import { execFile } from 'node:child_process'" },
@@ -179,12 +201,77 @@ test('findChildProcessOutsideAllowed rejects a file not in the allowed list', ()
   assert.deepEqual(findChildProcessOutsideAllowed(files, ['src/orca-cli.ts', 'src/node-finder.ts']), ['src/other.ts'])
 })
 
+test('findChildProcessOutsideAllowed catches import with double quotes', () => {
+  const files = [{ path: 'x.ts', text: 'import { exec } from "child_process"' }]
+  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findChildProcessOutsideAllowed catches import with backticks', () => {
+  const files = [{ path: 'x.ts', text: 'import { exec } from `node:child_process`' }]
+  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findChildProcessOutsideAllowed catches bare import', () => {
+  const files = [{ path: 'x.ts', text: "import 'child_process'" }]
+  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findChildProcessOutsideAllowed catches export from', () => {
+  const files = [{ path: 'x.ts', text: "export { exec } from 'node:child_process'" }]
+  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findChildProcessOutsideAllowed catches dynamic import', () => {
+  const files = [{ path: 'x.ts', text: "const cp = await import('child_process')" }]
+  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findChildProcessOutsideAllowed catches require', () => {
+  const files = [{ path: 'x.ts', text: "const cp = require('node:child_process')" }]
+  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findChildProcessOutsideAllowed catches process.getBuiltinModule', () => {
+  const files = [{ path: 'x.ts', text: "const cp = process.getBuiltinModule('child_process')" }]
+  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findChildProcessOutsideAllowed catches without node: prefix', () => {
+  const files = [{ path: 'x.ts', text: "import { spawn } from 'child_process'" }]
+  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+})
+
 test('findNetOutsideAllowed rejects a file not in the allowed list', () => {
   const files = [
     { path: 'src/channel.ts', text: "import { createServer } from 'node:net'" },
     { path: 'src/other.ts', text: "import { createServer } from 'node:net'" },
   ]
   assert.deepEqual(findNetOutsideAllowed(files, ['src/channel.ts', 'program/craftar-message.mjs']), ['src/other.ts'])
+})
+
+test('findNetOutsideAllowed catches net without node: prefix', () => {
+  const files = [{ path: 'x.ts', text: "import { createServer } from 'net'" }]
+  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findNetOutsideAllowed catches require of node:net', () => {
+  const files = [{ path: 'x.mjs', text: "const net = require('node:net')" }]
+  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.mjs'])
+})
+
+test('findNetOutsideAllowed catches dynamic import of net', () => {
+  const files = [{ path: 'x.mjs', text: "const net = await import('net')" }]
+  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.mjs'])
+})
+
+test('findNetOutsideAllowed catches process.getBuiltinModule of net', () => {
+  const files = [{ path: 'x.ts', text: 'process.getBuiltinModule("node:net")' }]
+  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findNetOutsideAllowed catches export from net with backticks', () => {
+  const files = [{ path: 'x.ts', text: 'export { Socket } from `net`' }]
+  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.ts'])
 })
 
 test('findForbiddenPatterns rejects sendText', () => {
@@ -258,14 +345,26 @@ test('findOrcaLogOutsideWorker allows orca.log in src/worker.ts', () => {
 })
 
 test('findBadImportExtensions rejects import ending in .js', () => {
-  const ext = '.j' + 's'
-  const files = [{ path: 'x.ts', text: `import { foo } from './bar${ext}'` }]
+  const text = "import { foo } from './bar\u002ejs'"
+  const files = [{ path: 'x.ts', text }]
   assert.deepEqual(findBadImportExtensions(files), ['x.ts'])
 })
 
 test('findBadImportExtensions rejects import ending in .ts', () => {
-  const ext = '.t' + 's'
-  const files = [{ path: 'x.ts', text: `import { foo } from './bar${ext}'` }]
+  const text = "import { foo } from './bar\u002ets'"
+  const files = [{ path: 'x.ts', text }]
+  assert.deepEqual(findBadImportExtensions(files), ['x.ts'])
+})
+
+test('findBadImportExtensions rejects dynamic import ending in .ts', () => {
+  const text = "const m = await import('./mod\u002ets')"
+  const files = [{ path: 'x.ts', text }]
+  assert.deepEqual(findBadImportExtensions(files), ['x.ts'])
+})
+
+test('findBadImportExtensions rejects bare import ending in .js', () => {
+  const text = "import './side\u002ejs'"
+  const files = [{ path: 'x.ts', text }]
   assert.deepEqual(findBadImportExtensions(files), ['x.ts'])
 })
 
@@ -291,6 +390,14 @@ test('findImportMetaOutsideAllowed rejects import.meta outside allowed', () => {
     { path: 'src/other.ts', text: 'import.meta.url' },
   ]
   assert.deepEqual(findImportMetaOutsideAllowed(files, ['src/worker.ts', 'program/craftar-message.mjs']), ['src/other.ts'])
+})
+
+test('findImportMetaOutsideAllowed allows import.meta in program/craftar-message.mjs', () => {
+  const files = [
+    { path: 'src/worker.ts', text: 'import.meta.url' },
+    { path: 'program/craftar-message.mjs', text: 'import.meta.url' },
+  ]
+  assert.deepEqual(findImportMetaOutsideAllowed(files, ['src/worker.ts', 'program/craftar-message.mjs']), [])
 })
 
 test('findWritesOutsideAllowed rejects writeFileSync outside allowed', () => {
