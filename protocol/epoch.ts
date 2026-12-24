@@ -54,8 +54,9 @@ export async function openEpoch(
     const check = await keyCheck(key, e.number)
     if (check !== e.check) return null
     return key
-  } catch {
-    return null
+  } catch (err) {
+    if (err instanceof Refused) return null
+    throw err
   }
 }
 

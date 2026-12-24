@@ -4,7 +4,7 @@ import { Refused } from './refused'
 import { toB64, fromB64, readJson, type Bytes } from './bytes'
 import { checkName, checkTime, checkFields } from './text'
 import { sha256, checkSignPub, checkBoxPub } from './crypto'
-import { verifyPayload } from './signed'
+import { verifyPayload, type Signed } from './signed'
 import { type BoxWrap } from './keys'
 import { RECORD_BYTES, SMALL_RECORD_BYTES, RETENTION_MIN, RETENTION_MAX } from './limits'
 
@@ -114,7 +114,7 @@ function checkEpoch(e: unknown): Epoch {
   return { number: obj['number'] as number, check: obj['check'] as string, wraps, recoveryWrap }
 }
 
-function isCurrent(entity: { from: number; to: number | null }, atSeq: number): boolean {
+export function isCurrent(entity: { from: number; to: number | null }, atSeq: number): boolean {
   return entity.from <= atSeq && (entity.to === null || atSeq < entity.to)
 }
 
@@ -154,6 +154,31 @@ function checkEpochRules(state: LogState, epoch: Epoch, remainingMachines: { id:
   }
 }
 
+// Find the signer's machine, check the signature, find the person
+async function signedBy(
+  state: LogState,
+  record: { by: string; seq: number },
+  s: Signed
+): Promise<{ machine: LogState['machines'][0]; person: LogState['persons'][0] }> {
+  const seq = record.seq
+  const machine = state.machines.find(m => m.id === record.by && isCurrent(m, seq - 1))
+  if (!machine) throw new Refused('unauthenticated', 'by')
+  await verifyPayload('log', machine.sign, s)
+  const person = state.persons.find(p => p.id === machine.person && isCurrent(p, seq - 1))!
+  return { machine, person }
+}
+
+// Enter new recovery keys and add them to the state
+async function enterRecoveryKeys(
+  state: LogState,
+  rk: RecoveryKeys,
+  newKeys: Set<string>
+): Promise<void> {
+  checkNewKey(rk.sign, state.usedKeys, newKeys)
+  checkNewKey(rk.box, state.usedKeys, newKeys)
+  await checkBoxPub(rk.box)
+}
+
 export async function readRecord(r: unknown): Promise<{ record: LogRecord; hash: string; bytes: Bytes }> {
   if (r === null || typeof r !== 'object' || Array.isArray(r)) throw new Refused('invalid', 'record')
   const outer = r as Record<string, unknown>
@@ -191,7 +216,7 @@ export async function readRecord(r: unknown): Promise<{ record: LogRecord; hash:
   const needsMachineSig = type === 'join' || type === 'recover'
   if (hasMachineSig && !needsMachineSig) throw new Refused('unknown_field', 'machineSig')
   for (const key of Object.keys(outer)) {
-    if (key !== 'payload' && key !== 'sig' && key !== 'machineSig') throw new Refused('unknown_field', key)
+    if (key !== 'payload' && key !== 'sig' && key !== 'machineSig') throw new Refused('unknown_field', 'field')
   }
   if (hasMachineSig) fromB64(outer['machineSig'], 64)
   
@@ -314,21 +339,23 @@ export async function applyRecord(state: LogState | null, r: unknown): Promise<{
     if (rec.team !== state.team) throw new Refused('invalid', 'team')
   }
   
+  const signed = { payload: outer['payload'] as string, sig: outer['sig'] as string }
+  
   switch (record.type) {
-    case 'genesis': return applyGenesis(record, hash, bytes, outer)
-    case 'invite': return applyInvite(state!, record, hash, bytes, outer)
-    case 'invite-revoked': return applyInviteRevoked(state!, record, hash, bytes, outer)
-    case 'join': return applyJoin(state!, record, hash, bytes, outer)
-    case 'role': return applyRole(state!, record, hash, bytes, outer)
-    case 'remove': return applyRemove(state!, record, hash, bytes, outer)
-    case 'rekey': return applyRekey(state!, record, hash, bytes, outer)
-    case 'settings': return applySettings(state!, record, hash, bytes, outer)
-    case 'recover': return applyRecover(state!, record, hash, bytes, outer)
-    case 'team-deleted': return applyTeamDeleted(state!, record, hash, bytes, outer)
+    case 'genesis': return applyGenesis(record, hash, outer)
+    case 'invite': return applyInvite(state!, record, hash, signed)
+    case 'invite-revoked': return applyInviteRevoked(state!, record, hash, signed)
+    case 'join': return applyJoin(state!, record, hash, outer)
+    case 'role': return applyRole(state!, record, hash, signed)
+    case 'remove': return applyRemove(state!, record, hash, signed)
+    case 'rekey': return applyRekey(state!, record, hash, signed)
+    case 'settings': return applySettings(state!, record, hash, signed)
+    case 'recover': return applyRecover(state!, record, hash, outer)
+    case 'team-deleted': return applyTeamDeleted(state!, record, hash, signed)
   }
 }
 
-async function applyGenesis(record: GenesisRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: GenesisRecord; hash: string }> {
+async function applyGenesis(record: GenesisRecord, hash: string, outer: Record<string, unknown>): Promise<{ state: LogState; record: GenesisRecord; hash: string }> {
   const { person, machine, recoveryKeys, epoch } = record
   
   if (record.by !== machine.id) throw new Refused('invalid', 'by')
@@ -358,13 +385,10 @@ async function applyGenesis(record: GenesisRecord, hash: string, bytes: Bytes, o
   return { state: st, record, hash }
 }
 
-async function applyInvite(state: LogState, record: InviteRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: InviteRecord; hash: string }> {
+async function applyInvite(state: LogState, record: InviteRecord, hash: string, signed: Signed): Promise<{ state: LogState; record: InviteRecord; hash: string }> {
+  const { person: signerPerson } = await signedBy(state, record, signed)
   const seq = record.seq
-  const signerMachine = state.machines.find(m => m.id === record.by && isCurrent(m, seq - 1))
-  if (!signerMachine) throw new Refused('unauthenticated', 'by')
-  await verifyPayload('log', signerMachine.sign, { payload: outer['payload'] as string, sig: outer['sig'] as string })
   
-  const signerPerson = state.persons.find(p => p.id === signerMachine.person && isCurrent(p, seq - 1))!
   if (record.kind === 'member') {
     if (signerPerson.role !== 'owner') throw new Refused('forbidden', 'kind')
   } else {
@@ -384,33 +408,34 @@ async function applyInvite(state: LogState, record: InviteRecord, hash: string, 
   checkNewKey(record.key, state.usedKeys, newKeys)
   
   const newState: LogState = {
-    ...state, seq, hash, epochs: [...state.epochs], persons: [...state.persons],
-    machines: [...state.machines], invites: [...state.invites], usedKeys: [...state.usedKeys, record.key]
+    ...state, seq, hash,
+    invites: state.invites.map(i => ({ ...i })),
+    usedKeys: state.usedKeys.concat(record.key)
   }
   const currentEpoch = newState.epochs[newState.epochs.length - 1].number
   newState.invites.push({ id: record.invite, key: record.key, kind: record.kind, person: record.person ?? null, by: signerPerson.id, expiresAt: record.expiresAt, epoch: currentEpoch, state: 'open' })
   return { state: newState, record, hash }
 }
 
-async function applyInviteRevoked(state: LogState, record: InviteRevokedRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: InviteRevokedRecord; hash: string }> {
+async function applyInviteRevoked(state: LogState, record: InviteRevokedRecord, hash: string, signed: Signed): Promise<{ state: LogState; record: InviteRevokedRecord; hash: string }> {
+  const { person: signerPerson } = await signedBy(state, record, signed)
   const seq = record.seq
-  const signerMachine = state.machines.find(m => m.id === record.by && isCurrent(m, seq - 1))
-  if (!signerMachine) throw new Refused('unauthenticated', 'by')
-  await verifyPayload('log', signerMachine.sign, { payload: outer['payload'] as string, sig: outer['sig'] as string })
   
   const invite = state.invites.find(i => i.id === record.invite)
   if (!invite) throw new Refused('invite_closed', 'invite')
   const currentEpoch = state.epochs[state.epochs.length - 1].number
   if (invite.state !== 'open' || invite.epoch !== currentEpoch) throw new Refused('invite_closed', 'invite')
   
-  const signerPerson = state.persons.find(p => p.id === signerMachine.person && isCurrent(p, seq - 1))!
   if (signerPerson.role !== 'owner' && signerPerson.id !== invite.by) throw new Refused('forbidden', 'by')
   
-  const newState: LogState = { ...state, seq, hash, epochs: [...state.epochs], persons: [...state.persons], machines: [...state.machines], invites: state.invites.map(i => i.id === record.invite ? { ...i, state: 'revoked' as const } : { ...i }), usedKeys: [...state.usedKeys] }
+  const newState: LogState = {
+    ...state, seq, hash,
+    invites: state.invites.map(i => i.id === record.invite ? { ...i, state: 'revoked' as const } : { ...i })
+  }
   return { state: newState, record, hash }
 }
 
-async function applyJoin(state: LogState, record: JoinRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: JoinRecord; hash: string }> {
+async function applyJoin(state: LogState, record: JoinRecord, hash: string, outer: Record<string, unknown>): Promise<{ state: LogState; record: JoinRecord; hash: string }> {
   const seq = record.seq
   const invite = state.invites.find(i => i.id === record.invite)
   if (!invite) throw new Refused('invite_closed', 'invite')
@@ -439,22 +464,21 @@ async function applyJoin(state: LogState, record: JoinRecord, hash: string, byte
   
   const personId = record.person ? record.person.id : invite.person!
   const newState: LogState = {
-    ...state, seq, hash, epochs: [...state.epochs], persons: [...state.persons],
-    machines: [...state.machines], invites: state.invites.map(i => i.id === record.invite ? { ...i, state: 'used' as const } : { ...i }),
-    usedKeys: [...state.usedKeys, record.machine.sign, record.machine.box]
+    ...state, seq, hash,
+    persons: state.persons.map(p => ({ ...p })),
+    machines: state.machines.map(m => ({ ...m })),
+    invites: state.invites.map(i => i.id === record.invite ? { ...i, state: 'used' as const } : { ...i }),
+    usedKeys: state.usedKeys.concat(record.machine.sign, record.machine.box)
   }
   if (record.person) newState.persons.push({ id: record.person.id, name: record.person.name, role: 'member', from: seq, to: null })
   newState.machines.push({ id: record.machine.id, person: personId, label: record.machine.label, sign: record.machine.sign, box: record.machine.box, invite: record.invite, from: seq, to: null })
   return { state: newState, record, hash }
 }
 
-async function applyRole(state: LogState, record: RoleRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: RoleRecord; hash: string }> {
+async function applyRole(state: LogState, record: RoleRecord, hash: string, signed: Signed): Promise<{ state: LogState; record: RoleRecord; hash: string }> {
+  const { person: signerPerson } = await signedBy(state, record, signed)
   const seq = record.seq
-  const signerMachine = state.machines.find(m => m.id === record.by && isCurrent(m, seq - 1))
-  if (!signerMachine) throw new Refused('unauthenticated', 'by')
-  await verifyPayload('log', signerMachine.sign, { payload: outer['payload'] as string, sig: outer['sig'] as string })
   
-  const signerPerson = state.persons.find(p => p.id === signerMachine.person && isCurrent(p, seq - 1))!
   if (signerPerson.role !== 'owner') throw new Refused('forbidden', 'role')
   if (signerPerson.id === record.person) throw new Refused('forbidden', 'self')
   
@@ -466,15 +490,18 @@ async function applyRole(state: LogState, record: RoleRecord, hash: string, byte
   if (demoting && !record.epoch) throw new Refused('invalid', 'epoch')
   if (!demoting && record.epoch) throw new Refused('invalid', 'epoch')
   
-  const newState: LogState = { ...state, seq, hash, epochs: [...state.epochs], persons: state.persons.map(p => p.id === record.person && isCurrent(p, seq - 1) ? { ...p, role: record.role } : { ...p }), machines: [...state.machines], invites: [...state.invites], usedKeys: [...state.usedKeys] }
+  const newState: LogState = {
+    ...state, seq, hash,
+    epochs: state.epochs.map(e => ({ ...e })),
+    persons: state.persons.map(p => p.id === record.person && isCurrent(p, seq - 1) ? { ...p, role: record.role } : { ...p }),
+    usedKeys: state.usedKeys.slice()
+  }
   
   if (record.epoch && record.recoveryKeys) {
     const remaining = newState.machines.filter(m => isCurrent(m, seq - 1))
     checkEpochRules(state, record.epoch, remaining)
     const newKeys = new Set<string>()
-    checkNewKey(record.recoveryKeys.sign, state.usedKeys, newKeys)
-    checkNewKey(record.recoveryKeys.box, state.usedKeys, newKeys)
-    await checkBoxPub(record.recoveryKeys.box)
+    await enterRecoveryKeys(state, record.recoveryKeys, newKeys)
     newState.recoveryKeys = record.recoveryKeys
     newState.usedKeys.push(record.recoveryKeys.sign, record.recoveryKeys.box)
     newState.epochs.push({ number: record.epoch.number, seq, check: record.epoch.check })
@@ -482,13 +509,9 @@ async function applyRole(state: LogState, record: RoleRecord, hash: string, byte
   return { state: newState, record, hash }
 }
 
-async function applyRemove(state: LogState, record: RemoveRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: RemoveRecord; hash: string }> {
+async function applyRemove(state: LogState, record: RemoveRecord, hash: string, signed: Signed): Promise<{ state: LogState; record: RemoveRecord; hash: string }> {
+  const { person: signerPerson } = await signedBy(state, record, signed)
   const seq = record.seq
-  const signerMachine = state.machines.find(m => m.id === record.by && isCurrent(m, seq - 1))
-  if (!signerMachine) throw new Refused('unauthenticated', 'by')
-  await verifyPayload('log', signerMachine.sign, { payload: outer['payload'] as string, sig: outer['sig'] as string })
-  
-  const signerPerson = state.persons.find(p => p.id === signerMachine.person && isCurrent(p, seq - 1))!
   
   if (record.persons.length === 0 && record.machines.length === 0) throw new Refused('invalid', 'empty')
   if (new Set(record.persons).size !== record.persons.length) throw new Refused('invalid', 'persons')
@@ -512,7 +535,18 @@ async function applyRemove(state: LogState, record: RemoveRecord, hash: string, 
   const removingOwner = record.persons.some(pid => { const p = state.persons.find(x => x.id === pid && isCurrent(x, seq - 1)); return p && p.role === 'owner' })
   if (removingOwner !== !!record.recoveryKeys) throw new Refused('invalid', 'recoveryKeys')
   
-  const newState: LogState = { ...state, seq, hash, epochs: [...state.epochs], persons: state.persons.map(p => record.persons.includes(p.id) && isCurrent(p, seq - 1) ? { ...p, to: seq } : { ...p }), machines: state.machines.map(m => { if (record.machines.includes(m.id) && isCurrent(m, seq - 1)) return { ...m, to: seq }; if (record.persons.includes(m.person) && isCurrent(m, seq - 1)) return { ...m, to: seq }; return { ...m } }), invites: [...state.invites], usedKeys: [...state.usedKeys] }
+  const newState: LogState = {
+    ...state, seq, hash,
+    epochs: state.epochs.map(e => ({ ...e })),
+    persons: state.persons.map(p => record.persons.includes(p.id) && isCurrent(p, seq - 1) ? { ...p, to: seq } : { ...p }),
+    machines: state.machines.map(m => {
+      if (record.machines.includes(m.id) && isCurrent(m, seq - 1)) return { ...m, to: seq }
+      if (record.persons.includes(m.person) && isCurrent(m, seq - 1)) return { ...m, to: seq }
+      return { ...m }
+    }),
+    invites: state.invites.map(i => ({ ...i })),
+    usedKeys: state.usedKeys.slice()
+  }
   
   const remaining = newState.machines.filter(m => isCurrent(m, seq))
   checkEpochRules(state, record.epoch, remaining)
@@ -520,54 +554,48 @@ async function applyRemove(state: LogState, record: RemoveRecord, hash: string, 
   
   if (record.recoveryKeys) {
     const newKeys = new Set<string>()
-    checkNewKey(record.recoveryKeys.sign, state.usedKeys, newKeys)
-    checkNewKey(record.recoveryKeys.box, state.usedKeys, newKeys)
-    await checkBoxPub(record.recoveryKeys.box)
+    await enterRecoveryKeys(state, record.recoveryKeys, newKeys)
     newState.recoveryKeys = record.recoveryKeys
     newState.usedKeys.push(record.recoveryKeys.sign, record.recoveryKeys.box)
   }
   return { state: newState, record, hash }
 }
 
-async function applyRekey(state: LogState, record: RekeyRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: RekeyRecord; hash: string }> {
+async function applyRekey(state: LogState, record: RekeyRecord, hash: string, signed: Signed): Promise<{ state: LogState; record: RekeyRecord; hash: string }> {
+  const { person: signerPerson } = await signedBy(state, record, signed)
   const seq = record.seq
-  const signerMachine = state.machines.find(m => m.id === record.by && isCurrent(m, seq - 1))
-  if (!signerMachine) throw new Refused('unauthenticated', 'by')
-  await verifyPayload('log', signerMachine.sign, { payload: outer['payload'] as string, sig: outer['sig'] as string })
   
-  const signerPerson = state.persons.find(p => p.id === signerMachine.person && isCurrent(p, seq - 1))!
   if (signerPerson.role !== 'owner') throw new Refused('forbidden', 'role')
   
   const remaining = state.machines.filter(m => isCurrent(m, seq - 1))
   checkEpochRules(state, record.epoch, remaining)
   
-  const newState: LogState = { ...state, seq, hash, epochs: [...state.epochs, { number: record.epoch.number, seq, check: record.epoch.check }], persons: [...state.persons], machines: [...state.machines], invites: [...state.invites], usedKeys: [...state.usedKeys] }
+  const newState: LogState = {
+    ...state, seq, hash,
+    epochs: state.epochs.concat({ number: record.epoch.number, seq, check: record.epoch.check }),
+    usedKeys: state.usedKeys.slice()
+  }
   
   if (record.recoveryKeys) {
     const newKeys = new Set<string>()
-    checkNewKey(record.recoveryKeys.sign, state.usedKeys, newKeys)
-    checkNewKey(record.recoveryKeys.box, state.usedKeys, newKeys)
-    await checkBoxPub(record.recoveryKeys.box)
+    await enterRecoveryKeys(state, record.recoveryKeys, newKeys)
     newState.recoveryKeys = record.recoveryKeys
     newState.usedKeys.push(record.recoveryKeys.sign, record.recoveryKeys.box)
   }
   return { state: newState, record, hash }
 }
 
-async function applySettings(state: LogState, record: SettingsRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: SettingsRecord; hash: string }> {
+async function applySettings(state: LogState, record: SettingsRecord, hash: string, signed: Signed): Promise<{ state: LogState; record: SettingsRecord; hash: string }> {
+  const { person: signerPerson } = await signedBy(state, record, signed)
   const seq = record.seq
-  const signerMachine = state.machines.find(m => m.id === record.by && isCurrent(m, seq - 1))
-  if (!signerMachine) throw new Refused('unauthenticated', 'by')
-  await verifyPayload('log', signerMachine.sign, { payload: outer['payload'] as string, sig: outer['sig'] as string })
   
-  const signerPerson = state.persons.find(p => p.id === signerMachine.person && isCurrent(p, seq - 1))!
   if (signerPerson.role !== 'owner') throw new Refused('forbidden', 'role')
   
-  const newState: LogState = { ...state, seq, hash, retentionDays: record.retentionDays, epochs: [...state.epochs], persons: [...state.persons], machines: [...state.machines], invites: [...state.invites], usedKeys: [...state.usedKeys] }
+  const newState: LogState = { ...state, seq, hash, retentionDays: record.retentionDays }
   return { state: newState, record, hash }
 }
 
-async function applyRecover(state: LogState, record: RecoverRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: RecoverRecord; hash: string }> {
+async function applyRecover(state: LogState, record: RecoverRecord, hash: string, outer: Record<string, unknown>): Promise<{ state: LogState; record: RecoverRecord; hash: string }> {
   const seq = record.seq
   if (record.by !== record.machine.id) throw new Refused('invalid', 'by')
   
@@ -594,11 +622,16 @@ async function applyRecover(state: LogState, record: RecoverRecord, hash: string
   checkNewKey(record.machine.sign, state.usedKeys, newKeys)
   checkNewKey(record.machine.box, state.usedKeys, newKeys)
   await checkBoxPub(record.machine.box)
-  checkNewKey(record.recoveryKeys.sign, state.usedKeys, newKeys)
-  checkNewKey(record.recoveryKeys.box, state.usedKeys, newKeys)
-  await checkBoxPub(record.recoveryKeys.box)
+  await enterRecoveryKeys(state, record.recoveryKeys, newKeys)
   
-  const newState: LogState = { ...state, seq, hash, recoveryKeys: record.recoveryKeys, epochs: [...state.epochs], persons: [...state.persons], machines: state.machines.map(m => record.machines.includes(m.id) && isCurrent(m, seq - 1) ? { ...m, to: seq } : { ...m }), invites: [...state.invites], usedKeys: [...state.usedKeys, record.machine.sign, record.machine.box, record.recoveryKeys.sign, record.recoveryKeys.box] }
+  const newState: LogState = {
+    ...state, seq, hash,
+    recoveryKeys: record.recoveryKeys,
+    epochs: state.epochs.map(e => ({ ...e })),
+    machines: state.machines.map(m => record.machines.includes(m.id) && isCurrent(m, seq - 1) ? { ...m, to: seq } : { ...m }),
+    invites: state.invites.map(i => ({ ...i })),
+    usedKeys: state.usedKeys.concat(record.machine.sign, record.machine.box, record.recoveryKeys.sign, record.recoveryKeys.box)
+  }
   newState.machines.push({ id: record.machine.id, person: record.person, label: record.machine.label, sign: record.machine.sign, box: record.machine.box, invite: null, from: seq, to: null })
   
   const remaining = newState.machines.filter(m => isCurrent(m, seq))
@@ -607,16 +640,12 @@ async function applyRecover(state: LogState, record: RecoverRecord, hash: string
   return { state: newState, record, hash }
 }
 
-async function applyTeamDeleted(state: LogState, record: TeamDeletedRecord, hash: string, bytes: Bytes, outer: Record<string, unknown>): Promise<{ state: LogState; record: TeamDeletedRecord; hash: string }> {
-  const seq = record.seq
-  const signerMachine = state.machines.find(m => m.id === record.by && isCurrent(m, seq - 1))
-  if (!signerMachine) throw new Refused('unauthenticated', 'by')
-  await verifyPayload('log', signerMachine.sign, { payload: outer['payload'] as string, sig: outer['sig'] as string })
+async function applyTeamDeleted(state: LogState, record: TeamDeletedRecord, hash: string, signed: Signed): Promise<{ state: LogState; record: TeamDeletedRecord; hash: string }> {
+  const { person: signerPerson } = await signedBy(state, record, signed)
   
-  const signerPerson = state.persons.find(p => p.id === signerMachine.person && isCurrent(p, seq - 1))!
   if (signerPerson.role !== 'owner') throw new Refused('forbidden', 'role')
   
-  const newState: LogState = { ...state, seq, hash, deleted: true, epochs: [...state.epochs], persons: [...state.persons], machines: [...state.machines], invites: [...state.invites], usedKeys: [...state.usedKeys] }
+  const newState: LogState = { ...state, seq: record.seq, hash, deleted: true }
   return { state: newState, record, hash }
 }
 
