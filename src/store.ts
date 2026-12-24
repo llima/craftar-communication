@@ -598,8 +598,8 @@ class Messages implements MessageStore {
       const size = sealed(`messages/${at}`, bytes)
       const others = this.disk.used('messages', false)
       const leaving = this.leaving(Math.min(MESSAGES, ALL - others) - size, mine.id)
-      // What may not leave never takes the log's room
-      const fits = !pinned || old?.pinned || this.pinnedSize(mine.id) + size <= ALL - others - this.disk.forLog() - DRAFTS
+      // What may not leave never takes the log's room, nor what the known ids need to be written again
+      const fits = !pinned || old?.pinned || this.pinnedSize(mine.id) + size <= ALL - others - this.disk.forLog() - DRAFTS - this.disk.used('ids', true)
       if (!leaving || !fits) {
         this.full = true
         return false

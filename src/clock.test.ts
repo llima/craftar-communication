@@ -78,3 +78,13 @@ test('a disk that can not be read is no time, and one at the end of time is stil
   w.count += HOUR + 0.5
   assert.equal(checkTime(clock.now()!), '9999-12-31T23:59:59.999Z')
 })
+
+test('a time far beyond this computer\'s own serves to sign, and erases nothing, then or after a restart', () => {
+  const w = { stored: null as string | null }
+  const make = () => new TeamClock({ get: () => w.stored, put: async (t) => { w.stored = t } }, () => 0, () => Date.parse(at(10)))
+  const clock = make()
+  clock.hello('2027-01-01T00:00:00.000Z')
+  assert.deepEqual([clock.now(), clock.atLeast()], ['2027-01-01T00:00:00.000Z', '2026-01-02T10:00:00.000Z'])
+  clock.hello(at(11))
+  assert.deepEqual([clock.now(), clock.atLeast(), make().atLeast()], ['2026-01-02T10:00:00.000Z', '2026-01-02T10:00:00.000Z', '2026-01-02T10:00:00.000Z'])
+})

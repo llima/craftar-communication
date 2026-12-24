@@ -26,7 +26,9 @@ export class NotSent extends ServiceError {}
 
 /** What a message proved, by the computer that signed it */
 type Said = { kind: 'two_logs' | 'hidden_change'; machine: string; seq: number; hash: string }
-type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[] }
+type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[] }
+/** A retention that a longer one replaced at that time */
+export type Period = { days: number; to: string }
 /** `at`: when it came, by the service's time */
 type KeptRecord = { seq: number; record: SignedRecord; at: string | null }
 type Stop = 'update' | 'bad_log'
@@ -212,6 +214,11 @@ export class Team {
     return this.machine(machine)?.to ?? null
   }
 
+  /** What expired while one of them was in force is gone, whatever came after it (Spec 68 section 9.1) */
+  periods(): Period[] {
+    return this.held?.periods ?? []
+  }
+
   changes(): Change[] {
     return this.held?.changes ?? []
   }
@@ -325,6 +332,7 @@ export class Team {
     let state = this.state()
     const [hashes, changes, seen] = [[...(this.held?.hashes ?? [])], [...this.changes()], [] as { seq: number; record: SignedRecord }[]]
     const epochs: { epoch: Epoch; key: Bytes | null }[] = []
+    const periods = [...this.periods()]
     for (const r of records) {
       try {
         const read = await readRecord(r)
@@ -339,6 +347,8 @@ export class Team {
         const epoch = 'epoch' in next.record && next.record.epoch
         if (epoch) epochs.push({ epoch, key: await openEpoch(own, secret.machine.id, next.state.team, epoch) })
         changes.push(...changesOf(next.record, next.state))
+        const [was, is] = [state?.retentionDays, next.state.retentionDays]
+        if (was && (is === null || is > was)) periods.push({ days: was, to: next.record.at })
         hashes.push(next.hash)
         seen.push({ seq: next.record.seq, record: r })
         state = next.state
@@ -352,7 +362,7 @@ export class Team {
       // First: a state that names a key which nobody has could not be read again
       await this.keepKeys(secret, epochs)
       this.same(from)
-      await this.keep({ state, incarnation: from, hashes, changes, said: this.held?.said ?? [] })
+      await this.keep({ state, incarnation: from, hashes, changes, said: this.held?.said ?? [], periods })
     }
     await this.keepRecords(seen)
     return stop

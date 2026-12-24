@@ -46,6 +46,8 @@ const DAY = 24 * 60 * 60_000
 const YEAR = 365
 const PAGE = 50
 /** Pages asked for in one press, when all that they bring is here already */
+/** Of one answer to what was missed: more than a year of a busy team */
+const MOST_PAGES = 10_000
 const PAGES = 10
 const REFUSALS = 200
 const ACKS = 1_000
@@ -122,9 +124,15 @@ export class Mail {
         const first = this.blobs.ids.get() === null && this.store.messages.newest().length === 0
         // A removal in the log when the cursor begins has no event to come after
         const passed = first ? state.machines.filter((m) => m.to !== null && m.to <= r.seq).map((m) => [m.id, r.event]) : []
-        this.cursor = { at: first ? r.event : 0, passed: Object.fromEntries(passed), acks: [] }
-        this.dirty.add('cursor').add('ids')
-        await this.commit()
+        const cursor = { at: first ? r.event : 0, passed: Object.fromEntries(passed), acks: [] }
+        // Before anything else is on the disk: a cursor made later would take the past for news
+        await this.blobs.cursor.put(cursor)
+        this.cursor = cursor
+      }
+      // Beyond what there is: that number was never true, and what came since is read again
+      if (this.cursor && this.team.following() && this.cursor.at > r.event) {
+        this.cursor = { ...this.cursor, at: 0, passed: {} }
+        this.dirty.add('cursor')
       }
       await this.sync()
     })
@@ -141,6 +149,8 @@ export class Mail {
   event(e: TeamEvent): Promise<void> {
     return this.queue.run(async () => {
       if (this.live) await this.take([e], e.event)
+      // The cursor stays before the one that has no room
+      else if (this.waitsForRoom) await this.only([e])
     })
   }
 
@@ -248,7 +258,7 @@ export class Mail {
   /** Before it is handed over again: it stays until it is read. `false`: it is not held, or there is no room. */
   async hold(id: string): Promise<boolean> {
     const k = this.local(id)
-    if (!k || !(await this.store.messages.put(k, true))) return false
+    if (!k || this.expired(k.receivedAt) || !(await this.store.messages.put(k, true))) return false
     await this.store.table<string>('aside').remove(id)
     return !this.isGone(id)
   }
@@ -259,6 +269,7 @@ export class Mail {
       const m = readMessage(wire)
       if (this.isKnown(m.id)) return
       await this.keep(m, wire, event, receivedAt, null, false)
+      if (!this.store.messages.get(m.id)) this.remember(m, { event, message: wire, receivedAt, deliveredAt: null })
       this.received(m.id, false)
       await this.commit()
     })
@@ -269,7 +280,12 @@ export class Mail {
     return this.queue.run(async () => {
       const k = this.local(id)
       if (k && k.from !== this.team.me().person) throw new ServiceError('forbidden')
-      await this.ask({ type: 'delete', id }, 'ok')
+      try {
+        await this.ask({ type: 'delete', id }, 'ok')
+      } catch (e) {
+        // It has it no more: that is what was asked
+        if (!(e instanceof ServiceError) || e.code !== 'not_found') throw e
+      }
       await this.deleted(id)
       await this.commit()
     })
@@ -279,7 +295,7 @@ export class Mail {
   sweep(): Promise<void> {
     return this.queue.run(async () => {
       const now = this.clock.atLeast()
-      if (!now || !this.team.state()) return
+      if (!now || !this.cursor || !this.team.state()) return
       const failed: unknown[] = []
       // One whose erasing was cut is still here
       const old = [...this.store.messages.newest(), ...this.fetched.values()].filter((k) => this.isGone(k.id) || this.expired(k.receivedAt))
@@ -364,16 +380,43 @@ export class Mail {
   private async sync(): Promise<void> {
     this.live = false
     if (!this.cursor || !this.team.following() || !this.team.me().person) return
+    const seq = this.team.state()?.seq ?? 0
     await this.waiting()
-    for (;;) {
+    for (let n = 1; ; n++) {
       const before = this.cursor.at
       const a = await this.ask({ type: 'sync', after: before }, 'events')
-      if (!(await this.take(a.events, a.upTo))) return
+      if (!(await this.take(a.events, a.upTo))) return this.waitsForRoom ? this.afterFull() : undefined
       if (!a.more) break
-      if (this.cursor.at <= before) throw new ServiceError('lost')
+      if (this.cursor.at <= before || n === MOST_PAGES) throw new ServiceError('lost')
     }
     this.waitsForRoom = false
+    // Each removal that the log held before was among those events. One whose event did not come counts from here.
+    for (const m of this.team.state()?.machines ?? []) {
+      if (m.to === null || m.to > seq || this.cursor.passed[m.id] !== undefined) continue
+      this.cursor.passed[m.id] = this.cursor.at
+      this.dirty.add('cursor')
+    }
+    await this.commit()
     this.live = true
+  }
+
+  /** What comes after a message that has no room, but for the messages */
+  private async afterFull(): Promise<void> {
+    let after = (this.cursor as Cursor).at
+    for (let n = 0; n < MOST_PAGES; n++) {
+      const a = await this.ask({ type: 'sync', after }, 'events')
+      await this.only(a.events)
+      if (!a.more || a.upTo <= after) return
+      after = a.upTo
+    }
+  }
+
+  private async only(events: TeamEvent[]): Promise<void> {
+    try {
+      for (const e of events) if (e.kind !== 'message' && !(await this.one(e))) return
+    } finally {
+      await this.commit()
+    }
   }
 
   /** `false`: one can not be taken now, and the cursor stays before it. What came before it is kept, also when it fails. */
@@ -423,8 +466,7 @@ export class Mail {
     const kept = this.store.messages.get(m.id)
     if (kept) return this.finish(kept)
     // The service stores nothing of a computer after its removal
-    const passed = (this.cursor as Cursor).passed[m.from.machine] !== undefined
-    const why = passed ? 'proof' : ((await this.judge(m, wire)) ?? (await this.between(m, true)))
+    const why = this.isPast(m, event) ? 'proof' : ((await this.judge(m, wire)) ?? (await this.between(m, true)))
     if (why === 'wait') return false
     if (why) return this.refuse(event, why)
     const content = await this.open(m)
@@ -433,8 +475,15 @@ export class Mail {
       const news = !mine && day(m.at) > Math.max(this.ids.floor, this.today() - this.window())
       if (!(await this.keep(m, wire, event, receivedAt, null, news))) return !(this.waitsForRoom = true)
     }
-    if (content !== 'no_key') this.received(m.id, !mine)
+    // The writer is not told that one arrived which is not here
+    if (content !== 'no_key') this.received(m.id, !mine && this.store.messages.get(m.id) !== null)
     return true
+  }
+
+  /** Sent after the event of its computer's removal */
+  private isPast(m: MessagePayload, event: number): boolean {
+    const passed = this.cursor?.passed[m.from.machine]
+    return passed !== undefined && event > passed
   }
 
   /** Those kept that did not open yet */
@@ -483,7 +532,7 @@ export class Mail {
     for (const id of this.news.splice(0)) {
       const i = this.item(id)
       try {
-        if (i) this.arrived(i)
+        if (i) Promise.resolve(this.arrived(i)).catch(() => {})
       } catch {
         // What the owner shows stops no message
       }
@@ -580,7 +629,8 @@ export class Mail {
     const a = await this.ask({ type: 'history', limit: PAGE, ...(conversation && { conversation }), ...(before && { before }) }, 'messages')
     let lowest: number | null = null
     try {
-      for (const i of a.messages) {
+      // The first one written holds its conversation
+      for (const i of [...a.messages].sort((x, y) => x.event - y.event)) {
         if (before !== null && i.event >= before) continue
         lowest = Math.min(lowest ?? i.event, i.event)
         // One that did not arrive yet does so by its event
@@ -597,7 +647,7 @@ export class Mail {
     if (typeof m === 'string') return void this.refuse(i.event, m)
     if (this.isGone(m.id) || this.expired(i.receivedAt) || (conversation && m.conversation !== conversation)) return
     if (this.local(m.id)) return i.deliveredAt ? this.delivered(m.id, i.deliveredAt) : undefined
-    const why = (await this.judge(m, i.message)) ?? (await this.between(m, false))
+    const why = this.isPast(m, i.event) ? 'proof' : (await this.judge(m, i.message)) ?? (await this.between(m, false))
     if (why === 'wait') return
     if (why) return void this.refuse(i.event, why)
     const content = await this.open(m)
@@ -637,6 +687,8 @@ export class Mail {
   }
 
   private async deleted(id: string): Promise<void> {
+    // Told again, it makes no room
+    if (this.isGone(id) && !this.store.messages.get(id) && !this.fetched.has(id)) return
     this.ids.gone[id] = this.today()
     this.dirty.add('ids')
     await this.erase(id)
@@ -679,7 +731,9 @@ export class Mail {
 
   private expired(receivedAt: string): boolean {
     const [now, days] = [this.clock.atLeast(), this.team.state()?.retentionDays]
-    return !!now && !!days && Date.parse(now) - Date.parse(receivedAt) > days * DAY
+    if (!now) return false
+    const by = (time: string, d: number) => Math.min(Date.parse(time), Date.parse(now)) - Date.parse(receivedAt) > d * DAY
+    return (!!days && by(now, days)) || this.team.periods().some((p) => by(p.to, p.days))
   }
 }
 

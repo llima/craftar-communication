@@ -487,12 +487,12 @@ test('the retention erases here too, from the time the service received each, wi
   p.deliveries.forget = forget
   await p.mail.sweep()
   assert.deepEqual([kept(p), p.deliveries.holds(d.id)], [[], false])
-  // One that arrives too late is not kept, and the service hears that it did
+  // One that arrives too late is not kept, and its writer is not told that it arrived
   s.acks.length = 0
   p.news.length = 0
   const c = await write(t, ben, ana.person)
   await p.mail.event(s.message(c))
-  assert.deepEqual([kept(p), p.news, s.acks], [[], [], [c.id]])
+  assert.deepEqual([kept(p), p.news, s.acks], [[], [], []])
 })
 
 test('an id is known for the retention, or a year, and two days more; older than that is history, never news', async () => {
@@ -875,4 +875,281 @@ test('a cursor that was lost, with no message here: nothing between is lost', as
   const q = await p.again()
   await q.resume()
   assert.deepEqual(q.news.map((i) => i.id), [b.id])
+})
+
+test('the first cursor is on the disk before anything else: the past is never news, whatever stops it', async () => {
+  const { t, ana, ben, s } = await acme()
+  const past = [await write(t, ben, ana.person), await write(t, ben, ana.person)]
+  for (const m of past) s.message(m)
+  // The connection drops after the log, and the hourly sweep comes before the next one
+  const p = await plugin(ana, s)
+  await p.team.catchUp()
+  await p.mail.sweep()
+  await p.resume()
+  // The disk refuses the first cursor
+  const q = await plugin(ana, s)
+  q.disk.instead = (method, key) => (method === 'set' && key.startsWith('cursor/') ? new HostSays('action_failed') : null)
+  await assert.rejects(q.resume(), StoreFailed)
+  await q.mail.sweep()
+  q.disk.instead = () => null
+  await q.resume()
+  assert.deepEqual([p.news, q.news, p.mail.toHand(), q.mail.toHand(), s.acks], [[], [], [], [], []])
+  // A stop at any write
+  for (let left = 0; ; left++) {
+    const x = await plugin(ana, s)
+    x.disk.left = left
+    const done = await Promise.race([x.resume().then(() => true, () => false), soon(20).then(() => false)])
+    x.disk.left = 0
+    const y = await plugin(ana, s, { data: x.data, secrets: x.secrets })
+    await y.resume()
+    assert.deepEqual([y.news, y.mail.toHand()], [[], []], String(left))
+    if (done) break
+    assert.ok(left < 40)
+  }
+})
+
+test('what a removed computer sent after the event of its removal is refused by history too', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const head = { epoch: 1, head: { seq: t.state.seq, hash: t.state.hash }, key: t.keys[0] }
+  s.record(await t.remove(ana, { persons: [ben.person] }))
+  const late = await write(t, ben, ana.person, { ...head, text: 'MARKER' })
+  await p.resume()
+  await p.mail.event(s.message(late))
+  assert.deepEqual(whys(p), ['proof'])
+  await p.mail.older(null)
+  assert.deepEqual([p.mail.all(), await p.mail.hold(late.id), (await p.mail.search('marker', null)).items], [[], false, []])
+})
+
+test('of two first messages with one conversation, history keeps the one that came first', async () => {
+  const { t, ana, ben, cat, s } = await acme()
+  const real = await write(t, ben, ana.person, { text: 'real' })
+  const forged = await write(t, cat, ana.person, { conversation: real.conversation, text: 'forged' })
+  s.message(real)
+  s.message(forged)
+  const p = await plugin(ana, s)
+  await p.resume()
+  await p.mail.older(null)
+  assert.deepEqual([await texts(p), whys(p)], [['real'], ['proof']])
+})
+
+test('one wrong time from the service erases nothing, and hides nothing later', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const m = await write(t, ben, ana.person)
+  await p.mail.event(s.message(m))
+  await p.reply(m.id)
+  p.clock.hello('9999-12-31T23:59:59.999Z')
+  await p.mail.sweep()
+  assert.deepEqual([p.mail.all().length, p.drafts.all().length], [1, 1])
+  const q = await p.again()
+  await q.resume()
+  await q.mail.event(s.message(await write(t, ben, ana.person)))
+  assert.deepEqual([q.news.length, q.mail.all().length], [1, 2])
+})
+
+test('what is not kept is not acknowledged', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  await p.mail.event(s.message(await write(t, ben, ana.person), '2020-01-01T00:00:00.000Z'))
+  const real = p.store.messages.put
+  // One that is not news leaves at once for want of room
+  p.store.messages.put = async () => true
+  await p.mail.event(s.message(await write(t, ben, ana.person, { at: '2020-01-01T00:00:00.000Z' })))
+  p.store.messages.put = real
+  assert.deepEqual([s.acks, p.mail.all(), p.news], [[], [], []])
+})
+
+test('with no room, deletions and removals still count, once each', async () => {
+  const { t, ana, ben, cat, s, p } = await acme({}, 2)
+  const real = p.store.messages.put.bind(p.store.messages)
+  let room = 1
+  p.store.messages.put = async (k, pinned) => (room-- > 0 ? real(k, pinned) : false)
+  const [a, b, c] = [await write(t, ben, ana.person), await write(t, ben, ana.person), await write(t, ben, ana.person)]
+  for (const m of [a, b, c]) s.message(m)
+  await p.resume()
+  assert.deepEqual(kept(p), [a.id])
+  // Live, and `a` was taken by an agent of nobody: it is not what makes room here
+  await p.mail.event(s.record(await t.remove(ana, { persons: [cat.person] })))
+  assert.ok(p.team.removedAt(cat.id))
+  await p.mail.event(s.event({ kind: 'deleted', id: a.id }) as P.TeamEvent)
+  await soon()
+  assert.deepEqual(p.mail.all(), [])
+  // By sync, pages after the one that waits
+  s.record(await t.add('settings', ana, { retentionDays: 77 }))
+  s.event({ kind: 'deleted', id: c.id })
+  const n = s.count('sync')
+  await p.mail.check()
+  await soon()
+  assert.ok(s.count('sync') - n < 12, 'and it does not go round')
+  room = 9
+  await p.mail.check()
+  assert.deepEqual([kept(p), p.news.map((i) => i.id)], [[b.id], [a.id, b.id]], 'sent before the removal, and the deleted one never shown')
+})
+
+test('a removal that waits behind a full disk stops nothing sent before it', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const head = { epoch: 1, head: { seq: t.state.seq, hash: t.state.hash }, key: t.keys[0] }
+  const real = p.store.messages.put.bind(p.store.messages)
+  p.store.messages.put = async () => false
+  const early = await write(t, ben, ana.person, head)
+  await p.mail.event(s.message(early))
+  await p.mail.event(s.record(await t.remove(ana, { persons: [ben.person] })))
+  p.store.messages.put = real
+  await p.mail.check()
+  await p.mail.event(s.message(await write(t, ben, ana.person, head)))
+  assert.deepEqual([p.news.map((i) => i.id), whys(p)], [[early.id], ['proof']])
+})
+
+test('a removal in the log whose event never comes counts from the end of the next sync', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const head = { epoch: 1, head: { seq: t.state.seq, hash: t.state.hash }, key: t.keys[0] }
+  await t.remove(ana, { persons: [ben.person] })
+  const early = await write(t, ben, ana.person, head)
+  s.message(early)
+  await p.resume()
+  await p.mail.event(s.message(await write(t, ben, ana.person, head)))
+  assert.deepEqual([p.news.map((i) => i.id), whys(p)], [[early.id], ['proof']])
+})
+
+test('a message that the service has no more is erased here too', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const mine = await write(t, ana, ben.person)
+  await p.mail.event(s.message(mine))
+  s.before = async (f) => { if (f.type === 'delete') throw new ServiceError('not_found') }
+  await p.mail.remove(mine.id)
+  assert.deepEqual(p.mail.all(), [])
+})
+
+test('many known ids are room too: the messages wait, and go on when there is some', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const ids = Object.fromEntries(Array.from({ length: 20_000 }, () => [newId(), 20_454]))
+  await p.store.blob('ids').put({ seen: ids, gone: {}, floor: 0 })
+  p.mail.load()
+  // Large ones, copied: only their ids differ
+  const { wire } = await write(t, ben, ana.person)
+  const fill = { event: 1, receivedAt: AT, deliveredAt: null, from: ben.person, to: ana.person, wire: { payload: wire.payload + 'A'.repeat(70_000), sig: wire.sig } }
+  let n = 0
+  while (await p.store.messages.put({ ...fill, id: 'x' + n++, conversation: newId() }, true)) assert.ok(n < 80)
+  await p.store.blob('ids').put({ seen: { ...ids, [newId()]: 1 }, gone: {}, floor: 0 })
+})
+
+test('a service that said an event too far is not believed for ever', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  await p.mail.resume({ ...s.ready(), event: 9_000_000 })
+  let far = true
+  const real = (p.mail as any).ask
+  ;(p.mail as any).ask = async (f: any, a: string) => { const x = await real(f, a); return f.type === 'sync' && far ? { ...x, upTo: 9_000_000 } : x }
+  await p.mail.check()
+  far = false
+  const m = await write(t, ben, ana.person)
+  s.message(m)
+  await p.resume()
+  assert.deepEqual(p.news.map((i) => i.id), [m.id])
+})
+
+test('an owner whose promise rejects, a held one that expires, and our own with no room', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  ;(p.mail as any).arrived = async () => { throw new Error('x') }
+  const m = await write(t, ben, ana.person)
+  await p.mail.event(s.message(m))
+  await soon()
+  assert.equal(await p.mail.hold(m.id), true)
+  const real = p.store.messages.put
+  p.store.messages.put = async () => false
+  const mine = await write(t, ana, ben.person, { text: 'mine' })
+  const e = s.message(mine)
+  await p.mail.sent(mine.wire, e.event, AT)
+  p.store.messages.put = real
+  assert.equal((await p.mail.content(mine.id))?.text, 'mine')
+  p.time.ms = 400 * DAY
+  assert.equal(await p.mail.hold(m.id), false)
+})
+
+test('a longer retention brings back nothing that expired while the shorter one was in force', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  await p.mail.event(s.record(await t.add('settings', ana, { retentionDays: 30 })))
+  const [a, b] = [await write(t, ben, ana.person), await write(t, ben, ana.person)]
+  await p.mail.event(s.message(a))
+  p.time.ms = 20 * DAY
+  await p.mail.event(s.message(b, later(20)))
+  assert.equal(kept(p).length, 2)
+  // Off for a while: the period became longer after the first had expired, and the service forgot its deletion
+  s.record(await t.add('settings', ana, { retentionDays: 300, at: later(40) }))
+  s.record(await t.add('settings', ana, { retentionDays: null, at: later(45) }))
+  p.time.ms = 50 * DAY
+  const q = await p.again()
+  q.clock.hello(later(50))
+  await q.resume()
+  await q.mail.sweep()
+  assert.deepEqual([kept(q), q.mail.all().map((i) => i.id)], [[b.id], [b.id]])
+  await q.mail.older(null)
+  assert.deepEqual(q.mail.all().map((i) => i.id), [b.id])
+})
+
+test('no room: in one answer the deletion after the messages counts, and one that moves nothing is not asked again', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const a = await write(t, ben, ana.person)
+  await p.mail.event(s.message(a))
+  p.store.messages.put = async () => false
+  s.message(await write(t, ben, ana.person))
+  s.event({ kind: 'deleted', id: a.id })
+  const real = (p.mail as any).ask
+  let asked = 0
+  ;(p.mail as any).ask = async (f: any, to: string) => {
+    const x = await real(f, to)
+    if (f.type !== 'sync') return x
+    assert.ok(++asked < 20, 'it goes round')
+    return { ...x, more: true }
+  }
+  await p.mail.check()
+  assert.deepEqual(p.mail.all(), [])
+})
+
+test('acknowledgements go a thousand at a time', async () => {
+  const { s, p } = await acme()
+  await p.store.blob('cursor').put({ at: s.next() - 1, passed: {}, acks: Array.from({ length: 2_500 }, () => newId()) })
+  p.mail.load()
+  await p.resume()
+  assert.deepEqual(s.asked.flatMap((f) => (f.type === 'ack' ? [f.ids.length] : [])), [1_000, 1_000, 500])
+})
+
+test('a removal that comes to the log while the sync runs still waits for its event', async () => {
+  const { t, ana, ben, cat, s, p } = await acme()
+  const head = { epoch: 1, head: { seq: t.state.seq, hash: t.state.hash }, key: t.keys[0] }
+  const before = await write(t, ben, ana.person, head)
+  let once = true
+  s.before = async (f) => {
+    if (f.type !== 'sync' || !once) return
+    once = false
+    // Written after the log was read, and named by a message that comes before its event
+    await t.remove(ana, { persons: [ben.person] })
+    s.message(await write(t, cat, ana.person))
+  }
+  await p.resume()
+  await p.mail.event(s.message(before))
+  assert.deepEqual([p.news.length, whys(p)], [2, []])
+})
+
+test('deleted while it is held for another agent: it is not', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const m = await write(t, ben, ana.person)
+  await p.mail.event(s.message(m))
+  const table = p.store.table<string>('aside')
+  const real = table.remove.bind(table)
+  let once = true
+  table.remove = async (id) => {
+    if (once) { once = false; await p.mail.event(s.event({ kind: 'deleted', id: m.id }) as P.TeamEvent) }
+    return real(id)
+  }
+  assert.equal(await p.mail.hold(m.id), false)
+})
+
+test('a conversation with a missing first message is asked for again on the next connection', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const [conversation, inReplyTo] = [newId(), newId()]
+  const reply = () => write(t, ben, ana.person, { conversation, inReplyTo })
+  await p.mail.event(s.message(await reply()))
+  await p.mail.event(s.message(await reply()))
+  assert.equal(s.count('history'), 1)
+  await p.resume()
+  await p.mail.event(s.message(await reply()))
+  assert.equal(s.count('history'), 2)
 })
