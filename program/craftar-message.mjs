@@ -11,10 +11,15 @@ send --to <person> --stdin
 reply <delivery id> --stdin
 read <delivery id> [<part>]`
 const NO_ANSWER = 'Craftar Communication does not answer. Is Orca running, with the plugin on?'
+const LATE = {
+  again: 'Craftar Communication did not answer in time. Run the same command again.',
+  ask: 'Craftar Communication did not answer in time. The message may already wait for your user, so ask them before you write it again.',
+}
 const UPDATE = "Press Update the agents' files in Craftar Communication."
 const NO_FILE = 'There is no regular file at that path.'
 const TOO_LONG = 'The text is longer than 32,768 bytes. Make it shorter, or write two messages.'
-const MAX_INPUT = 40_000
+// The most that can still be within the limit: every byte a line of two, and a title
+const MAX_INPUT = 70_000
 const MAX_ANSWER = 1024 * 1024
 const WAIT = 5_000
 
@@ -73,19 +78,33 @@ function readRegular(path) {
   }
   if (!its?.isFile()) throw new Stop(1, NO_FILE)
   if (its.size > MAX_INPUT) throw new Stop(1, TOO_LONG)
+  let bytes
   try {
-    return readFileSync(path)
+    bytes = readFileSync(path)
   } catch {
     throw new Stop(1, NO_FILE)
   }
+  if (bytes.length > MAX_INPUT) throw new Stop(1, TOO_LONG)
+  return bytes
+}
+
+/** Only this account may be able to change it: the proofs are worth what this file is */
+function own(url, folder, mode) {
+  const its = lstatSync(url)
+  return (folder ? its.isDirectory() : its.isFile()) && its.uid === process.getuid() && (its.mode & 0o777) === mode
 }
 
 function ask(request) {
   return new Promise((resolve, reject) => {
-    const silent = () => reject(new Stop(3, NO_ANSWER))
+    let proved = false
+    const silent = () => {
+      const late = request.command === 'people' || request.command === 'read' ? LATE.again : LATE.ask
+      reject(new Stop(3, proved ? late : NO_ANSWER))
+    }
     const run = new URL('./run/', import.meta.url)
     let secret
     try {
+      if (!own(new URL('./run', import.meta.url), true, 0o700) || !own(new URL('secret', run), false, 0o600)) return silent()
       secret = readFileSync(new URL('secret', run), 'utf8')
     } catch {
       return silent()
@@ -99,7 +118,6 @@ function ask(request) {
 
     const socket = connect(decodeURIComponent(new URL('worker.sock', run).pathname))
     const timer = setTimeout(() => socket.destroy(), WAIT)
-    let proved = false
     let size = 0
     let held = []
     const line = (o) => {

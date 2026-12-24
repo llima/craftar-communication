@@ -2,13 +2,15 @@
 // machine out: both sides prove they know a secret that never crosses it.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { chmodSync, linkSync, lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync, type Stats } from 'node:fs'
+import { chmodSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, type Stats } from 'node:fs'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { Answer } from './commands'
 import type { LogEvent } from './log'
 
 export type Log = (event: LogEvent, numbers?: Record<string, number>) => void
+/** `open` is false once whoever asked is gone */
+export type Handler = (r: unknown, open: () => boolean) => Promise<Answer>
 export type Channel = { state: 'ours' | 'other' | 'failed'; ours(): boolean; close(): Promise<void> }
 
 export const PROGRAM_VERSION = 1
@@ -51,7 +53,7 @@ function lines(handle: (o: Record<string, unknown>) => void): (chunk: Buffer) =>
 }
 
 /** One connection, one request. Whatever breaks a rule is closed without an answer. */
-function serve(socket: Socket, secret: string, answer: (r: unknown) => Promise<Answer>, whole: number): void {
+function serve(socket: Socket, secret: string, answer: Handler, whole: number): void {
   const drop = () => void socket.destroy()
   const timer = setTimeout(drop, whole)
   socket.on('close', () => clearTimeout(timer))
@@ -66,7 +68,7 @@ function serve(socket: Socket, secret: string, answer: (r: unknown) => Promise<A
         socket.end(JSON.stringify({ exit: 1, text: UPDATE }) + '\n')
         return
       }
-      if (typeof o.nonce !== 'string' || !NONCE.test(o.nonce)) return drop()
+      if (typeof o.nonce !== 'string' || !NONCE.test(o.nonce)) throw new Error('nonce')
       const nonce = randomBytes(32).toString('base64url')
       const both = proofs(secret, o.nonce, nonce)
       right = both.program
@@ -74,9 +76,9 @@ function serve(socket: Socket, secret: string, answer: (r: unknown) => Promise<A
       socket.write(JSON.stringify({ nonce, mac: both.worker }) + '\n')
     } else if (step === 'request' && proves(o.mac, right)) {
       step = 'answered'
-      new Promise<Answer>((done) => done(answer(o.request))).then((a) => socket.end(JSON.stringify(a) + '\n'), drop)
-    } else {
-      drop()
+      new Promise<Answer>((done) => done(answer(o.request, () => !socket.destroyed))).then((a) => socket.end(JSON.stringify(a) + '\n'), drop)
+    } else if (step !== 'answered') {
+      throw new Error('proof')
     }
   })
   let bytes = 0
@@ -91,35 +93,21 @@ function serve(socket: Socket, secret: string, answer: (r: unknown) => Promise<A
   })
 }
 
-/** Who is behind a socket: one that proves it knows the secret on disk, one that does not, or nobody */
-function hello(path: string, secret: string | null, wait: number): Promise<'worker' | 'stranger' | 'nobody'> {
+/**
+ * Whether anyone listens there. Only a refusal means nobody: one that is busy, paused or silent may be alive, and
+ * its socket is left alone.
+ */
+function listens(path: string, wait: number): Promise<boolean> {
   return new Promise((resolve) => {
-    let met = false
-    const nonce = randomBytes(32).toString('base64url')
     const socket = connect(path)
-    const end = (who: 'worker' | 'stranger' | 'nobody') => {
+    const end = (yes: boolean) => {
       clearTimeout(timer)
       socket.destroy()
-      resolve(who)
+      resolve(yes)
     }
-    const timer = setTimeout(() => end(met ? 'stranger' : 'nobody'), wait)
-    socket.on('connect', () => {
-      met = true
-      socket.write(JSON.stringify({ v: PROGRAM_VERSION, nonce }) + '\n')
-    })
-    const read = lines((o) => {
-      const known = secret !== null && typeof o.nonce === 'string' && proves(o.mac, proofs(secret, nonce, o.nonce).worker)
-      end(known ? 'worker' : 'stranger')
-    })
-    socket.on('data', (chunk: Buffer) => {
-      try {
-        read(chunk)
-      } catch {
-        end('stranger')
-      }
-    })
-    socket.on('error', () => end(met ? 'stranger' : 'nobody'))
-    socket.on('close', () => end(met ? 'stranger' : 'nobody'))
+    const timer = setTimeout(() => end(true), wait)
+    socket.on('connect', () => end(true))
+    socket.on('error', (e: NodeJS.ErrnoException) => end(e.code !== 'ECONNREFUSED' && e.code !== 'ENOENT'))
   })
 }
 
@@ -144,7 +132,7 @@ function stop(server: Server, open: Set<Socket>): Promise<void> {
 
 export async function openChannel(
   folder: string,
-  answer: (r: unknown) => Promise<Answer>,
+  answer: Handler,
   log: Log,
   times: { whole: number; hello: number } = { whole: 5_000, hello: 1_000 }
 ): Promise<Channel> {
@@ -164,7 +152,7 @@ export async function openChannel(
 /** The channel, or null when another socket came between the look and the claim */
 async function claim(
   folder: string,
-  answer: (r: unknown) => Promise<Answer>,
+  answer: Handler,
   times: { whole: number; hello: number }
 ): Promise<Channel | null> {
   const path = join(folder, 'worker.sock')
@@ -173,18 +161,14 @@ async function claim(
   const there = look(path)
   if (there) {
     if (!there.isSocket()) throw new Error('not a socket')
-    let who = await hello(path, secretAt(secretPath), times.hello)
-    if (who === 'stranger') {
-      // A worker that has just claimed the socket writes its secret right after
-      await new Promise((r) => setTimeout(r, times.hello / 5))
-      who = await hello(path, secretAt(secretPath), times.hello)
-    }
-    if (who === 'worker') return { state: 'other', ours: () => false, close: async () => {} }
-    if (look(path)?.ino === there.ino) unlinkSync(path)
+    if (await listens(path, times.hello)) return { state: 'other', ours: () => false, close: async () => {} }
+    const now = look(path)
+    if (now && now.ino === there.ino && now.ctimeMs === there.ctimeMs) unlinkSync(path)
   }
 
   // Made under another name of the same length and linked: a link fails when the name is taken, so two workers never
   // share it, and Node, which erases the name it listened on, never erases the socket of somebody else.
+  sweep(folder)
   const mark = randomBytes(3).toString('hex').slice(0, 5)
   const first = join(folder, `w${mark}.sock`)
   const secret = randomBytes(32).toString('hex')
@@ -202,32 +186,57 @@ async function claim(
   server.on('error', () => {})
 
   const mine = lstatSync(first)
-  const ours = () => {
+  const holds = () => {
     const now = look(path)
     return now !== null && now.ino === mine.ino && now.dev === mine.dev
+  }
+  const write = () => {
+    const fresh = join(folder, `s${mark}`)
+    writeFileSync(fresh, secret, { mode: 0o600, flag: 'wx' })
+    renameSync(fresh, secretPath)
   }
   try {
     chmodSync(first, 0o600)
     linkSync(first, path)
     unlinkSync(first)
-    const fresh = join(folder, `s${mark}`)
-    writeFileSync(fresh, secret, { mode: 0o600, flag: 'wx' })
-    renameSync(fresh, secretPath)
+    write()
   } catch (e) {
-    const taken = !ours() && look(path) !== null
-    if (ours()) unlinkSync(path)
+    const taken = !holds() && look(path) !== null
+    if (holds()) unlinkSync(path)
     await stop(server, open)
     if (taken) return null
     throw e
   }
   return {
     state: 'ours',
-    ours,
-    close: async () => {
-      // Only its own: another worker may have taken the place
-      if (ours()) unlinkSync(path)
-      if (secretAt(secretPath) === secret) unlinkSync(secretPath)
-      await stop(server, open)
+    ours: () => {
+      try {
+        if (!holds()) return false
+        if (secretAt(secretPath) !== secret) write()
+        return true
+      } catch {
+        return false
+      }
     },
+    close: async () => {
+      try {
+        // Only its own: another worker may have taken the place
+        if (holds()) {
+          unlinkSync(path)
+          if (secretAt(secretPath) === secret) unlinkSync(secretPath)
+        }
+      } finally {
+        await stop(server, open)
+      }
+    },
+  }
+}
+
+/** What a worker killed while it claimed left under its own names, which last an instant in one that lives */
+function sweep(folder: string): void {
+  for (const name of readdirSync(folder)) {
+    if (!/^(?:w[0-9a-f]{5}\.sock|s[0-9a-f]{5})$/.test(name)) continue
+    const there = look(join(folder, name))
+    if (there && Date.now() - there.mtimeMs > 60_000) unlinkSync(join(folder, name))
   }
 }

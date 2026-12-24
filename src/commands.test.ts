@@ -313,3 +313,16 @@ test('no refusal repeats what was written', async () => {
     assert.ok(!r.text.includes('MARKER'), r.text)
   }
 })
+
+test('whoever asked is gone before the end: the message stays unread, and no draft is kept', async () => {
+  const w = await setup()
+  const gone = (r: Record<string, unknown>) => answer({ v: 1, terminal: 't1', ...r }, w.on, () => false)
+  told(await gone({ command: 'read', delivery: w.d.id }), 'unsure')
+  assert.equal(w.s.read, 0)
+  told(await w.reply('x'), 'read_first')
+  told(await gone({ command: 'send', to: 'Ben', input: input('a title\n\nthe text') }), 'unsure')
+  assert.equal((await w.read()).exit, 0)
+  assert.equal(w.s.read, 1)
+  told(await gone({ command: 'reply', delivery: w.d.id, input: input('x') }), 'unsure')
+  assert.deepEqual(w.table.all(), [])
+})

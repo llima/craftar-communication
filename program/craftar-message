@@ -4,6 +4,12 @@ dir=${0%/*}
 node=
 IFS= read -r node 2>/dev/null <"$dir/node-path"
 unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_V8_COVERAGE NODE_REPL_EXTERNAL_MODULE NODE_COMPILE_CACHE
+unset NODE_DEBUG NODE_DEBUG_NATIVE NODE_REDIRECT_WARNINGS NODE_ICU_DATA
+unset OPENSSL_CONF OPENSSL_MODULES OPENSSL_ENGINES SSL_CERT_FILE SSL_CERT_DIR
+case $node in
+  /*) ;;
+  *) node= ;;
+esac
 if [ ! -f "$node" ] || [ ! -x "$node" ]; then
   echo "The Node of this program is gone. Ask your user to press Update the agents' files in Craftar Communication." >&2
   exit 3

@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -309,4 +309,66 @@ test('close ends a connection that is still open', async (t) => {
   await (channel as Channel).close()
   await c.closed
   assert.ok(Date.now() - from < 1_000)
+})
+
+test('a live worker that is busy or says nothing is left alone', async (t) => {
+  const run = folder(t)
+  const first = await open(t, run, undefined, { whole: 5_000, hello: 200 })
+  const eight = Array.from({ length: 8 }, () => new Client(run))
+  await Promise.all(eight.map((c) => c.proof(run)))
+  assert.equal((await open(t, run)).channel.state, 'other')
+  assert.equal(first.channel.ours(), true)
+
+  // One that listens and never answers, as a worker that is paused, or has not written its secret yet
+  const other = folder(t)
+  const silent = createServer(() => {})
+  await new Promise<void>((r) => silent.listen(join(other, 'worker.sock'), r))
+  t.after(() => silent.close())
+  assert.equal((await open(t, other)).channel.state, 'other')
+  assert.deepEqual(readdirSync(other), ['worker.sock'])
+})
+
+test('a secret that is no longer its own is written again', async (t) => {
+  const run = folder(t)
+  const { channel } = await open(t, run)
+  writeFileSync(join(run, 'secret'), 'b'.repeat(64))
+  assert.equal(channel.ours(), true)
+  assert.equal(statSync(join(run, 'secret')).mode & 0o777, 0o600)
+  await works(run)
+  unlinkSync(join(run, 'secret'))
+  assert.equal(channel.ours(), true)
+  await works(run)
+})
+
+test('the handler is told when whoever asked is gone', async (t) => {
+  const run = folder(t)
+  const seen: boolean[] = []
+  let done = () => {}
+  const over = new Promise<void>((r) => (done = r))
+  const events: string[] = []
+  const channel = await openChannel(run, async (_, there) => {
+    seen.push(there())
+    await new Promise((r) => setTimeout(r, 500))
+    seen.push(there())
+    done()
+    return { exit: 0, text: '' }
+  }, (e) => void events.push(e), QUICK)
+  t.after(() => channel.close())
+  const c = new Client(run)
+  c.say({ mac: await c.proof(run), request: 1 })
+  await c.closed
+  await over
+  assert.deepEqual(seen, [true, false])
+})
+
+test('what a killed worker left half made goes, and nothing else', async (t) => {
+  const run = folder(t)
+  const old = new Date(Date.now() - 120_000)
+  for (const f of ['w0a1b2.sock', 's0a1b2', 'something']) {
+    writeFileSync(join(run, f), '')
+    utimesSync(join(run, f), old, old)
+  }
+  writeFileSync(join(run, 'sfffff'), '')
+  await open(t, run)
+  assert.deepEqual(readdirSync(run).sort(), ['secret', 'sfffff', 'something', 'worker.sock'])
 })

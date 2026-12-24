@@ -2,7 +2,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -47,7 +47,7 @@ function start(command: string, args: string[], env: Record<string, string> = {}
 
 async function serving(t: TestContext, run: string, answer: Parameters<typeof openChannel>[1] = async () => ({ exit: 0, text: 'done' })) {
   const asked: any[] = []
-  const channel = await openChannel(run, async (r) => (asked.push(r), answer(r)), () => {})
+  const channel = await openChannel(run, async (r, open) => (asked.push(r), answer(r, open)), () => {})
   t.after(() => channel.close())
   assert.equal(channel.state, 'ours')
   return asked
@@ -109,12 +109,12 @@ test('an answer longer than a pipe holds, of letters of three bytes, arrives who
   assert.equal(slow.out, long + '\n')
 })
 
-test('a file: regular, not a link, up to 40,000 bytes', async (t) => {
+test('a file: regular, not a link, up to 70,000 bytes', async (t) => {
   const { root, program, run } = place(t)
   const asked = await serving(t, run)
   const at = (f: string) => ['send', '--to', 'Ben', '--file', join(root, f)]
-  writeFileSync(join(root, 'most'), 'a'.repeat(40_000))
-  writeFileSync(join(root, 'more'), 'a'.repeat(40_001))
+  writeFileSync(join(root, 'most'), 'a'.repeat(70_000))
+  writeFileSync(join(root, 'more'), 'a'.repeat(70_001))
   symlinkSync(join(root, 'most'), join(root, 'link'))
   const none = { exit: 1, out: '', err: 'There is no regular file at that path.\n' }
   for (const f of ['link', 'run', 'missing']) assert.deepEqual(await start(program, at(f)), none, f)
@@ -124,13 +124,13 @@ test('a file: regular, not a link, up to 40,000 bytes', async (t) => {
   assert.deepEqual(await start(program, ['send', '--to', 'Ben', '--stdin'], {}, 'a'.repeat(200_000)), long)
   assert.equal(asked.length, 0)
   assert.equal((await start(program, at('most'))).exit, 0)
-  assert.equal(text(asked[0]).length, 40_000)
+  assert.equal(text(asked[0]).length, 70_000)
 })
 
 test('nobody there: exit 3', async (t) => {
   const { program, run } = place(t)
   assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: SILENT })
-  writeFileSync(join(run, 'secret'), 'a'.repeat(64))
+  writeFileSync(join(run, 'secret'), 'a'.repeat(64), { mode: 0o600 })
   assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: SILENT })
 })
 
@@ -159,7 +159,7 @@ const mac = (side: string, a: string, b: string) =>
 
 test('the program proves itself as the plan says, and says nothing to a worker that does not', async (t) => {
   const { program, run } = place(t)
-  writeFileSync(join(run, 'secret'), SECRET)
+  writeFileSync(join(run, 'secret'), SECRET, { mode: 0o600 })
   const theirs = Buffer.alloc(32, 2).toString('base64url')
   const seen: any[] = []
   let honest = true
@@ -186,7 +186,7 @@ test('the program proves itself as the plan says, and says nothing to a worker t
 
 test('a worker of another version: only our own words are printed', async (t) => {
   const { program, run } = place(t)
-  writeFileSync(join(run, 'secret'), SECRET)
+  writeFileSync(join(run, 'secret'), SECRET, { mode: 0o600 })
   await raw(t, run, (_, socket) => socket.end(JSON.stringify({ exit: 1, text: 'MARKER' }) + '\n'))
   assert.deepEqual(await start(program, ['people']), { exit: 1, out: '', err: "Press Update the agents' files in Craftar Communication.\n" })
 })
@@ -195,11 +195,11 @@ test('a worker that closes, talks nonsense or stays silent: exit 3, within 5 sec
   const acts: ((s: Socket) => void)[] = [(s) => s.destroy(), (s) => s.write('nonsense\n'), () => {}]
   for (const act of acts) {
     const { program, run } = place(t)
-    writeFileSync(join(run, 'secret'), SECRET)
+    writeFileSync(join(run, 'secret'), SECRET, { mode: 0o600 })
     await raw(t, run, (_, socket) => act(socket))
     const from = Date.now()
     assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: SILENT })
-    assert.ok(Date.now() - from < 8_000)
+    assert.ok(Date.now() - from < 6_500)
   }
 })
 
@@ -214,7 +214,10 @@ test('the environment and the PATH change nothing', async (t) => {
   assert.ok(existsSync(ran), 'the trap works')
   rmSync(ran)
   const bad = join(root, 'nonexistent')
-  const env = { PATH: bin, NODE_OPTIONS: '--require=' + bad, NODE_PATH: bad, NODE_EXTRA_CA_CERTS: bad, NODE_V8_COVERAGE: join(root, 'cov'), NODE_COMPILE_CACHE: join(root, 'cache') }
+  const env = { PATH: bin, NODE_OPTIONS: '--require=' + bad, NODE_PATH: bad, NODE_EXTRA_CA_CERTS: bad, NODE_V8_COVERAGE: join(root, 'cov'), NODE_COMPILE_CACHE: join(root, 'cache'),
+    NODE_DEBUG: 'net', NODE_DEBUG_NATIVE: 'http', OPENSSL_CONF: join(root, 'conf'), NODE_REDIRECT_WARNINGS: join(root, 'warnings') }
+  // One that Node would stop at
+  writeFileSync(join(root, 'conf'), 'openssl_conf = a\n[a]\nproviders = b\n[b]\nc = d\n[d]\nmodule = /nonexistent.so\nactivate = 1\n')
   assert.deepEqual(await start(program, ['people'], env), { exit: 0, out: 'done\n', err: '' })
   for (const f of [ran, join(root, 'cov'), join(root, 'cache')]) assert.ok(!existsSync(f), f)
 })
@@ -222,9 +225,11 @@ test('the environment and the PATH change nothing', async (t) => {
 test('with its Node gone, the launcher says what to press; the record is only data', async (t) => {
   const { root, program } = place(t)
   const ran = join(root, 'ran')
-  for (const record of ['/nonexistent/node\n', '', root + '\n', `$(: > '${ran}')\n`, `/bin/sh -c ': > "${ran}"'\n`]) {
+  // A name with no folder, there where the agent runs
+  writeFileSync(join(root, 'trap'), `#!/bin/sh\n: > '${ran}'\n`, { mode: 0o755 })
+  for (const record of ['/nonexistent/node\n', '', root + '\n', `$(: > '${ran}')\n`, 'trap\n', `/bin/sh -c ': > "${ran}"'\n`]) {
     writeFileSync(join(root, 'node-path'), record)
-    assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: GONE }, record)
+    assert.deepEqual(await start('/bin/sh', ['-c', 'cd "$1" && PATH=".:$PATH" && "$0" people', program, root]), { exit: 3, out: '', err: GONE }, record)
   }
   rmSync(join(root, 'node-path'))
   assert.deepEqual(await start(program, ['people']), { exit: 3, out: '', err: GONE })
@@ -247,4 +252,36 @@ test('a text with quotes, $() and backticks arrives as it is, from a quoted here
   // The same text with a fixed end word does run its next line: the check above can fail
   await start('/bin/sh', ['-c', `"$0" reply ${ID} --stdin <<'CRAFTAR_END'\n${quoted}\nCRAFTAR_END\n`, program])
   assert.ok(existsSync(ran))
+})
+
+test('no answer once it was asked: read is run again, and a message is not written twice', async (t) => {
+  const { program, run } = place(t)
+  const asked = await serving(t, run, () => new Promise(() => {}))
+  const said = (what: string) => `Craftar Communication did not answer in time. ${what}\n`
+  const again = said('Run the same command again.')
+  const ask = said('The message may already wait for your user, so ask them before you write it again.')
+  const forms: [string[], string][] = [[['people'], again], [['read', ID], again], [['send', '--to', 'Ben', '--stdin'], ask], [['reply', ID, '--stdin'], ask]]
+  const got = await Promise.all(forms.map(([args]) => start(program, args, {}, 'x')))
+  got.forEach((g, i) => assert.deepEqual(g, { exit: 3, out: '', err: forms[i][1] }))
+  assert.equal(asked.length, 4)
+})
+
+test('a folder or a secret that another account could have changed: exit 3, and nothing is asked', async (t) => {
+  const { root, program, run } = place(t)
+  const asked = await serving(t, run)
+  const none = { exit: 3, out: '', err: SILENT }
+  const secret = join(run, 'secret')
+  chmodSync(run, 0o777)
+  assert.deepEqual(await start(program, ['people']), none)
+  chmodSync(run, 0o700)
+  chmodSync(secret, 0o666)
+  assert.deepEqual(await start(program, ['people']), none)
+  chmodSync(secret, 0o600)
+  renameSync(secret, join(root, 'moved'))
+  symlinkSync(join(root, 'moved'), secret)
+  assert.deepEqual(await start(program, ['people']), none)
+  unlinkSync(secret)
+  renameSync(join(root, 'moved'), secret)
+  assert.equal(asked.length, 0)
+  assert.equal((await start(program, ['people'])).exit, 0)
 })

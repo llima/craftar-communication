@@ -108,16 +108,17 @@ function readRequest(r: unknown): Asked | null {
     : { command, terminal, delivery: o.delivery as string, input }
 }
 
-export async function answer(r: unknown, on: On): Promise<Answer> {
+/** `open` says whether whoever asked is still there: nothing is marked or kept for one that will never see the answer */
+export async function answer(r: unknown, on: On, open: () => boolean = () => true): Promise<Answer> {
   const asked = readRequest(r)
   if (asked === null) return say('bad_request')
   try {
     const team = on.book.teamName()
     if (team === null) return say('no_team')
     if (asked.command === 'people') return people(team, on)
-    if (asked.command === 'send') return await send(asked, on)
-    if (asked.command === 'read') return await read(asked, team, on)
-    return await reply(asked, on)
+    if (asked.command === 'send') return await send(asked, on, open)
+    if (asked.command === 'read') return await read(asked, team, on, open)
+    return await reply(asked, on, open)
   } catch {
     // The error may hold what somebody wrote, so it goes nowhere
     return say(asked.command === 'read' ? 'unopened' : 'failed')
@@ -154,7 +155,7 @@ function people(team: string, on: On): Answer {
   return { exit: 0, text: lines.join('\n') }
 }
 
-async function send(asked: Extract<Asked, { command: 'send' }>, on: On): Promise<Answer> {
+async function send(asked: Extract<Asked, { command: 'send' }>, on: On, open: () => boolean): Promise<Answer> {
   // Looked for among everyone the log ever had: a name or an id printed for someone who left never reaches another
   const everyone = on.book.people()
   const found = findPerson(everyone, asked.to)
@@ -164,10 +165,10 @@ async function send(asked: Extract<Asked, { command: 'send' }>, on: On): Promise
   const person = everyone.find((p) => p.id === found.id)!
   if (!person.current) return say('no_person')
   if (person.me) return say('yourself')
-  return draft(asked, person, { conversation: null, inReplyTo: null }, on, () => true)
+  return draft(asked, person, { conversation: null, inReplyTo: null }, on, open, () => true)
 }
 
-async function read(asked: Extract<Asked, { command: 'read' }>, team: string, on: On): Promise<Answer> {
+async function read(asked: Extract<Asked, { command: 'read' }>, team: string, on: On, open: () => boolean): Promise<Answer> {
   const d = await on.deliveries.use(asked.delivery, asked.terminal, 'read')
   if (d === 'unsure') return say('unsure')
   if (typeof d === 'string') return say('not_yours')
@@ -176,11 +177,12 @@ async function read(asked: Extract<Asked, { command: 'read' }>, team: string, on
   if (!message || !from) return say('not_yours')
   const text = frame(message, from, team, asked.part, d.id, on.program, on.random)
   if (text === null) return say('no_part')
+  if (!open()) return say('unsure')
   // Only now is it read: a part that does not exist or a message that is gone marks nothing
   return (await on.deliveries.opened(d.id)) ? { exit: 0, text } : say('not_yours')
 }
 
-async function reply(asked: Extract<Asked, { command: 'reply' }>, on: On): Promise<Answer> {
+async function reply(asked: Extract<Asked, { command: 'reply' }>, on: On, open: () => boolean): Promise<Answer> {
   const d = await on.deliveries.use(asked.delivery, asked.terminal, 'reply')
   if (d === 'unsure' || d === 'read_first') return say(d)
   if (d === 'refused') return say('not_yours')
@@ -190,7 +192,7 @@ async function reply(asked: Extract<Asked, { command: 'reply' }>, on: On): Promi
   if (person.me) return say('yourself')
   if (!person.current) return say('left')
   const place = { conversation: message.conversation, inReplyTo: message.id }
-  return draft(asked, person, place, on, () => on.deliveries.holds(d.id))
+  return draft(asked, person, place, on, open, () => on.deliveries.holds(d.id))
 }
 
 /** Orca's names for a tab or a workspace have no limit, and any agent can rename its tab */
@@ -211,6 +213,7 @@ async function draft(
   person: Person,
   place: { conversation: string | null; inReplyTo: string | null },
   on: On,
+  open: () => boolean,
   holds: () => boolean
 ): Promise<Answer> {
   const written = readInput(asked.input, asked.command === 'send')
@@ -223,6 +226,7 @@ async function draft(
   }
   // Asked last, since a deletion may have come while Orca answered
   if (!holds()) return say('not_yours')
+  if (!open()) return say('unsure')
   const name = called(person, on)
   const made = await on.drafts.add({ to: person.id, ...place, ...written, origin: short(origin) })
   // Nothing that can fail comes after it is stored, or the agent would write it again
