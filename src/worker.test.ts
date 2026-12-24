@@ -748,6 +748,34 @@ test('a removal ends a computer whose keys the service never says it stored', as
   assert.deepEqual([a.s.logins, w.plugin.entering.waiting()], [logins, null])
 })
 
+test('an entry that the disk still says waits, after its removal or the end of its team: the person is told, a restart included', async () => {
+  for (const how of ['removed', 'deleted'] as const) for (const restarts of [false, true]) {
+    const what = how + (restarts ? ', a restart' : '')
+    const a = await acme()
+    setServiceForTests(a.s.url)
+    let w = await orca()
+    const { code } = await invitation(a.g, a.ana)
+    a.g.before = async (f) => { if (f.type === 'keys-stored') throw new ServiceError('internal') }
+    const blob = (w.plugin.entering as any).blob
+    const put = blob.put.bind(blob)
+    let no = false
+    blob.put = (v: unknown) => (no && v === null ? Promise.reject(new Error('no')) : put(v))
+    void w.plugin.join({ code, name: 'Ben', label: 'Computer 1' }).catch(() => {})
+    await until(() => a.t.state.persons.length === 2 && w.plugin.team.me().person)
+    no = true
+    ;(a.g.service() as any).record(await (how === 'deleted' ? a.t.add('team-deleted', a.ana) : a.t.remove(a.ana, { persons: [w.plugin.team.me().person as string] })))
+    a.s.drop()
+    await until(() => w.plugin.team.gone()?.how === how, what)
+    await quiet()
+    assert.equal(w.plugin.entering.waiting() !== null, true, what)
+    if (restarts) w = await w.again()
+    no = false
+    for (let i = 0; i < 6 && w.plugin.entering.waiting(); i++) for (const ms of [MINUTE, FIVE_MINUTES]) await w.pass(ms)
+    await until(() => (how === 'deleted' ? clean(w) : w.plugin.entering.waiting() === null && w.plugin.team.gone()?.how === 'removed'), what)
+    await endWorlds()
+  }
+})
+
 test('refused while the key store was locked: it is dialled once the key store opens', async () => {
   const a = await acme()
   const lock = { on: false }
@@ -1079,6 +1107,20 @@ test('an erase, then a press to enter, then an erase: the last one counts', asyn
   await Promise.all([first, w.plugin.erase(), press])
   await quiet(50)
   assert.deepEqual([w.plugin.entering.inTeam(), w.plugin.vault.state()], [false, 'none'])
+})
+
+test('a signed deletion that comes while a press to erase waits: the press is over, and the copy goes at once', async () => {
+  const a = await acme()
+  const w = await member(a, 'Ben')
+  const p = w.plugin as any
+  let open = () => {}
+  void p.turn.run(() => new Promise<void>((r) => (open = r)))
+  const press = w.plugin.erase(() => false).then(() => 'done', (e: any) => e.why ?? e.message)
+  await deleted(a)
+  await until(() => w.plugin.team.gone()?.how === 'deleted')
+  open()
+  assert.notEqual(await press, 'done')
+  await until(() => clean(w))
 })
 
 test('a signed deletion seen again after a press to enter: what is entered is not erased', async () => {

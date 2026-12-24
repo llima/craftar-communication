@@ -213,6 +213,8 @@ export class Plugin {
       this.part()
       await this.erased()
     }).finally(() => { if (this.erasing === its) this.erasing = null })
+    // The team's own end may have come meanwhile, and waited for this
+    its.catch((e) => { if (e instanceof Stopped) this.settle() })
     return (this.erasing = its)
   }
 
