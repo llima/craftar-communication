@@ -1,0 +1,324 @@
+// What the panel draws (Spec 69 section 4), made here whole and read again after each change. Every string that a person
+// wrote is `shown` already, and no text of a message is in it: each comes alone, by `cc.text`.
+
+import { createHash } from 'node:crypto'
+import { openInvites, type LogState } from '../protocol/index'
+import type { Act, Changes } from './changes'
+import type { Delivery } from './deliveries'
+import type { Draft } from './drafts'
+import type { Item } from './mail'
+import type { Plugin } from './plugin'
+import { NOTICE, SAY, cameBack, notDone, notRead, refusedMessage } from './sentences'
+import { service } from './service'
+import { WHY } from './setup'
+import type { Look } from './setup'
+import { addresses, counts, shown, skeleton, type Address } from './shown-text'
+
+/** A hash of what a button stands on, as it was drawn (Spec 69 section 6.4) */
+export type Press = string
+export type Who = { id: string; name: string; short: string | null }
+export type Counts = { lines: number; characters: number; bytes: number }
+export type Screen = 'loading' | 'no_store' | 'locked' | 'closed' | 'enter' | 'gone' | 'team'
+export type NoticeKind =
+  | 'restoring' | 'update' | 'two_logs' | 'hidden_change' | 'bad_key' | 'offline' | 'full' | 'other_orca' | 'channel_failed' | 'lost_page'
+  | 'recovery_code' | 'invites_cancelled' | 'pending' | 'stopped' | 'refused'
+export type Notice = {
+  id: string; kind: NoticeKind; text: string; more: string | null; act: 'dismiss' | 'check' | 'repair' | 'saved' | 'invite' | null; press: Press | null; code: string | null
+}
+export type SentState = 'sent' | 'delivered' | 'answered' | 'answer delivered' | 'received'
+export type Sent = { conversation: string; person: Who; title: string | null; state: SentState; at: string }
+export type DraftView = {
+  id: string; to: Who; reply: boolean; title: string | null; by: string | null; counts: Counts; why: string | null; canSend: boolean; until: string | null
+}
+export type HandView = {
+  id: string; from: Who; title: string | null; at: string; counts: Counts | null; closed: string | null; orphan: string | null; alike: string | null; reply: boolean; failed: string | null
+}
+export type Inbox = {
+  drafts: DraftView[]
+  leaving: { id: string; to: Who; title: string | null; pressedAt: string; canCancel: boolean }[]
+  toHand: HandView[]
+  withAgents: { id: string; from: Who; title: string | null; where: string; note: string | null }[]
+  waiting: Sent[]
+  today: Sent[]
+  more: Record<'drafts' | 'leaving' | 'toHand' | 'withAgents' | 'waiting' | 'today', number>
+}
+export type TeamView = {
+  owner: boolean; oneOwner: boolean; retentionDays: number | null; busy: boolean
+  people: {
+    who: Who; me: boolean; role: 'owner' | 'member'; since: string | null; pending: string | null
+    computers: { id: string; label: string; press: Press; typed: boolean; pending: string | null }[]
+    /** `null` for who is not an owner */
+    press: { role: Press; remove: Press; code: Press } | null
+    removeTyped: boolean
+  }[]
+  computers: { id: string; label: string; here: boolean; press: Press; typed: boolean; pending: string | null }[]
+  invites: { id: string; kind: 'member' | 'machine'; person: Who | null; until: string; code: string | null; press: Press }[]
+  press: { invite: Press; addComputer: Press; recovery: Press; retention: Press; deleteTeam: Press }
+}
+export type GoneView = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null }
+export type SetupView = {
+  state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null
+}
+export type EnterView = { waiting: 'create' | 'join' | 'recover' | null; text: string | null; stopped: string | null }
+export type View = {
+  screen: Screen; teamName: string | null; count: number; online: boolean; notices: Notice[]; say: string | null
+  enter: EnterView | null; inbox: Inbox | null; team: TeamView | null; gone: GoneView | null; setup: SetupView
+}
+
+export const LIST = 50
+
+export const pressOf = (...values: (string | null)[]): Press => createHash('sha256').update(JSON.stringify(values), 'utf8').digest('base64url')
+export const countsOf = (text: string): Counts => ({ ...counts(text), bytes: Buffer.byteLength(text, 'utf8') })
+export const sendPress = (d: Pick<Draft, 'id' | 'to' | 'conversation' | 'title' | 'text'>): Press => pressOf('send', d.id, d.to, d.conversation, d.title, d.text)
+export const actPress = (changes: Changes, act: Act, target: string | null): Press => pressOf('act', changes.view(act, target))
+export const shownOr = (s: string | null): string | null => (s === null ? null : shown(s))
+
+/** Everybody the log names, with a short id where two would read the same */
+export function names(state: LogState | null): (id: string | null | undefined) => Who {
+  const all: Map<string, Address> = addresses(state?.persons ?? [])
+  return (id) => {
+    const a = all.get(id ?? '')
+    return { id: id ?? '', name: a?.name ?? '', short: a?.short ?? null }
+  }
+}
+/** One person in a sentence */
+export const called = (w: Who): string => (w.short === null ? w.name : `${w.name} \u00b7 ${w.short}`)
+
+/** A change that waits for its answer, by whom it touches */
+function pendingText(state: LogState | null, w: ReturnType<Changes['waiting']>, who: ReturnType<typeof names>, p: Plugin): string | null {
+  if (!w) return null
+  if (w.act === 'delete-message') return notDone(w.act, called(who(p.mail.item(w.target ?? '')?.to)))
+  const m = state?.machines.find((x) => x.id === w.target)
+  return m ? notDone(w.act, called(who(m.person)), shown(m.label)) : notDone(w.act, called(who(w.target)))
+}
+
+/** The first that applies */
+export function screenOf(p: Plugin): Screen {
+  if (!p.started()) return 'loading'
+  const vault = p.vault.state()
+  if (vault === 'locked') return 'locked'
+  const inTeam = p.entering.inTeam()
+  if (service() === null && !inTeam) return 'closed'
+  if (vault === 'missing') return 'no_store'
+  // One that comes back enters by a computer that the log does not name yet
+  if (inTeam && p.entering.waiting() === null) return p.team.gone() ? 'gone' : 'team'
+  return 'enter'
+}
+
+export async function makeView(p: Plugin, look: Look): Promise<View> {
+  const screen = screenOf(p)
+  const state = p.team.state()
+  const who = names(state)
+  const setup = setupView(p, look)
+  const inbox = screen === 'team' ? await inboxView(p, state, who) : null
+  const gone = screen === 'gone' ? p.team.gone() : null
+  const says: Partial<Record<Screen, string>> = { closed: NOTICE.closed, locked: NOTICE.locked }
+  return {
+    screen,
+    teamName: screen === 'team' || screen === 'gone' ? shownOr(state?.teamName ?? null) : null,
+    count: inbox ? inbox.drafts.length + inbox.more.drafts + inbox.toHand.length + inbox.more.toHand : 0,
+    online: p.connection.line().state === 'ready',
+    say: says[screen] ?? null,
+    notices: screen === 'team' ? noticesOf(p, state, who) : [],
+    enter: screen === 'enter' ? enterView(p) : null,
+    inbox,
+    team: screen === 'team' && state ? teamView(p, state, who) : null,
+    gone: gone && { how: gone.how, by: gone.by === null ? null : called(who(gone.by)), at: gone.at },
+    setup,
+  }
+}
+
+function enterView(p: Plugin): EnterView {
+  const waiting = p.entering.waiting()
+  const stopped = p.entering.stopped()
+  const over = stopped === 'code_invalid' || stopped === 'invite_closed'
+  return { waiting, text: waiting && notDone(waiting), stopped: stopped === null ? null : over ? SAY.code_over : stopped === 'unauthenticated' ? SAY.recovery : SAY.changed }
+}
+
+function noticesOf(p: Plugin, state: LogState | null, who: ReturnType<typeof names>): Notice[] {
+  const out: Notice[] = []
+  const add = (kind: NoticeKind, text: string, o: Partial<Omit<Notice, 'kind' | 'text'>> = {}) =>
+    out.push({ id: o.id ?? kind, kind, text, more: o.more ?? null, act: o.act ?? null, press: o.press ?? null, code: o.code ?? null })
+  const me = p.team.me().person
+  const owner = state?.persons.some((x) => x.id === me && x.role === 'owner' && x.to === null) ?? false
+  const warned = p.team.warnings()
+  const w = (kind: string) => warned.find((x) => x.kind === kind)
+
+  const restoring = w('restoring')
+  if (restoring) add('restoring', NOTICE.restoring, { more: owner && restoring.seq && restoring.hash ? NOTICE.operator(restoring.seq, restoring.hash) : null })
+  if (w('update')) add('update', NOTICE.update)
+  for (const x of warned.filter((y) => y.kind === 'two_logs')) add('two_logs', NOTICE.two_logs(called(who(x.person))), { id: `two_logs ${x.seq} ${x.hash}` })
+  if (w('hidden_change')) add('hidden_change', NOTICE.hidden_change, { act: 'check' })
+  const bad = warned.find((x) => x.kind === 'bad_key' && !x.repaired)
+  if (bad) add('bad_key', NOTICE.bad_key(called(who(bad.person))), owner ? { act: 'repair', press: actPress(p.changes, 'repair', null), more: NOTICE.bad_key_owner } : {})
+  if (p.offline() && !restoring && !w('update')) add('offline', NOTICE.offline)
+  if (p.store.size().full) add('full', NOTICE.full)
+  const channel = p.channel()?.state
+  if (channel === 'other') add('other_orca', NOTICE.other_orca)
+  if (channel === 'failed') add('channel_failed', NOTICE.channel_failed)
+  if (p.store.lost()) add('lost_page', NOTICE.lost_page, { act: 'dismiss' })
+  const code = p.recovery.pending()
+  if (code) add('recovery_code', '', { act: 'saved', code })
+  const cancelled = p.changes.cancelled().length
+  if (cancelled) add('invites_cancelled', NOTICE.cancelled(cancelled), { act: 'dismiss' })
+  const pending = pendingText(state, p.changes.waiting(), who, p)
+  if (pending) add('pending', pending)
+  const stopped = p.changes.stopped()
+  if (stopped) add('stopped', stopped.why === 'owner' ? SAY.owner : stopped.why === 'lost' ? SAY.service : SAY.changed, { act: 'dismiss' })
+  for (const r of p.mail.refusals()) add('refused', refusedMessage(r.at, r.why), { id: `refused ${r.id}`, act: 'dismiss' })
+  return out
+}
+
+// Inbox
+
+const iso = (ms: number) => new Date(ms).toISOString()
+const isToday = (at: string, now: number) => new Date(at).toDateString() === new Date(now).toDateString()
+
+function cut<T>(all: T[]): [T[], number] {
+  return [all.slice(0, LIST), Math.max(0, all.length - LIST)]
+}
+
+async function inboxView(p: Plugin, state: LogState | null, who: ReturnType<typeof names>): Promise<Inbox> {
+  const title = async (conversation: string) => shownOr(await p.mail.title(conversation))
+  const back = p.outbox.back()
+  const unsent = new Set(back.map((b) => b.draft.id))
+  const waitingText = [...p.drafts.all().filter((d) => !unsent.has(d.id)), ...back.map((b) => b.draft)].sort((a, b) => a.at - b.at)
+  const [drafts, moreDrafts] = cut(waitingText)
+  const [leaving, moreLeaving] = cut(p.outbox.waiting().reverse())
+  const [toHand, moreToHand] = cut(p.mail.toHand().sort((a, b) => (a.receivedAt < b.receivedAt ? -1 : a.receivedAt > b.receivedAt ? 1 : 0)))
+  const all = p.mail.all()
+  const [held, moreHeld] = cut(all.flatMap((i) => {
+    const d = i.mine ? null : p.deliveries.waiting(i.id)
+    return d ? [{ i, d }] : []
+  }))
+  const open = new Set(p.mail.toHand().map((i) => i.id))
+  const sent = conversations(all, open)
+  const [waiting, moreWaiting] = cut(sent.filter((s) => s.waits))
+  const [today, moreToday] = cut(sent.filter((s) => !s.waits && isToday(s.last.at, p.now())))
+  const sentView = async (s: Talk): Promise<Sent> => ({ conversation: s.last.conversation, person: who(s.other), title: await title(s.last.conversation), state: s.state, at: s.last.at })
+
+  return {
+    drafts: await Promise.all(drafts.map((d) => draftView(p, state, who, d))),
+    leaving: await Promise.all(leaving.map(async (l) => ({
+      id: l.id, to: who(l.to), title: l.title === null ? await title(l.conversation) : shown(l.title), pressedAt: iso(l.pressedAt), canCancel: !l.tried,
+    }))),
+    toHand: await Promise.all(toHand.map((i) => handView(p, state, who, i))),
+    withAgents: await Promise.all(held.map(async ({ i, d }) => ({
+      id: i.id, from: who(i.from), title: await title(i.conversation), where: `${shown(d.tab)} in ${shown(d.where)}`, note: shownOr(d.reason),
+    }))),
+    waiting: await Promise.all(waiting.map(sentView)),
+    today: await Promise.all(today.map(sentView)),
+    more: { drafts: moreDrafts, leaving: moreLeaving, toHand: moreToHand, withAgents: moreHeld, waiting: moreWaiting, today: moreToday },
+  }
+}
+
+async function draftView(p: Plugin, state: LogState | null, who: ReturnType<typeof names>, d: Draft): Promise<DraftView> {
+  const b = p.outbox.back().find((x) => x.draft.id === d.id) ?? null
+  const { tab, workspace } = d.origin
+  const here = state?.persons.some((x) => x.id === d.to && x.to === null) ?? false
+  const until = b?.until && Date.parse(b.until) > p.now() ? b.until : null
+  return {
+    id: d.id, to: who(d.to), reply: d.inReplyTo !== null,
+    title: d.title === null ? (d.conversation && shownOr(await p.mail.title(d.conversation))) || null : shown(d.title),
+    by: workspace ? `${shown(tab ?? '')} in ${shown(workspace.name)}`.trim() : null,
+    counts: countsOf(d.text), why: b && cameBack(b, called(who(d.to))),
+    canSend: here && b?.why !== 'recipient_left' && until === null, until,
+  }
+}
+
+async function handView(p: Plugin, state: LogState | null, who: ReturnType<typeof names>, i: Item): Promise<HandView> {
+  const c = i.key === 'open' ? await p.mail.content(i.id) : null
+  const d: Delivery | null = p.deliveries.of(i.id)
+  const from = who(i.from)
+  const joined = from.short === null ? null : joinedAt(p, i.from)
+  return {
+    id: i.id, from, title: shownOr(await p.mail.title(i.conversation)), at: i.at, counts: c && countsOf(c.text),
+    closed: c ? null : NOTICE.no_key, orphan: i.orphan ? NOTICE.orphan : null,
+    alike: joined && looksLikeAnother(state, i.from) ? NOTICE.alike(from.name, day(joined)) : null,
+    reply: i.inReplyTo !== null && p.outbox.origin(i.conversation) !== null,
+    failed: d === null ? null : d.cancelled !== null ? notRead(d.cancelled, shown(d.tab), shown(d.where)) : d.sent === 'failed' ? shownOr(d.reason) : null,
+  }
+}
+
+const day = (at: string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+export const joinedAt = (p: Plugin, person: string): string | null => p.team.changes().find((c) => (c.type === 'join' || c.type === 'genesis') && c.person === person)?.at ?? null
+
+/** A short id is also given to a name that a shell could not take: only another person's name makes two of them alike */
+function looksLikeAnother(state: LogState | null, person: string): boolean {
+  const reads = (n: string) => [skeleton(n), skeleton(n).toLowerCase(), skeleton(n.toLowerCase())]
+  const its = state?.persons.find((x) => x.id === person)
+  return its !== undefined && state!.persons.some((x) => x.id !== person && reads(x.name).some((r) => reads(its.name).includes(r)))
+}
+
+export type Talk = { last: Item; other: string; state: SentState; waits: boolean }
+
+/** Each conversation by its newest message, the newest first. One that has a message to hand over is there, and not here. */
+function conversations(all: Item[], open: Set<string>): Talk[] {
+  const seen = new Map<string, Item[]>()
+  for (const i of all) seen.set(i.conversation, [...(seen.get(i.conversation) ?? []), i])
+  return [...seen.values()].flatMap((items): Talk[] => {
+    if (items.some((i) => open.has(i.id))) return []
+    const [last] = items
+    if (last.mine) return [{ last, other: last.to, state: stateOf(last), waits: last.inReplyTo === null }]
+    return items.some((i) => i.mine) ? [{ last, other: last.from, state: 'answered', waits: false }] : []
+  })
+}
+
+/** As its sender reads it */
+export function stateOf(i: Item): SentState {
+  if (!i.mine) return 'received'
+  return i.sent === 'delivered' && i.inReplyTo !== null ? 'answer delivered' : (i.sent ?? 'sent')
+}
+
+// Team
+
+/** Whether the name of the team is typed for it: an owner goes out, or an owner's last computer */
+export function needsName(act: Act, target: string | null, s: LogState): boolean {
+  if (act === 'delete-team') return true
+  const isOwner = (id: string | undefined) => s.persons.some((x) => x.id === id && x.role === 'owner')
+  if (act === 'remove') return isOwner(target ?? undefined)
+  if (act !== 'turn-off') return false
+  const person = s.machines.find((m) => m.id === target)?.person
+  return isOwner(person) && s.machines.filter((m) => m.person === person && m.to === null).length === 1
+}
+
+function teamView(p: Plugin, s: LogState, who: ReturnType<typeof names>): TeamView {
+  const { person: me, machine } = p.team.me()
+  const press = (act: Act, target: string | null = null) => actPress(p.changes, act, target)
+  const people = s.persons.filter((x) => x.to === null)
+  const owner = people.some((x) => x.id === me && x.role === 'owner')
+  const waiting = p.changes.waiting()
+  const computers = (person: string | null) => s.machines.filter((m) => m.person === person && m.to === null).map((m) => ({
+    id: m.id, label: shown(m.label), press: press('turn-off', m.id), typed: needsName('turn-off', m.id, s),
+    pending: waiting?.act === 'turn-off' && waiting.target === m.id ? 'still on' : null,
+  }))
+  return {
+    owner, oneOwner: people.filter((x) => x.role === 'owner').length === 1, retentionDays: s.retentionDays, busy: waiting !== null,
+    people: people.map((x) => ({
+      who: who(x.id), me: x.id === me, role: x.role, since: joinedAt(p, x.id),
+      pending: waiting?.act === 'remove' && waiting.target === x.id ? 'still in the team' : null,
+      computers: computers(x.id),
+      press: owner ? { role: press(x.role === 'owner' ? 'member' : 'owner', x.id), remove: press('remove', x.id), code: press('computer', x.id) } : null,
+      removeTyped: needsName('remove', x.id, s),
+    })),
+    computers: computers(me).map((c) => ({ ...c, here: c.id === machine })),
+    invites: openInvites(s).filter((i) => i.expiresAt > iso(p.now()) && (owner || i.person === me)).map((i) => ({
+      id: i.id, kind: i.kind, person: i.person === null ? null : who(i.person), until: i.expiresAt, code: p.changes.code(i.id)?.code ?? null, press: press('cancel', i.id),
+    })),
+    press: { invite: press('invite'), addComputer: press('computer', me), recovery: press('recovery'), retention: press('retention'), deleteTeam: press('delete-team') },
+  }
+}
+
+// Your agents
+
+function setupView(p: Plugin, look: Look): SetupView {
+  const { setup, rule, update } = p.store.cards.get()
+  const { state } = look
+  const card = state === 'broken' || (state === 'none' && !setup) ? 'setup'
+    : state === 'no_node' || (state === 'update' && update !== p.version) ? 'update'
+    : state === 'ready' && look.rule !== null && !rule ? 'rule' : null
+  return {
+    state, hand: look.hand, node: look.node?.path ?? null, folders: look.folders, notes: look.notes.map((n) => ({ path: n.path, why: WHY[n.why] })), rule: look.rule,
+    card: p.entering.inTeam() ? card : null,
+  }
+}

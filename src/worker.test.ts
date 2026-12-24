@@ -4,9 +4,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
 import * as P from '../protocol/index'
-import { write, type Over } from '../test-support/acme-mail'
 import {
-  acme, BASE, deliveryOf, drafted, endWorlds, enter, finds, hands, member, orca, program, quiet, sentTo, setUp, until, type Acme, type Orca,
+  acme, BASE, deliveryOf, drafted, endWorlds, enter, finds, hands, member, orca, program, quiet, sends, sentTo, setUp, until, type Acme, type Orca,
 } from '../test-support/acme-world'
 import { AT } from '../test-support/acme-team'
 import { fakeServer } from '../test-support/fake-server'
@@ -21,14 +20,6 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 /** What a computer may ask with nobody at it */
 const BY_ITSELF = ['log', 'sync', 'history', 'ack', 'keys-stored']
-
-/** Ana writes to the person of that Orca */
-async function sends(a: Acme, w: Orca, over: Over = {}) {
-  const m = await write(a.t, a.ana, w.plugin.team.me().person as string, over)
-  ;(a.g.service() as any).message(m)
-  a.s.flush()
-  return m
-}
 
 /** The store and the key store as they are now, for another start */
 const kept = (w: Orca) => structuredClone(w.host.data()) as { storage: any; secrets: any }

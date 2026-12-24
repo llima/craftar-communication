@@ -6,6 +6,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { makeLog } from './log'
 import { ownPluginKey } from './orca-cli'
 import { Plugin, type World } from './plugin'
+import { Requests } from './requests'
 
 const REAL: World = {
   home: homedir(),
@@ -31,6 +32,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   log('started')
   const its = new Plugin(orca, world, fileURLToPath(new URL('..', import.meta.url)), log)
   plugin = its
+  new Requests(its).register(orca)
   orca.commands.register('craftar-communication.open', async () => {
     const ran = await its.run({ kind: 'open', key: ownPluginKey(fileURLToPath(import.meta.url)) }).catch(() => null)
     return ran?.ok ? 'Opened.' : (ran?.reason ?? 'Orca did not answer. Try again.')

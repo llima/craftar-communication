@@ -1,0 +1,379 @@
+import { afterEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { invitation } from '../test-support/acme-computer'
+import { nonJsonPath } from '../test-support/orca-json'
+import { BASE, P, acme, drafted, endWorlds, member, orca, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
+import type { Did, Rows, Talk, Text } from './requests'
+import { sameName, setupSeen } from './requests'
+import { NOTICE, SAY } from './sentences'
+import { setServiceForTests } from './service'
+import type { View } from './view'
+
+afterEach(endWorlds)
+
+/** As the panel asks: Orca's own bridge refuses what is not JSON */
+const asks = async <T>(w: Orca, name: string, input: unknown = {}): Promise<T> => {
+  const answer = await (w.worker.request as any)(name, input)
+  assert.equal(nonJsonPath(answer), null, name)
+  return answer as T
+}
+const view = (w: Orca) => asks<View>(w, 'cc.view')
+const CHANGED = { ok: false, say: SAY.changed, marked: null }
+const act = (w: Orca, name: string, target: string | null, press: string, more: object = {}) =>
+  asks<Did>(w, 'cc.act', { act: name, target, press, typed: null, days: null, ...more })
+
+/** Ben, whom Ana made an owner */
+async function owner(a: Acme): Promise<Orca> {
+  const w = await member(a)
+  await record(a, a.t.add('role', a.ana, { person: w.plugin.team.me().person, role: 'owner' }))
+  await until(async () => (await view(w)).team?.owner)
+  return w
+}
+async function record(a: Acme, made: Promise<P.SignedRecord>): Promise<void> {
+  ;(a.g.service() as any).record(await made)
+  a.s.flush()
+}
+
+test('each screen, the first that applies', async () => {
+  const w = await orca()
+  await until(() => w.plugin.started())
+  assert.deepEqual([(await view(w)).screen, (await view(w)).say], ['closed', NOTICE.closed])
+  setServiceForTests('ws://127.0.0.1:1')
+  const v = await view(w)
+  assert.deepEqual([v.screen, v.inbox, v.team, v.gone, v.enter?.waiting], ['enter', null, null, null, null])
+  const none = await orca({ results: { 'secrets.protection': { status: 'unavailable' } } })
+  await until(() => none.plugin.started())
+  assert.equal((await view(none)).screen, 'no_store')
+  const a = await acme()
+  const b = await member(a)
+  const team = await view(b)
+  assert.deepEqual([team.screen, team.teamName, team.online, team.count, team.say], ['team', 'acme', true, 0, null])
+  const { storage, secrets } = structuredClone(b.host.data())
+  let [silent, secret] = [true, (secrets as any).machine as string | null]
+  await b.stop()
+  const locked = await orca({ home: b.home, storage: storage as any, results: {
+    'secrets.get': () => { if (silent) throw new Error('no'); return { value: secret } },
+    'secrets.set': ({ value }: any) => { secret = value; return { ok: true } }, 'secrets.delete': () => { secret = null; return { ok: true } },
+  } })
+  await until(() => locked.plugin.started())
+  assert.deepEqual([(await view(locked)).screen, (await view(locked)).say], ['locked', NOTICE.locked])
+  silent = false
+  assert.deepEqual(await asks(locked, 'cc.try'), { ok: true })
+  assert.equal((await view(locked)).screen, 'team')
+  await until(() => locked.plugin.connection.line().state === 'ready')
+  await record(a, a.t.remove(a.ana, { persons: [locked.plugin.team.me().person!] }))
+  await until(async () => (await view(locked)).screen === 'gone')
+  assert.deepEqual([(await view(locked)).gone?.how, (await view(locked)).gone?.by], ['removed', 'Ana'])
+  assert.deepEqual(await asks(locked, 'cc.erase'), { ok: true })
+  assert.equal((await view(locked)).screen, 'enter')
+})
+
+test('a request of another shape is refused, and does nothing', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const d = await drafted(w.plugin, a.ana.person, 'title', 'text')
+  const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
+  for (const [name, input] of [
+    ['cc.send', { draft: d.id, press }], ['cc.send', { draft: d.id, press, text: null, more: 1 }], ['cc.send', { draft: d.id, press, text: 3 }], ['cc.send', [d.id]],
+    ['cc.send', null], ['cc.text', { kind: 'other', id: d.id }], ['cc.act', { act: 'delete-message', target: d.id, press: '', typed: null, days: null }],
+    ['cc.act', { act: 'invite', target: null, press: '', typed: null, days: 1.5 }], ['cc.dismiss', { id: 'other' }], ['cc.view', { a: 1 }], ['cc.later', { card: 'x' }],
+  ] as const) await assert.rejects(asks(w, name, input), (e: any) => e.code === 'invalid_params', JSON.stringify(input))
+  await assert.rejects(asks(w, 'cc.nothing'))
+  assert.deepEqual([w.plugin.drafts.all().length, a.s.count('send')], [1, 0])
+})
+
+test('Send carries what was read: a draft that changed since does not leave', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await member(a)
+  const cora = a.others[0].person
+  const base = { to: a.ana.person, conversation: null, inReplyTo: null, title: 'one', text: 'two', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } }
+  const c22 = P.toB64(P.randomBytes(16))
+  for (const other of [{ to: cora }, { title: 'onet', text: 'wo' }, { text: 'two.' }, { title: 'One' }, { conversation: c22, inReplyTo: c22 }]) {
+    const d = (await w.plugin.drafts.add(base)) as any
+    const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
+    await w.plugin.store.table<any>('drafts').put(d.id, { ...d, ...other })
+    // From Edit too
+    for (const text of [null, 'mine']) assert.deepEqual(await asks(w, 'cc.send', { draft: d.id, press, text }), CHANGED, JSON.stringify(other))
+    assert.deepEqual(await asks(w, 'cc.discard', { id: d.id }), { ok: true })
+  }
+  await quiet()
+  assert.equal(a.s.count('send'), 0)
+  const d = await drafted(w.plugin, a.ana.person, 'one', 'two')
+  const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
+  assert.deepEqual(await asks(w, 'cc.send', { draft: d.id, press, text: null }), { ok: true })
+  assert.deepEqual(await asks(w, 'cc.send', { draft: d.id, press, text: null }), CHANGED)
+  await until(() => a.s.count('send') === 1)
+})
+
+test('Edit: untouched, the original characters leave; hidden ones are shown first', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const text = 'a' + ' '.repeat(21) + 'b \u{1F469}\u200D\u{1F4BB} c'
+  const last = async () => {
+    await until(() => w.plugin.outbox.waiting().length === 0)
+    const { message } = (a.g.service() as any).events.filter((e: any) => e.kind === 'message').at(-1)
+    return (await P.openMessage(P.readMessage(message), a.t.keys.at(-1)!)).text
+  }
+  const d = await drafted(w.plugin, a.ana.person, 'one', text)
+  const t = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
+  assert.ok(t.body.includes('[21 spaces]') && t.edit.includes(' '.repeat(21)) && t.edit.includes('[U+200D]'))
+  assert.equal(t.runs, 1)
+  assert.deepEqual(await asks(w, 'cc.send', { draft: d.id, press: t.press, text: t.edit }), { ok: true })
+  assert.equal(await last(), text)
+
+  const e = await drafted(w.plugin, a.ana.person, 'two', text)
+  const { press, edit } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: e.id })
+  const wants = (typed: string) => asks<Did>(w, 'cc.send', { draft: e.id, press, text: typed })
+  assert.deepEqual(await wants(' \n '), { ok: false, say: SAY.empty, marked: null })
+  assert.deepEqual(await wants('x'.repeat(40_000)), { ok: false, say: SAY.long, marked: null })
+  assert.deepEqual(await wants('new \u202E text'), { ok: false, say: SAY.hidden, marked: 'new [U+202E] text' })
+  assert.equal(a.s.count('send'), 1)
+  assert.deepEqual(await wants(edit.replace('b', 'word')), { ok: true })
+  await until(() => a.s.count('send') === 2)
+  assert.equal(await last(), edit.replace('b', 'word'))
+})
+
+test('no answer but cc.text holds the text of a message, and each answer is small', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const MARK = 'MARKER of a text'
+  await sends(a, w, { title: 'question', text: MARK })
+  await until(() => w.plugin.mail.toHand().length === 1)
+  await setUp(w)
+  for (let i = 0; i < 20; i++) await drafted(w.plugin, a.ana.person, 't'.repeat(199), MARK + 'x'.repeat(32_000))
+  const v = await view(w)
+  const [h] = v.inbox!.toHand
+  assert.deepEqual([v.count, v.inbox!.drafts.length, h.title, h.counts?.characters], [21, 20, 'question', MARK.length])
+  const conversation = w.plugin.mail.item(h.id)!.conversation
+  const answers = [v, await asks(w, 'cc.rows', { message: h.id }), await asks(w, 'cc.history', { words: 'MARKER', before: null }),
+    await asks(w, 'cc.conversation', { id: conversation, before: null }), await asks(w, 'cc.changes', { before: null })]
+  for (const x of answers) assert.ok(!JSON.stringify(x).includes('MARKER') && JSON.stringify(x).length < 200_000)
+  assert.equal((await asks<Text>(w, 'cc.text', { kind: 'message', id: h.id })).body, MARK)
+  assert.equal(await asks(w, 'cc.text', { kind: 'message', id: 'none' }), null)
+  assert.equal((answers[2] as any).items.length, 1)
+})
+
+test('a long list shows its first ones and how many more there are', async () => {
+  const a = await acme()
+  const w = await member(a)
+  for (let i = 0; i < 53; i++) await sends(a, w, { title: 'n' + i })
+  await until(() => w.plugin.mail.toHand().length === 53)
+  const { inbox, count } = await view(w)
+  assert.deepEqual([inbox!.toHand.length, inbox!.more.toHand, count], [50, 3, 53])
+})
+
+test('Hand over: right after Set up, to the agent that was shown, and to no other', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const m = await sends(a, w, { title: 'question', text: 'which?' })
+  await until(() => w.plugin.mail.toHand().length === 1)
+  const rows = () => asks<Rows>(w, 'cc.rows', { message: m.id })
+  const hand = (press: string) => asks<Did>(w, 'cc.hand', { message: m.id, terminal: 'term_1', press })
+  let v = await view(w)
+  assert.equal(v.setup.card, 'setup')
+  let r = await rows()
+  assert.equal(r.rows[0].off, SAY.hand)
+  assert.deepEqual(await hand(r.rows[0].press), { ok: false, say: SAY.hand, marked: null })
+
+  const seen = setupSeen({ node: { path: v.setup.node!, asOrca: true }, folders: v.setup.folders } as any)
+  assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen: 'other' })).did, CHANGED)
+  assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen })).did, { ok: true })
+  v = await view(w)
+  assert.deepEqual([v.setup.state, v.setup.card], ['ready', 'rule'])
+  r = await rows()
+  assert.deepEqual([r.rows[0].name, r.rows[0].where, r.rows[0].off, r.rows[0].state, r.chosen], ['COORDINATOR', 'acme-shop', null, 'idle', null])
+
+  const [its] = w.agents
+  for (const other of [{ session: 's2' }, { agent: 'codex' }, { state: 'waiting' as const }]) {
+    w.agents = [{ ...its, ...other }]
+    assert.deepEqual(await hand(r.rows[0].press), CHANGED, JSON.stringify(other))
+  }
+  w.agents = []
+  assert.deepEqual(await hand(r.rows[0].press), CHANGED)
+  assert.equal(sentTo(w).length, 0)
+  // A tab's name changes while an agent works
+  w.agents = [{ ...its, title: 'COORDINATOR again' }]
+  assert.deepEqual(await hand(r.rows[0].press), { ok: true })
+  assert.equal(sentTo(w).length, 1)
+  v = await view(w)
+  assert.deepEqual([v.inbox!.toHand, v.inbox!.withAgents.map((x) => x.where)], [[], ['COORDINATOR again in acme-shop']])
+
+  writeFileSync(join(w.home, BASE, 'craftar-message'), readFileSync(join(w.home, BASE, 'craftar-message'), 'utf8') + '#')
+  assert.deepEqual(await hand((await rows()).rows[0].press), { ok: false, say: SAY.hand, marked: null })
+})
+
+test('an answer goes to the agent that asked, and says so when that one is gone', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  const origin = { terminal: 'term_1', agent: 'claude', session: 's1', tab: 'COORDINATOR', workspace: { id: 'w1', name: 'acme-shop' } }
+  const d = (await w.plugin.drafts.add({ to: a.ana.person, conversation: null, inReplyTo: null, title: 'one', text: 'x', origin })) as any
+  const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
+  assert.equal((await view(w)).inbox!.drafts[0].by, 'COORDINATOR in acme-shop')
+  await asks(w, 'cc.send', { draft: d.id, press, text: null })
+  await until(() => w.plugin.outbox.waiting().length === 0)
+  const [mine] = w.plugin.mail.all()
+  assert.deepEqual((await view(w)).inbox!.waiting.map((s) => [s.title, s.person.name, s.state]), [['one', 'Ana', 'sent']])
+  const m = await sends(a, w, { conversation: mine.conversation, inReplyTo: mine.id, title: undefined })
+  await until(() => w.plugin.mail.toHand().length === 1)
+  assert.equal((await view(w)).inbox!.toHand[0].reply, true)
+  assert.equal((await asks<Rows>(w, 'cc.rows', { message: m.id })).chosen, 'term_1')
+  w.agents = [{ ...w.agents[0], session: 's2' }]
+  const r = await asks<Rows>(w, 'cc.rows', { message: m.id })
+  assert.deepEqual([r.chosen, r.gone, r.rows.length], [null, 'acme-shop', 1])
+  assert.deepEqual(await asks(w, 'cc.aside', { id: m.id }), { ok: true })
+  assert.equal((await view(w)).inbox!.toHand.length, 0)
+  const talk = await asks<Talk>(w, 'cc.conversation', { id: mine.conversation, before: null })
+  assert.deepEqual([talk.title, talk.person?.name, talk.items.map((i) => [i.mine, i.canHand, i.press !== null])], ['one', 'Ana', [[true, false, true], [false, true, false]]])
+})
+
+test('Delete for both: the message that was shown, once', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const d = await drafted(w.plugin, a.ana.person, 'one', 'x')
+  await w.plugin.outbox.press(d, 'x')
+  await until(() => w.plugin.mail.all().length === 1)
+  const [i] = w.plugin.mail.all()
+  const { items } = await asks<Talk>(w, 'cc.conversation', { id: i.conversation, before: null })
+  assert.deepEqual(await asks(w, 'cc.delete', { message: i.id, press: 'x' }), CHANGED)
+  assert.equal(a.s.count('delete'), 0)
+  assert.deepEqual(await asks(w, 'cc.delete', { message: i.id, press: items[0].press }), { ok: true })
+  assert.equal(w.plugin.mail.all().length, 0)
+})
+
+test('a change of the team stands on the person it touches, and on nobody else', async () => {
+  const a = await acme('Ana', ['Cora', 'Dan'])
+  const w = await owner(a)
+  const [cora] = a.others
+  const appends = a.s.count('append')
+  const of = async (id: string) => (await view(w)).team!.people.find((x) => x.who.id === id)!
+  const before = await of(cora.person)
+  // Somebody else changes
+  await record(a, a.t.add('role', a.ana, { person: a.others[1].person, role: 'owner' }))
+  await until(async () => (await of(a.others[1].person)).role === 'owner')
+  assert.equal((await of(cora.person)).press!.remove, before.press!.remove)
+  await record(a, a.t.add('role', a.ana, { person: cora.person, role: 'owner' }))
+  await until(async () => (await of(cora.person)).role === 'owner')
+  assert.deepEqual(await act(w, 'remove', cora.person, before.press!.remove), CHANGED)
+  // Another's press, or for another act, is not this one
+  const now = await of(cora.person)
+  assert.deepEqual(await act(w, 'remove', a.others[1].person, now.press!.remove), CHANGED)
+  assert.deepEqual(await act(w, 'member', cora.person, now.press!.remove), CHANGED)
+  assert.ok(now.removeTyped && now.computers[0].typed)
+  for (const typed of [null, '', 'acm', 'ACME']) {
+    assert.deepEqual(await act(w, 'remove', cora.person, now.press!.remove, { typed }), { ok: false, say: SAY.typed, marked: null })
+    assert.deepEqual(await act(w, 'turn-off', cora.id, now.computers[0].press, { typed }), { ok: false, say: SAY.typed, marked: null })
+  }
+  assert.equal(a.s.count('append'), appends)
+  assert.deepEqual(await act(w, 'remove', cora.person, now.press!.remove, { typed: ' acme ' }), { ok: true })
+  const v = await view(w)
+  assert.ok(!v.team!.people.some((x) => x.who.id === cora.person))
+  // An owner went out: a new recovery code is here until it is saved
+  const code = v.notices.find((n) => n.kind === 'recovery_code')
+  assert.ok(code?.code)
+  assert.deepEqual(await asks(w, 'cc.saved', { code: code.code }), { ok: true })
+  assert.ok(!(await view(w)).notices.some((n) => n.kind === 'recovery_code'))
+})
+
+test('a member sees no button of an owner, and is refused as one', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await member(a)
+  const appends = a.s.count('append')
+  const { team } = await view(w)
+  assert.deepEqual([team!.owner, team!.oneOwner, team!.people.map((x) => x.press)], [false, true, [null, null, null]])
+  for (const [name, target, press] of [['invite', null, team!.press.invite], ['delete-team', null, team!.press.deleteTeam]] as const) {
+    assert.deepEqual(await act(w, name, target, press, { typed: 'acme' }), { ok: false, say: SAY.owner, marked: null })
+  }
+  assert.equal(a.s.count('append'), appends)
+})
+
+test('an invitation: its code until it was shown, then only while Orca runs', async () => {
+  const a = await acme()
+  const w = await owner(a)
+  assert.deepEqual(await act(w, 'invite', null, (await view(w)).team!.press.invite), { ok: true })
+  const [i] = (await view(w)).team!.invites
+  assert.equal(await w.plugin.entering.whatIs(i.code!), 'invite')
+  assert.deepEqual(await asks(w, 'cc.shown', { id: i.id }), { ok: true })
+  assert.equal((await view(w)).team!.invites[0].code, i.code)
+  const more = await w.again()
+  await until(() => more.plugin.started())
+  const [j] = (await view(more)).team!.invites
+  assert.deepEqual([j.id, j.code], [i.id, null])
+  await until(() => more.plugin.connection.line().state === 'ready')
+  assert.deepEqual(await act(more, 'cancel', j.id, j.press), { ok: true })
+  assert.deepEqual((await view(more)).team!.invites, [])
+})
+
+test('to enter: what the code is for decides, and what fails says why', async () => {
+  const a = await acme()
+  setServiceForTests(a.s.url)
+  const w = await orca()
+  const enter = (code: string, more: object = {}) => asks<Did>(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, ...more })
+  assert.deepEqual(await asks(w, 'cc.code', { code: 'nothing' }), { kind: null, label: 'Computer 1' })
+  assert.deepEqual(await enter('nothing'), { ok: false, say: SAY.code, marked: null })
+  const { code, id } = await invitation(a.g, a.ana)
+  assert.deepEqual(await asks(w, 'cc.code', { code }), { kind: 'invite', label: 'Computer 1' })
+  assert.deepEqual(await enter(code, { name: null }), { ok: false, say: SAY.code, marked: null })
+  await record(a, a.t.keep(await a.t.signed('invite-revoked', a.ana, { invite: id })))
+  assert.deepEqual(await enter(code), { ok: false, say: SAY.code_over, marked: null })
+  assert.deepEqual(await enter((await invitation(a.g, a.ana)).code), { ok: true })
+  assert.equal((await view(w)).screen, 'team')
+})
+
+test('what the person is told, and what a press takes away', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await member(a)
+  const kinds = async () => (await view(w)).notices.map((n) => n.kind)
+  assert.deepEqual(await kinds(), [])
+  await sends(a, w, { content: P.utf8('{') })
+  await until(async () => (await kinds()).includes('refused'))
+  const [r] = (await view(w)).notices
+  assert.match(r.text, /^A message was refused at \d\d:\d\d\. It could not be read\.$/)
+  assert.deepEqual(await asks(w, 'cc.dismiss', { id: r.id }), { ok: true })
+  assert.deepEqual(await kinds(), [])
+  a.s.instead = async (x) => (x.close(), true)
+  a.s.drop()
+  await until(() => w.plugin.connection.line().state === 'offline')
+  await w.pass(60_000)
+  assert.deepEqual((await view(w)).notices.map((n) => [n.kind, n.text]), [['offline', 'Offline. Trying again on its own.']])
+  const { team } = await view(w)
+  assert.deepEqual(await act(w, 'turn-off', team!.computers[0].id, team!.computers[0].press), { ok: false, say: SAY.service, marked: null })
+})
+
+test('each card until the person says otherwise, a restart included', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const card = async (x: Orca) => (await view(x)).setup.card
+  assert.equal(await card(w), 'setup')
+  assert.deepEqual(await asks(w, 'cc.later', { card: 'setup' }), { ok: true })
+  assert.equal(await card(w), null)
+  let more = await w.again()
+  await until(() => more.plugin.started())
+  assert.equal(await card(more), null)
+  await setUp(more)
+  assert.equal(await card(more), 'rule')
+  await asks(more, 'cc.later', { card: 'rule' })
+  more = await more.again()
+  await until(() => more.plugin.started())
+  assert.equal(await card(more), null)
+  const removed = await asks<any>(more, 'cc.setup', { act: 'remove', seen: '' })
+  assert.deepEqual([removed.did, removed.kept, removed.ruleToDelete], [{ ok: true }, [], `Bash(${join(more.home, BASE, 'craftar-message')} read *)`])
+  assert.equal(more.plugin.channel(), null)
+})
+
+test('the panel is told of each change, and of nothing in it', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await quiet()
+  const n = w.worker.posts.length
+  await sends(a, w, { title: 'secret title' })
+  await until(() => w.worker.posts.length > n)
+  assert.ok(w.worker.posts.every((p: any) => (p.event ?? p.name) === 'cc.changed' && JSON.stringify(p.payload) === '{}'), JSON.stringify(w.worker.posts.at(-1)))
+})
+
+test('a name that is typed is compared as it is shown', () => {
+  assert.ok(sameName(' acme ', 'acme') && sameName('caf\u00e9', 'cafe\u0301') && sameName('ac[U+200B]me', 'ac\u200Bme'))
+  assert.ok(!sameName('acme', 'ac\u200Bme') && !sameName('Acme', 'acme') && !sameName(null, 'acme'))
+})

@@ -14,6 +14,7 @@ import type { Plugin, World } from '../src/plugin'
 import { setServiceForTests } from '../src/service'
 import { service, invitation } from './acme-computer'
 import { gate } from './acme-gate'
+import { write, type Over } from './acme-mail'
 import { acmeServer } from './acme-server'
 import { AcmeTeam, newMachine, type Machine } from './acme-team'
 import { stubOrcaCli, type StubOptions } from './stub-orca-cli'
@@ -184,5 +185,13 @@ export function program(w: Orca, args: string[], input = '', terminal = COORDINA
 }
 export const sentTo = (w: Orca) => w.cli.calls().filter((c) => c[1] === 'send')
 export const deliveryOf = (w: Orca) => /[0-9a-f]{32}/.exec(sentTo(w).at(-1)!.join(' '))![0]
+
+/** Ana writes to the person of that Orca */
+export async function sends(a: Acme, w: Orca, over: Over = {}) {
+  const m = await write(a.t, a.ana, w.plugin.team.me().person as string, over)
+  ;(a.g.service() as any).message(m)
+  a.s.flush()
+  return m
+}
 
 export { P }

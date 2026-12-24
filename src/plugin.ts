@@ -62,6 +62,7 @@ export class Plugin {
   readonly store: Store
   readonly setup: Setup
   readonly connection: Connection
+  readonly version: string
   private readonly orca: OrcaWorkerApi
   private readonly world: World
   private readonly log: Log
@@ -84,6 +85,7 @@ export class Plugin {
   /** What the settings said last. Without an answer nothing is shown. */
   private notify = false
   private down = false
+  private opened = false
   private told: 'connected' | 'offline' | null = null
   private due = false
   private bar = ''
@@ -108,8 +110,9 @@ export class Plugin {
       }),
       line: (l) => this.line(l),
     }, this.clock)
+    this.version = versionOf(folder)
     this.setup = new Setup({
-      home: world.home, plugin: folder, version: versionOf(folder), groups: systemGroups, load: this.store.setup.load, save: this.store.setup.save,
+      home: world.home, plugin: folder, version: this.version, groups: systemGroups, load: this.store.setup.load, save: this.store.setup.save,
       candidates: () => this.nodes(), passes, still: (node) => still(node, systemGroups(), process.getuid?.() ?? -1), ...world.nodes,
     })
     this.its = this.made()
@@ -145,6 +148,7 @@ export class Plugin {
   /** Each part that fails leaves the others running */
   async start(): Promise<void> {
     await this.retry()
+    this.opened = true
     // What a stop left with an agent was settled above, before an agent can ask
     await this.quietly(async () => {
       if ((await this.setup.check()).hand) await this.openChannel()
@@ -152,6 +156,11 @@ export class Plugin {
     if (this.stopped) return
     await this.hourly()
     this.touch()
+  }
+
+  /** Whether the storage and the key store were asked once */
+  started(): boolean {
+    return this.opened
   }
 
   async stop(): Promise<void> {
@@ -252,7 +261,7 @@ export class Plugin {
     const [vault, store, connection] = [ending.within(this.vault), ending.within(this.store, ['table', 'blob', 'keys', 'messages']), ending.within(this.connection)]
     const ask: Connection['ask'] = (frame, answer) => ending.race(() => connection.ask(frame, answer))
     const connected = () => ['reading', 'ready'].includes(connection.line().state)
-    const now = () => Date.parse(clock.atLeast() ?? new Date().toISOString())
+    const now = () => this.now()
     const after = (ms: number, run: () => void) => {
       if (this.stopped || ending.isOver()) return
       const cancel = this.world.after(ms, () => {
@@ -336,6 +345,11 @@ export class Plugin {
   private out(): 'removed' | 'deleted' | null {
     const how = this.entering.inTeam() ? this.team.gone()?.how : null
     return how === 'removed' || how === 'deleted' ? how : null
+  }
+
+  /** The service's time, or this computer's before it was ever told */
+  now(): number {
+    return Date.parse(this.clock.atLeast() ?? new Date().toISOString())
   }
 
   /** For a minute with no connection, while there is somebody to be connected for */

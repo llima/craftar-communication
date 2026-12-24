@@ -1,0 +1,399 @@
+// What the panel may ask (Spec 69 section 6.4). Each press carries a hash of what was on the screen, and it is made again
+// here from what is true now: when the two differ nothing happens, and the panel draws again.
+
+import type { OrcaWorkerApi } from 'orca/worker'
+import { MACHINES, OPEN_INVITES, PERSONS, checkText, openInvites } from '../protocol/index'
+import { Stopped, type Act } from './changes'
+import { offReason, type Row } from './coordinators'
+import { WhichOwner } from './entering'
+import { handOver } from './hand-over'
+import type { Item } from './mail'
+import type { Plugin } from './plugin'
+import { SAY, why, type During } from './sentences'
+import type { Seen } from './setup'
+import { markCharacters, shown } from './shown-text'
+import {
+  LIST, actPress, called, countsOf, makeView, names, needsName, pressOf, sendPress, shownOr, stateOf, type Counts, type Press, type Sent, type SentState, type View, type Who,
+} from './view'
+
+/** `say`: `null` when its sentence is not approved yet. `marked`: the field's text with its hidden characters as codes. */
+export type Did = { ok: true } | { ok: false; say: string | null; marked: string | null }
+export type Text = { body: string; edit: string; counts: Counts; runs: number; press: Press | null }
+export type RowView = {
+  terminal: string; name: string; where: string; state: Row['state']; since: string | null; coordinator: boolean; off: string | null; press: Press
+}
+export type Rows = { rows: RowView[]; chosen: string | null; gone: string | null; cut: boolean }
+export type Talk = {
+  title: string | null; person: Who | null; before: number | null
+  items: { id: string; mine: boolean; at: string; counts: Counts | null; state: SentState; read: string | null; canHand: boolean; press: Press | null }[]
+}
+export type ChangeView = { seq: number; at: string; type: string; who: string | null; computer: string | null; by: string | null }
+
+const DONE: Did = { ok: true }
+const no = (say: string | null, marked: string | null = null): Did => ({ ok: false, say, marked })
+const ACTS: readonly Act[] = ['invite', 'computer', 'cancel', 'owner', 'member', 'remove', 'turn-off', 'recovery', 'repair', 'retention', 'delete-team']
+
+// Its shape, exactly: a page of another version, or another caller, gets nothing by half
+
+class Invalid extends Error {
+  readonly code = 'invalid_params'
+  constructor() {
+    super('invalid_params')
+  }
+}
+type Kind = 'string' | 'string?' | 'number' | 'number?'
+type Of<S extends Record<string, Kind>> = {
+  [K in keyof S]: S[K] extends 'string' ? string : S[K] extends 'string?' ? string | null : S[K] extends 'number' ? number : number | null
+}
+const LONGEST = 200_000
+function read<S extends Record<string, Kind>>(input: unknown, shape: S): Of<S> {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Invalid()
+  const given = input as Record<string, unknown>
+  const keys = Object.keys(shape)
+  if (Object.keys(given).length !== keys.length || !keys.every((k) => Object.hasOwn(given, k))) throw new Invalid()
+  for (const k of keys) {
+    const [v, kind] = [given[k], shape[k]]
+    if (v === null && kind.endsWith('?')) continue
+    if (typeof v !== kind.replace('?', '') || (typeof v === 'string' && v.length > LONGEST) || (typeof v === 'number' && !Number.isSafeInteger(v))) throw new Invalid()
+  }
+  return given as Of<S>
+}
+function one<T extends string>(value: string, of: readonly T[]): T {
+  if (!of.includes(value as T)) throw new Invalid()
+  return value as T
+}
+
+export class Requests {
+  private readonly p: Plugin
+
+  constructor(p: Plugin) {
+    this.p = p
+  }
+
+  /** Every request there is */
+  register(orca: OrcaWorkerApi): void {
+    const all: Record<string, (input: unknown) => Promise<unknown>> = {
+      'cc.view': (i) => (read(i, {}), this.view()),
+      'cc.text': (i) => this.text(read(i, { kind: 'string', id: 'string' })),
+      'cc.rows': (i) => this.rows(read(i, { message: 'string' })),
+      'cc.send': (i) => this.send(read(i, { draft: 'string', press: 'string', text: 'string?' })),
+      'cc.discard': (i) => this.does('send', async ({ id }) => { await this.p.drafts.discard(id) }, i),
+      'cc.cancel': (i) => this.does('send', async ({ id }) => { if (!(await this.p.outbox.cancel(id))) throw new Stopped('changed') }, i),
+      'cc.aside': (i) => this.does('send', async ({ id }) => { await this.p.mail.aside(id) }, i),
+      'cc.dismiss': (i) => this.does('send', ({ id }) => this.dismiss(id), i),
+      'cc.hand': (i) => this.hand(read(i, { message: 'string', terminal: 'string', press: 'string' })),
+      'cc.history': (i) => this.history(read(i, { words: 'string', before: 'number?' })),
+      'cc.conversation': (i) => this.conversation(read(i, { id: 'string', before: 'number?' })),
+      'cc.delete': (i) => this.remove(read(i, { message: 'string', press: 'string' })),
+      'cc.code': (i) => this.code(read(i, { code: 'string' })),
+      'cc.enter': (i) => this.enter(read(i, { code: 'string', teamName: 'string?', name: 'string?', label: 'string', recovery: 'string?' })),
+      'cc.saved': (i) => this.saved(read(i, { code: 'string' })),
+      'cc.shown': (i) => this.does('send', async ({ id }) => { await this.p.changes.shown(id) }, i),
+      'cc.act': (i) => this.act(read(i, { act: 'string', target: 'string?', press: 'string', typed: 'string?', days: 'number?' })),
+      'cc.erase': (i) => (read(i, {}), this.erase()),
+      'cc.preview': (i) => this.preview(read(i, { days: 'number' })),
+      'cc.seen': (i) => (read(i, {}), this.lastSeen()),
+      'cc.setup': (i) => this.setup(read(i, { act: 'string', seen: 'string' })),
+      'cc.later': (i) => this.later(read(i, { card: 'string' })),
+      'cc.try': (i) => (read(i, {}), this.tryAgain()),
+      'cc.check': (i) => (read(i, {}), this.check()),
+      'cc.changes': (i) => this.changes(read(i, { before: 'number?' })),
+    }
+    for (const [name, handler] of Object.entries(all)) orca.panels.handle(name, handler)
+    // The page reads it all again: a view is never pushed
+    this.p.onChange(() => orca.panels.post('cc.changed', {}))
+  }
+
+  async view(): Promise<View> {
+    return makeView(this.p, await this.p.setup.look())
+  }
+
+  // Messages
+
+  private draft(id: string) {
+    return this.p.outbox.back().find((b) => b.draft.id === id)?.draft ?? this.p.drafts.get(id)
+  }
+
+  async text({ kind, id }: { kind: string; id: string }): Promise<Text | null> {
+    const d = one(kind, ['draft', 'message']) === 'draft' ? this.draft(id) : null
+    const text = kind === 'draft' ? (d?.text ?? null) : ((await this.p.mail.content(id))?.text ?? null)
+    if (text === null) return null
+    const [body, edit] = [shown(text), markCharacters(text)]
+    const marks = (s: string) => s.match(/\[[0-9]{1,5} (?:spaces|empty lines)\]/g)?.length ?? 0
+    return { body, edit, counts: countsOf(text), runs: marks(body) - marks(edit), press: d && sendPress(d) }
+  }
+
+  async send({ draft, press, text }: { draft: string; press: string; text: string | null }): Promise<Did> {
+    return this.did('send', async () => {
+      const d = this.draft(draft)
+      if (!d || sendPress(d) !== press) throw new Stopped('changed')
+      const same = text === null || text === markCharacters(d.text)
+      const leaves = same ? d.text : text
+      if (!same) {
+        if (leaves.trim() === '') return no(SAY.empty)
+        const marked = markCharacters(leaves)
+        if (marked !== leaves) return no(SAY.hidden, marked)
+        checkText(leaves)
+      }
+      if (!(await this.p.outbox.press(d, leaves))) throw new Stopped('changed')
+      return DONE
+    })
+  }
+
+  private dismiss(id: string): Promise<void> {
+    const { mail, store, changes } = this.p
+    if (id === 'lost_page') return store.dismissLost()
+    if (id === 'invites_cancelled') return changes.dismissCancelled()
+    if (id === 'stopped') return changes.dismiss()
+    const refused = /^refused (\d{1,15})$/.exec(id)
+    if (!refused) throw new Invalid()
+    return mail.dismiss(Number(refused[1]))
+  }
+
+  private async rowPress(message: string, r: Row): Promise<Press | null> {
+    const [i, c] = [this.p.mail.item(message), await this.p.mail.content(message)]
+    return i && !i.mine && c ? pressOf('hand', message, c.title ?? null, c.text, r.terminal, r.agent, r.session, r.workspace.id) : null
+  }
+
+  async rows({ message }: { message: string }): Promise<Rows> {
+    const { rows, cut } = await this.p.rows()
+    const i = this.p.mail.item(message)
+    // Only of a question that left from here: who answers chooses what they answer
+    const from = i?.inReplyTo ? this.p.outbox.origin(i.conversation) : null
+    const on = await this.on()
+    const all = (await Promise.all(rows.map(async (r): Promise<RowView | null> => {
+      const press = await this.rowPress(message, r)
+      return press === null ? null : {
+        terminal: r.terminal, name: shown(r.title), where: shown(r.workspace.name), state: r.state,
+        since: r.showSince && r.since !== null ? new Date(r.since).toISOString() : null, coordinator: r.coordinator, off: offReason(r, on), press,
+      }
+    }))).filter((r) => r !== null)
+    const asked = from && rows.find((r) => r.terminal === from.terminal && r.agent === from.agent && r.session === from.session)
+    const chosen = asked && all.find((r) => r.terminal === asked.terminal && r.off === null)
+    return { rows: all, chosen: chosen?.terminal ?? null, gone: from && !chosen && from.workspace ? shown(from.workspace.name) : null, cut }
+  }
+
+  /** What Set up wrote is looked at again, at each press and each list */
+  private async on(): Promise<Parameters<typeof offReason>[1]> {
+    const { hand } = await this.p.setup.check()
+    // Set up may have ended a moment ago, or another Orca
+    if (hand && !this.p.channel()?.ours()) await this.p.openChannel()
+    return { hand, channel: this.p.channel()?.state ?? 'failed' }
+  }
+
+  async hand({ message, terminal, press }: { message: string; terminal: string; press: string }): Promise<Did> {
+    return this.did('send', async () => {
+      const on = await this.on()
+      if (on.channel === 'other') return no(SAY.other)
+      if (!on.hand || !this.p.channel()?.ours()) return no(SAY.hand)
+      const { rows, cut } = await this.p.rows()
+      const row = rows.find((r) => r.terminal === terminal)
+      if (!row) return no(cut ? SAY.orca : SAY.changed)
+      if ((await this.rowPress(message, row)) !== press || offReason(row, on) !== null) throw new Stopped('changed')
+      const { deliveries, mail } = this.p
+      const handed = await handOver({
+        message, row, deliveries, program: this.p.setup.program(), there: () => mail.item(message) !== null, send: (f) => this.p.run(f),
+      })
+      return handed.state === 'waiting' ? DONE : no(handed.reason === null ? SAY.changed : shown(handed.reason))
+    })
+  }
+
+  async history({ words, before }: { words: string; before: number | null }): Promise<{ items: Sent[]; before: number | null }> {
+    const found = await this.p.mail.search(words, before)
+    const who = names(this.p.team.state())
+    const newest = new Map<string, Item>()
+    for (const i of found.items) if ((newest.get(i.conversation)?.at ?? '') < i.at) newest.set(i.conversation, i)
+    const items = await Promise.all([...newest.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).map(async (i): Promise<Sent> => {
+      const answered = !i.mine && this.p.mail.conversation(i.conversation).some((x) => x.mine)
+      return { conversation: i.conversation, person: who(i.mine ? i.to : i.from), title: shownOr(await this.p.mail.title(i.conversation)), state: answered ? 'answered' : stateOf(i), at: i.at }
+    }))
+    return { items, before: found.before }
+  }
+
+  /** The newest page first, each one with its oldest message first. `before`: how many of them are left out at the end. */
+  async conversation({ id, before }: { id: string; before: number | null }): Promise<Talk> {
+    const all = this.p.mail.conversation(id)
+    const end = Math.max(0, all.length - (before ?? 0))
+    const items = all.slice(Math.max(0, end - LIST), end)
+    const who = names(this.p.team.state())
+    const [first] = all
+    return {
+      title: shownOr(await this.p.mail.title(id)), person: first ? who(first.mine ? first.to : first.from) : null, before: end > LIST ? (before ?? 0) + LIST : null,
+      items: await Promise.all(items.map(async (i) => {
+        const c = await this.p.mail.content(i.id)
+        const d = i.mine ? null : this.p.deliveries.of(i.id)
+        return {
+          id: i.id, mine: i.mine, at: i.at, counts: c && countsOf(c.text), state: stateOf(i), canHand: !i.mine && c !== null,
+          read: d && d.readAt !== null ? `${shown(d.tab)} in ${shown(d.where)}` : null, press: i.mine ? this.deletePress(i) : null,
+        }
+      })),
+    }
+  }
+
+  private deletePress(i: Item): Press {
+    return pressOf('delete', i.id, i.conversation)
+  }
+
+  async remove({ message, press }: { message: string; press: string }): Promise<Did> {
+    return this.did('delete-message', async () => {
+      const i = this.p.mail.item(message)
+      if (!i?.mine || this.deletePress(i) !== press) throw new Stopped('changed')
+      await this.p.changes.press({ act: 'delete-message', target: message, seen: this.p.changes.view('delete-message', message) })
+      return DONE
+    })
+  }
+
+  // The team
+
+  async code({ code }: { code: string }): Promise<{ kind: string | null; label: string }> {
+    return { kind: await this.p.entering.whatIs(code), label: 'Computer 1' }
+  }
+
+  async enter(i: { code: string; teamName: string | null; name: string | null; label: string; recovery: string | null }): Promise<Did> {
+    const kind = await this.p.entering.whatIs(i.code)
+    const during = kind === 'team' ? 'create' : kind === 'owner' ? 'recover' : 'join'
+    return this.did(during, async () => {
+      const { code, label, name, teamName, recovery } = i
+      if (kind === 'team' && name !== null && teamName !== null) await this.p.create({ code, teamName, name, label })
+      else if (kind === 'invite' && name !== null) await this.p.join({ code, name, label })
+      else if (kind === 'machine') await this.p.join({ code, name: null, label })
+      else if (kind === 'owner' && recovery !== null) await this.p.recover({ code, recovery, label })
+      else return no(SAY.code)
+      return DONE
+    }, kind === 'machine' ? SAY.computers : SAY.full_team)
+  }
+
+  saved({ code }: { code: string }): Promise<Did> {
+    return this.did('send', async () => {
+      await this.p.recovery.saved(code)
+      return DONE
+    })
+  }
+
+  async act(i: { act: string; target: string | null; press: string; typed: string | null; days: number | null }): Promise<Did> {
+    const act = one(i.act, ACTS)
+    const { changes, team } = this.p
+    return this.did(act, async () => {
+      const [state, seen] = [team.state(), changes.view(act, i.target)]
+      if (!state || pressOf('act', seen) !== i.press) throw new Stopped('changed')
+      if (needsName(act, i.target, state) && !sameName(i.typed, state.teamName)) return no(SAY.typed)
+      await changes.press({ act, target: i.target, seen, days: i.days })
+      return DONE
+    }, this.limit(act, i.target))
+  }
+
+  private limit(act: Act, target: string | null): string | null {
+    const [s, me] = [this.p.team.state(), this.p.team.me().person]
+    if (!s) return null
+    if (act === 'computer' && s.machines.filter((m) => m.person === target && m.to === null).length >= MACHINES) return target === me ? SAY.computers : null
+    if (act === 'invite' && s.persons.filter((x) => x.to === null).length >= PERSONS) return SAY.full_team
+    return (act === 'invite' || act === 'computer') && openInvites(s).length >= OPEN_INVITES ? SAY.invites : null
+  }
+
+  erase(): Promise<Did> {
+    return this.did('send', async () => {
+      await this.p.erase()
+      return DONE
+    })
+  }
+
+  async preview({ days }: { days: number }): Promise<{ count: number | null; say: string | null }> {
+    try {
+      return { count: await this.p.changes.preview(days), say: null }
+    } catch (e) {
+      return { count: null, say: why(e, 'preview') }
+    }
+  }
+
+  /** By computer. Without an answer nothing is said of any. */
+  async lastSeen(): Promise<Record<string, string | null>> {
+    return this.p.changes.lastSeen().catch(() => ({}))
+  }
+
+  async changes({ before }: { before: number | null }): Promise<{ items: ChangeView[]; before: number | null }> {
+    const who = names(this.p.team.state())
+    const named = (id: string | null) => (id === null ? null : called(who(id)))
+    const labels = new Map(this.p.team.state()?.machines.map((m) => [m.id, shown(m.label)]))
+    const all = [...this.p.team.changes()].reverse()
+    const from = before ?? 0
+    const items = all.slice(from, from + LIST).map((c) => ({
+      seq: c.seq, at: c.at, type: c.type, who: named(c.person), computer: c.machine === null ? null : (labels.get(c.machine) ?? null), by: named(c.by),
+    }))
+    return { items, before: from + LIST < all.length ? from + LIST : null }
+  }
+
+  // This computer
+
+  /** `seen`: the hash of the Node and the folders on the card */
+  async setup({ act, seen }: { act: string; seen: string }): Promise<{ did: Did; ruleToDelete: string | null; kept: string[] }> {
+    const which = one(act, ['install', 'update', 'remove'])
+    let ruleToDelete: string | null = null
+    let kept: string[] = []
+    const did = await this.did('send', async () => {
+      const { setup } = this.p
+      if (which === 'remove') {
+        await this.p.closeChannel()
+        const gone = await setup.remove()
+        ruleToDelete = gone.ruleToDelete
+        kept = gone.look.notes.filter((n) => n.why === 'edited').map((n) => n.path)
+        return DONE
+      }
+      const { node, folders }: Seen = await setup.check()
+      if (setupSeen({ node, folders }) !== seen) throw new Stopped('changed')
+      const look = await setup[which]({ node, folders })
+      if (look.hand) await this.p.openChannel()
+      return look.state === 'ready' ? DONE : no(null)
+    })
+    return { did, ruleToDelete, kept }
+  }
+
+  later({ card }: { card: string }): Promise<Did> {
+    const which = one(card, ['setup', 'rule', 'update'])
+    return this.did('send', async () => {
+      const { cards } = this.p.store
+      await cards.put({ ...cards.get(), [which]: which === 'update' ? this.p.version : true })
+      return DONE
+    })
+  }
+
+  tryAgain(): Promise<Did> {
+    return this.did('send', async () => {
+      await this.p.retry()
+      return DONE
+    })
+  }
+
+  check(): Promise<Did> {
+    return this.did('preview', async () => {
+      await this.p.team.catchUp()
+      return DONE
+    })
+  }
+
+  // What each has in common
+
+  private does(during: During, work: (i: { id: string }) => Promise<void>, input: unknown): Promise<Did> {
+    const i = read(input, { id: 'string' })
+    return this.did(during, async () => {
+      await work(i)
+      return DONE
+    })
+  }
+
+  private async did(during: During, work: () => Promise<Did>, limit: string | null = null): Promise<Did> {
+    try {
+      return await work()
+    } catch (e) {
+      if (e instanceof Invalid) throw e
+      return no(e instanceof WhichOwner ? null : why(e, during, limit))
+    }
+  }
+}
+
+export const setupSeen = (s: Seen): Press => pressOf('setup', s.node?.path ?? null, ...s.folders)
+
+/** As the panel shows it, marks included, whatever its form in Unicode and the spaces at its ends */
+export function sameName(typed: string | null, name: string): boolean {
+  const form = (s: string) => s.normalize('NFC').trim()
+  return typed !== null && form(typed) === form(shown(name))
+}
