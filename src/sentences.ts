@@ -1,0 +1,153 @@
+// Every sentence that the panel shows because of something the worker says, letter for letter as the user approved it
+// (Spec 69 section 4). A name that comes in is already `shown`. One that is still to be approved is `null`, and the panel
+// shows nothing in its place: `OPEN` names them, and nothing is published while it holds one.
+
+import { Refused } from '../protocol/index'
+import type { Act } from './changes'
+import { Stopped } from './changes'
+import { ServiceError } from './connection'
+import { StoreFailed } from './host'
+import type { Refusal } from './mail'
+import type { Back } from './outbox'
+
+/** Waiting for the user: the frames of the pages additions-5 and additions-6 */
+export const OPEN = [
+  'bad_log', 'unproved', 'bad_key_repaired', 'two_logs_dismiss', 'orca_stopped_saving', 'erase_not_done', 'which_owner', 'no_keys', 'epochs_limit',
+  'stop_trying', 'recipient_left', 'other_limit', 'no_key', 'computer_codes_limit', 'deleted_after_restore',
+] as const
+
+export const SAY = {
+  changed: 'This changed while you were looking. Read it again.',
+  typed: 'Type the name of the team exactly as it is shown.',
+  service: 'The service did not answer. Try again when you are connected.',
+  restoring: 'The service is restoring your team. Nothing was changed. Try again when it is ready.',
+  owner: 'Only an owner can do this now.',
+  full_team: 'The team is full: 100 people.',
+  computers: 'You have 5 computers. Turn one off first.',
+  invites: '20 invitations are open. Cancel one first.',
+  store: 'Craftar Communication could not save this. Nothing was sent.',
+  code: 'This code is not right. Copy it again, whole.',
+  code_over: 'This code no longer works. Ask for a new one.',
+  recovery: 'This is not the recovery code of this team now.',
+  hidden: 'This text has hidden characters. They are now shown as codes. Read it again, then send.',
+  empty: 'Write something first.',
+  long: 'This text is too long. Make it shorter, or write two messages.',
+  orca: 'Orca did not answer. Try again.',
+  hand: 'Your agents cannot read messages yet.',
+  other: 'Another Orca on this computer already serves your agents.',
+} as const
+
+const KEEPS = ' Craftar Communication keeps trying.'
+
+export const NOTICE = {
+  closed: 'The service is not open yet. Update Craftar Communication when it is.',
+  restoring: 'The service is restoring your team. You can read what is here. Messages you send leave when it is ready.',
+  operator: (seq: number, hash: string) => `For the operator, if asked: this computer has record ${seq}, ${hash}`,
+  update: "Your team uses something this version does not know. Update Craftar Communication in Orca's plugins to connect again. Nothing is lost.",
+  hidden_change: 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.',
+  two_logs: (who: string) =>
+    `${who}'s computer and yours have two different histories of who belongs to the team. That message was refused. Compare with ${who}, outside this app, before you send something private.`,
+  bad_key: (who: string) =>
+    `The new team key that ${who} made does not open here. You cannot read or send until an owner repairs it. Some messages written meanwhile may stay closed.`,
+  bad_key_owner: 'Only owners see this button.',
+  offline: 'Offline. Trying again on its own.',
+  locked: 'Offline. The key store of your system does not answer, so your messages cannot be read. Unlock it, then try again.',
+  full: 'This computer has no more room for messages. Hand over or set aside some, and the others arrive.',
+  other_orca: 'Another Orca on this computer already serves your agents. Hand messages over from there.',
+  channel_failed: 'Your agents cannot reach Craftar Communication on this computer. Restart Orca.',
+  lost_page: 'Some drafts kept on this computer could not be read, and were lost.',
+  cancelled: (n: number) => (n === 1 ? '1 open invitation stopped working. Invite that person again.' : `${n} open invitations stopped working. Invite those people again.`),
+  no_key: 'This computer does not hold the key of this message yet. It opens by itself when the key arrives.',
+  orphan: 'The message it answers is no longer kept.',
+  alike: (name: string, joined: string) => `Two people in your team have names that look like ${name}. This is the one who joined on ${joined}.`,
+} as const
+
+const WHY_REFUSED: Record<Refusal, string> = {
+  proof: 'It could not be proved that someone in your team wrote it, so its text is not shown.',
+  hidden: 'It depends on a change of the team that the server does not show.',
+  unreadable: 'It could not be read.',
+  newer: 'It needs a newer version of Craftar Communication.',
+}
+
+const clock = (at: number) => {
+  const d = new Date(at)
+  return [d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':')
+}
+
+export const refusedMessage = (at: string, why: Refusal) => `A message was refused at ${clock(Date.parse(at))}. ${WHY_REFUSED[why]}`
+export const tooMany = (at: number) => `Too many requests. Try again at ${clock(at)}.`
+
+/** What is still true while a change is not done (Spec 69 section 4.5). `who`: the person it touches; `computer`: its name. */
+export function notDone(act: Act | 'join' | 'create' | 'recover', who = '', computer = ''): string {
+  const says = {
+    remove: `${who} is not removed yet. ${who} is still in the team and can still read new messages.`,
+    invite: 'The invitation is not ready yet. Its code shows up here when it works.',
+    join: 'You are not in the team yet. You do not need to paste the code again.',
+    create: 'Your team is not ready yet. You do not need to paste the code again.',
+    recover: 'Your team is not recovered yet. Your lost computers are still on, and the old recovery code still works. Keep it.',
+    'delete-message': `This message is not deleted yet. ${who} still has it.`,
+    'turn-off': `${computer} of ${who} is not turned off yet. It can still read and send messages.`,
+    recovery: 'The recovery code is not changed yet. The old one still works.',
+    'delete-team': 'The team is not deleted yet. Everyone still has it.',
+  } as Partial<Record<typeof act, string>>
+  return (says[act === 'computer' ? 'invite' : act] ?? 'This change is not done yet.') + KEEPS
+}
+
+/** Why a text is again in *To send* */
+export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): string | null {
+  switch (b.why) {
+    case 'conversation_gone':
+      return 'That conversation no longer exists on the server. This would start a new one.'
+    case 'unconfirmed':
+      return `The service cannot confirm that this was sent. Send makes a new message, so ${who} may get it twice.`
+    case 'recipient_left':
+      return null
+    default:
+      return b.code === 'rate_limited' && b.until ? `Not sent. You reached 60 messages in one hour. You can send it again at ${clock(Date.parse(b.until))}.` : b.code === 'too_large' ? SAY.long : SAY.changed
+  }
+}
+
+/** Why a delivery that nobody read is again in *To hand over*. One whose terminal closed says nothing. */
+export function notRead(why: 'closed' | 'changed' | 'unread' | 'replaced' | null, tab: string, where: string): string | null {
+  if (why === 'unread') return `${tab} in ${where} did not read it in 24 hours. Choose again.`
+  if (why === 'changed') return `${tab} in ${where} started a new conversation before it read this. Choose again.`
+  return null
+}
+
+export type During = Act | 'join' | 'create' | 'recover' | 'send' | 'preview'
+const ENTERS: readonly During[] = ['join', 'create', 'recover']
+
+/** What a press that failed says. `limit`: which one was reached, by what the team's log shows. `null`: its sentence is not approved yet. */
+export function why(e: unknown, during: During, limit: string | null = null, now = Date.now()): string | null {
+  if (e instanceof StoreFailed) return SAY.store
+  if (e instanceof Stopped) return e.why === 'no_key' ? null : e.why === 'owner' ? SAY.owner : SAY.changed
+  if (e instanceof Refused) {
+    if (e.where === 'recovery') return SAY.recovery
+    if (ENTERS.includes(during)) return SAY.code
+    return e.reason === 'too_large' ? SAY.long : SAY.changed
+  }
+  if (!(e instanceof ServiceError)) return SAY.service
+  switch (e.code) {
+    case 'lost':
+    case 'internal':
+      return SAY.service
+    case 'rate_limited':
+      return tooMany(now + (e.retryAfter ?? 60) * 1_000)
+    case 'restoring':
+      return SAY.restoring
+    case 'forbidden':
+      return SAY.owner
+    case 'code_invalid':
+    case 'invite_closed':
+    case 'unauthenticated':
+    case 'not_found':
+      if (during === 'recover' && e.code === 'unauthenticated') return SAY.recovery
+      return ENTERS.includes(during) ? SAY.code_over : SAY.changed
+    case 'too_large':
+      return SAY.long
+    case 'limit_reached':
+      return limit
+    default:
+      return SAY.changed
+  }
+}
