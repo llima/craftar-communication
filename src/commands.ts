@@ -29,6 +29,7 @@ export const SAY = {
   placeholder: 'Put what follows --to in the list of people in place of PERSON.',
   bad_request: "Craftar Communication does not understand this program. Ask your user to press Update the agents' files.",
   unsure: 'Orca did not confirm this terminal. Wait a moment and run the same command again.',
+  left: 'The person who wrote this is no longer in the team, so there is nobody to answer. Tell your user.',
   no_part: 'This message has no such part. Run read again with no part number.',
   no_person: 'Nobody in the team matches that. Run people and copy what follows --to.',
   two_persons: 'More than one person matches that. Run people and copy what follows --to.',
@@ -38,6 +39,7 @@ export const SAY = {
   bad_title: 'The first line is the title: 1 to 200 characters, with no tab.',
   no_blank: 'Leave the second line empty, between the title and the message.',
   full: '20 messages already wait for your user. Ask them to send or discard some.',
+  unopened: 'Craftar Communication could not open the message. Ask your user to open it in Orca.',
   failed: 'Craftar Communication could not keep the message. Ask your user to open it in Orca.',
 } as const
 
@@ -72,6 +74,10 @@ type Asked =
   | { command: 'reply'; terminal: string | null; delivery: string; input: Uint8Array }
   | { command: 'read'; terminal: string | null; delivery: string; part: number }
 
+// Long enough for any of them; the worker keeps the terminal, so a program of this account cannot fill the store with it
+const TERMINAL = /^[\x21-\x7e]{1,200}$/
+const WORD_CHARACTERS = 200
+
 /** The request, or null for anything that is not exactly one of the four forms */
 function readRequest(r: unknown): Asked | null {
   if (r === null || typeof r !== 'object' || Array.isArray(r)) return null
@@ -81,7 +87,8 @@ function readRequest(r: unknown): Asked | null {
   const { required, optional } = FIELDS[command]
   const known = ['v', 'command', 'terminal', ...required, ...optional]
   if (Object.keys(o).some((k) => !known.includes(k)) || required.some((k) => typeof o[k] !== 'string')) return null
-  if (o.terminal !== null && typeof o.terminal !== 'string') return null
+  if (o.terminal !== null && (typeof o.terminal !== 'string' || !TERMINAL.test(o.terminal))) return null
+  if ([o.to, o.delivery].some((s) => typeof s === 'string' && s.length > WORD_CHARACTERS)) return null
   if (command === 'people') return { command }
 
   const terminal = o.terminal
@@ -113,7 +120,7 @@ export async function answer(r: unknown, on: On): Promise<Answer> {
     return await reply(asked, on)
   } catch {
     // The error may hold what somebody wrote, so it goes nowhere
-    return say('failed')
+    return say(asked.command === 'read' ? 'unopened' : 'failed')
   }
 }
 
@@ -148,14 +155,16 @@ function people(team: string, on: On): Answer {
 }
 
 async function send(asked: Extract<Asked, { command: 'send' }>, on: On): Promise<Answer> {
-  const current = on.book.people().filter((p) => p.current)
-  const found = findPerson(current, asked.to)
+  // Looked for among everyone the log ever had: a name or an id printed for someone who left never reaches another
+  const everyone = on.book.people()
+  const found = findPerson(everyone, asked.to)
   if (found === 'placeholder') return say('placeholder')
   if (found === 'none') return say('no_person')
   if (found === 'two') return say('two_persons')
-  const person = current.find((p) => p.id === found.id)!
+  const person = everyone.find((p) => p.id === found.id)!
+  if (!person.current) return say('no_person')
   if (person.me) return say('yourself')
-  return draft(asked, person, { conversation: null, inReplyTo: null }, on)
+  return draft(asked, person, { conversation: null, inReplyTo: null }, on, () => true)
 }
 
 async function read(asked: Extract<Asked, { command: 'read' }>, team: string, on: On): Promise<Answer> {
@@ -178,14 +187,31 @@ async function reply(asked: Extract<Asked, { command: 'reply' }>, on: On): Promi
   const message = await on.book.received(d.message)
   const person = message && on.book.people().find((p) => p.id === message.from)
   if (!message || !person) return say('not_yours')
-  return draft(asked, person, { conversation: message.conversation, inReplyTo: message.id }, on)
+  if (person.me) return say('yourself')
+  if (!person.current) return say('left')
+  const place = { conversation: message.conversation, inReplyTo: message.id }
+  return draft(asked, person, place, on, () => on.deliveries.holds(d.id))
+}
+
+/** Orca's names for a tab or a workspace have no limit, and any agent can rename its tab */
+function short(o: Origin): Origin {
+  const cut = (s: string | null) => (s === null ? null : Array.from(s).slice(0, 200).join(''))
+  const workspace = o.workspace && { id: o.workspace.id, name: cut(o.workspace.name)! }
+  return { terminal: o.terminal, agent: cut(o.agent), session: cut(o.session), tab: cut(o.tab), workspace }
+}
+
+/** The quoted name, with the short id of one that is not what follows --to */
+function called(person: Person, on: On): string {
+  const short = addresses(on.book.people()).get(person.id)?.short
+  return quoted(person.name) + (short ? ` \u00b7 ${short}` : '')
 }
 
 async function draft(
   asked: { command: 'send' | 'reply'; terminal: string | null; input: Uint8Array },
   person: Person,
   place: { conversation: string | null; inReplyTo: string | null },
-  on: On
+  on: On,
+  holds: () => boolean
 ): Promise<Answer> {
   const written = readInput(asked.input, asked.command === 'send')
   if ('refuse' in written) return say(written.refuse)
@@ -195,6 +221,10 @@ async function draft(
   } catch {
     origin = { terminal: asked.terminal, agent: null, session: null, tab: null, workspace: null }
   }
-  const made = await on.drafts.add({ to: person.id, ...place, ...written, origin })
-  return made === 'full' ? say('full') : say('drafted', quoted(person.name))
+  // Asked last, since a deletion may have come while Orca answered
+  if (!holds()) return say('not_yours')
+  const name = called(person, on)
+  const made = await on.drafts.add({ to: person.id, ...place, ...written, origin: short(origin) })
+  // Nothing that can fail comes after it is stored, or the agent would write it again
+  return made === 'full' ? say('full') : say('drafted', name)
 }

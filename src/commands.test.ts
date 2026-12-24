@@ -14,6 +14,7 @@ const SENTENCES: Record<Say, [0 | 1 | 2, string]> = {
   placeholder: [2, "Put what follows --to in the list of people in place of PERSON."],
   bad_request: [2, "Craftar Communication does not understand this program. Ask your user to press Update the agents' files."],
   unsure: [1, "Orca did not confirm this terminal. Wait a moment and run the same command again."],
+  left: [1, "The person who wrote this is no longer in the team, so there is nobody to answer. Tell your user."],
   no_part: [1, "This message has no such part. Run read again with no part number."],
   no_person: [1, "Nobody in the team matches that. Run people and copy what follows --to."],
   two_persons: [1, "More than one person matches that. Run people and copy what follows --to."],
@@ -23,6 +24,7 @@ const SENTENCES: Record<Say, [0 | 1 | 2, string]> = {
   bad_title: [1, "The first line is the title: 1 to 200 characters, with no tab."],
   no_blank: [2, "Leave the second line empty, between the title and the message."],
   full: [1, "20 messages already wait for your user. Ask them to send or discard some."],
+  unopened: [1, "Craftar Communication could not open the message. Ask your user to open it in Orca."],
   failed: [1, "Craftar Communication could not keep the message. Ask your user to open it in Orca."],
 }
 const WORD = 'k3v9q0x7t2m8r5wd'
@@ -79,7 +81,8 @@ test('anything that is not one of the four requests is refused', async () => {
     { command: 'constructor' }, { command: 'delete' }, { command: 'people', extra: 1 }, { command: 'people', terminal: 7 },
     { command: 'send', to: 'Ben' }, { command: 'send', to: 7, input: input('t\n\nx') }, { command: 'send', to: 'Ben', input: 'not base64!' },
     { command: 'send', to: 'Ben', input: input('t\n\nx'), delivery: d.id }, { command: 'reply', delivery: d.id }, { command: 'reply', input: input('x') },
-    { command: 'read' }, { command: 'read', delivery: {} }, { command: 'read', delivery: d.id, part: '1' }, { command: 'read', delivery: d.id, part: 1.5 },
+    { command: 'people', terminal: '' }, { command: 'people', terminal: 'a'.repeat(201) }, { command: 'people', terminal: 'a\nb' },
+    { command: 'read', delivery: 'a'.repeat(201) }, { command: 'send', to: 'a'.repeat(201), input: input('t\n\nx') }, { command: 'read' }, { command: 'read', delivery: {} }, { command: 'read', delivery: d.id, part: '1' }, { command: 'read', delivery: d.id, part: 1.5 },
   ]
   for (const r of bad) told(await ask(r), 'bad_request')
   assert.equal(table.all().length, 0)
@@ -141,7 +144,7 @@ test('send makes a draft of a new conversation, by a name in any case or by an i
 
 test('send names a person whose name has what replace reads as a pattern', async () => {
   const { send } = await setup([ME, person('cash0000', "$&$'$`$<name>")])
-  told(await send('id:cash'), 'drafted', '"$&$\'$`$<name>"')
+  told(await send('id:cash'), 'drafted', '"$&$\'$`$<name>" \u00b7 cash')
 })
 
 test('send refuses, each with its own sentence, and keeps nothing', async () => {
@@ -170,7 +173,7 @@ test('20 drafts wait, the next is refused', async () => {
   assert.equal(table.all().length, 20)
 })
 
-test('read prints the frame and marks it read, once', async () => {
+test('read prints the frame, the same one again', async () => {
   const { s, read } = await setup()
   const first = await read()
   assert.equal(first.exit, 0)
@@ -179,7 +182,7 @@ test('read prints the frame and marks it read, once', async () => {
   assert.equal(lines[2], 'from: "Ben" (team "acme")')
   assert.equal(lines[5], '| the question')
   assert.deepEqual(await read({ part: 1 }), first)
-  assert.equal(s.read, 1)
+  assert.equal(s.read, 2)
 })
 
 test('a read that prints nothing marks nothing', async () => {
@@ -234,6 +237,48 @@ test('reply: only after a reading, in the same conversation, with no title', asy
   assert.equal(table.all().length, 1)
 })
 
+test('reply: not to someone who left, nor to the user themselves', async () => {
+  for (const [who, key] of [[{ ...BEN, current: false }, 'left'], [{ ...BEN, me: true }, 'yourself']] as const) {
+    const { table, read, reply } = await setup([person('cal0cal0', 'Cal'), who])
+    await read()
+    told(await reply('x'), key)
+    assert.equal(table.all().length, 0)
+  }
+})
+
+test('reply: a message deleted, or handed to another agent, while Orca is asked for the origin leaves no draft', async () => {
+  for (const act of ['forget', 'replace']) {
+    const { on, table, read, reply } = await setup()
+    await read()
+    on.origin = async () => {
+      if (act === 'forget') await on.deliveries.forget('m1')
+      else await on.deliveries.make({ message: 'm1', terminal: 't2', agent: 'claude', session: 's2', workspace: 'w1', tab: 'acme', where: 'acme' })
+      return NOWHERE
+    }
+    told(await reply('x'), 'not_yours')
+    assert.equal(table.all().length, 0, act)
+  }
+})
+
+test('a name or an id of someone who left never reaches a new member', async () => {
+  const everyone = [ME, person('7kq2old0', '$(old)', { current: false }), person('7kq2new0', '$(new)'), person('benold00', 'Ben', { current: false }), person('bennew00', 'ben')]
+  const { ask, send, table } = await setup(everyone)
+  told(await send('id:7kq2'), 'two_persons')
+  told(await send('Ben'), 'two_persons')
+  told(await send('id:7kq2old0'), 'no_person')
+  assert.equal(table.all().length, 0)
+  const list = (await ask({ command: 'people' })).text.split('\n')
+  assert.equal(list[2], 'a member, --to id:7kq2n')
+  assert.equal(list[4], 'a member, --to id:benn')
+  told(await send('id:7kq2n'), 'drafted', '"$(new)" \u00b7 7kq2n')
+})
+
+test('two people who look alike: the frame and the answer say which one', async () => {
+  const { read, send } = await setup([ME, BEN, person('benb0000', 'B\u0435n')])
+  assert.equal((await read()).text.split('\n')[2], 'from: "Ben" \u00b7 ben0 (team "acme")')
+  told(await send('id:benb'), 'drafted', '"B\u0435n" \u00b7 benb')
+})
+
 test('an origin Orca does not give leaves only the terminal', async () => {
   const { on, send, table } = await setup()
   on.origin = () => Promise.reject(new Error('acme'))
@@ -241,12 +286,19 @@ test('an origin Orca does not give leaves only the terminal', async () => {
   assert.deepEqual(table.all()[0].origin, NOWHERE)
 })
 
+test('the names Orca gives for a tab and a workspace are stored cut to 200 characters', async () => {
+  const { on, send, table } = await setup()
+  on.origin = async () => ({ terminal: 't1', agent: 'claude', session: 's1', tab: '\u{1F600}'.repeat(5_000), workspace: { id: 'w1', name: 'b'.repeat(5_000) } })
+  await send('Ben')
+  assert.deepEqual(table.all()[0].origin, { terminal: 't1', agent: 'claude', session: 's1', tab: '\u{1F600}'.repeat(200), workspace: { id: 'w1', name: 'b'.repeat(200) } })
+})
+
 test('a disk that fails says so, and no error leaves', async () => {
   const { on, table, read, send } = await setup()
   table.put = () => Promise.reject(new Error('MARKER'))
   told(await send('Ben'), 'failed')
   on.book.received = () => Promise.reject(new Error('MARKER'))
-  told(await read(), 'failed')
+  told(await read(), 'unopened')
 })
 
 test('no refusal repeats what was written', async () => {

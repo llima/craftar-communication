@@ -123,6 +123,13 @@ test('32,768 bytes that are all marks: whole frames of at most 20,000 characters
   assert.equal(joined, '[U+00AD]'.repeat(16_384))
 })
 
+test('a text that imitates one of our marks cannot stretch a part, nor hide the next one', () => {
+  const parts = all({ text: '[' + '1'.repeat(32_700) + ' spaces]' })
+  assert.equal(parts.length, 2)
+  assert.ok(parts.every((p) => p.length <= 20_000))
+  assert.ok(parts[0].includes('\nThe next part: /acme/craftar-message read d1 2\n'))
+})
+
 test('many short lines are parted between lines, none lost', () => {
   const text = Array.from({ length: 5_000 }, (_, i) => `l${i}`).join('\n')
   const parts = all({ text })

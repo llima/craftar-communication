@@ -271,9 +271,11 @@ export function addresses(people: Named[]): Map<string, Address> {
   
   for (const person of people) {
     const shownName = shown(person.name)
-    const skel = skeleton(person.name)
+    // Names that differ only in their spaces look alike too
+    const spaced = (s: string) => s.replace(/ +/g, ' ').trim()
+    const skel = spaced(skeleton(person.name))
     const skelLower = skel.toLowerCase()
-    const skelOfLower = skeleton(person.name.toLowerCase())
+    const skelOfLower = spaced(skeleton(person.name.toLowerCase()))
     
     // Check if name is safe
     if (!isNameSafe(person.name, shownName)) {
@@ -420,8 +422,8 @@ export function counts(s: string): { lines: number; characters: number } {
 
 // ----- parts -----
 
-/** Regex to find all our marks: [U+XXXX], [N spaces], [N empty lines] */
-const MARK_PATTERN = /\[(?:U\+[0-9A-F]{4,6}|[0-9]+ (?:spaces|empty lines))\]/g
+/** Our marks: [U+XXXX], [N spaces], [N empty lines]. A count has at most five digits, since a text has 32,768 bytes. */
+const MARK_PATTERN = /\[(?:U\+[0-9A-F]{4,6}|[0-9]{1,5} (?:spaces|empty lines))\]/g
 
 /**
  * Splits text into parts that fit within `room` characters.
@@ -497,14 +499,8 @@ export function parts(s: string, room: number): { text: string; cut: boolean }[]
           // Check if the cut falls strictly inside any mark
           for (const mark of marks) {
             if (cutInOriginal > mark.start && cutInOriginal < mark.end) {
-              // Cut is strictly inside this mark - move to mark's start
-              const newCutPoint = mark.start - offset
-              if (newCutPoint > 0) {
-                cutPoint = newCutPoint
-              } else {
-                // Mark is at the start of this piece - move cut to mark's end
-                cutPoint = mark.end - offset
-              }
+              // Move back to the mark's start, never forward: a part keeps its size whatever the text holds
+              if (mark.start > offset) cutPoint = mark.start - offset
               break
             }
           }

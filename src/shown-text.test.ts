@@ -394,17 +394,34 @@ test('addresses gives short id for confusable names', () => {
   assert.ok(addr2.short !== null, 'Cyrillic Ana should have short id')
 })
 
-test('addresses gives short id of 4 characters when ids share first 5', () => {
+test('addresses makes a short id longer until no other id begins with it, whoever has that id', () => {
   const people: Named[] = [
-    { id: '12345abc', name: 'Ana' },
+    { id: '12345abc', name: '$(id)' },
     { id: '12345def', name: 'Ben' },
+    { id: '1234zzzz', name: 'a;b' },
   ]
   const addrs = addresses(people)
-  const addrAna = addrs.get('12345abc')!
-  const addrBen = addrs.get('12345def')!
-  // Short ids should be longer than 4 to disambiguate
-  assert.ok(addrAna.short === null || addrAna.short.length > 4, 'should disambiguate ids')
-  assert.ok(addrBen.short === null || addrBen.short.length > 4, 'should disambiguate ids')
+  assert.equal(addrs.get('12345abc')!.to, 'id:12345a')
+  assert.equal(addrs.get('12345def')!.to, '"Ben"')
+  assert.equal(addrs.get('1234zzzz')!.to, 'id:1234z')
+})
+
+test('addresses gives short ids to names that differ only in their spaces', () => {
+  for (const [a, b] of [['Ana', 'Ana '], ['Ana Lima', 'Ana  Lima'], ['Ana Lima', 'Ana \u00A0Lima'], ['Ana Lima', 'Ana \u200B Lima']]) {
+    const addrs = addresses([{ id: 'aaaa1111', name: a }, { id: 'bbbb2222', name: b }])
+    assert.equal(addrs.get('aaaa1111')!.to, 'id:aaaa')
+    assert.equal(addrs.get('bbbb2222')!.to, 'id:bbbb')
+  }
+})
+
+test('what follows --to, read back through a real shell, finds the person it was made for', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const names = ['Ana', 'ana', '\u0410na', 'Ben', 'Ana Lima', '$(id)', '`id`', 'a"b', "a'b", 'a;b', '-x', '~', '*', 'id:0005', 'Person', '!!', 'a\u200Bb']
+  const people: Named[] = names.map((name, i) => ({ id: String(i).padStart(4, '0') + 'abcd', name }))
+  for (const [id, { to }] of addresses(people)) {
+    const typed = execFileSync('/bin/sh', ['-c', 'printf %s ' + to], { encoding: 'utf8', env: {} })
+    assert.deepEqual(findPerson(people, typed), { id })
+  }
 })
 
 test('addresses gives no short id for Ana and Ben with distinct ids', () => {
@@ -1011,5 +1028,14 @@ test('addresses.to values are shell-safe when typed into sh', async () => {
   } finally {
     // Clean up
     rmSync(tmpDir, { recursive: true })
+  }
+})
+
+test('parts: a text that imitates a mark as long as a part is cut as any other text', () => {
+  for (const line of ['[' + '1'.repeat(32_700) + ' spaces]', '[' + '1'.repeat(32_700) + ' empty lines]', '[25 spaces]' + '[00001 spaces]'.repeat(2_000)]) {
+    const pieces = parts(line, 19_000)
+    assert.ok(pieces.length > 1)
+    for (const p of pieces) assert.ok(p.text.length + 3 + (p.cut ? 11 : 0) <= 19_000)
+    assert.equal(pieces.map((p) => p.text).join(''), line)
   }
 })

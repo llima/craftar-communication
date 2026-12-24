@@ -37,7 +37,7 @@ test('a delivery is stored with an id of 32 hex characters', async () => {
 test('pressed again for the same agent, unread: the same id and a new time', async () => {
   const { s, on, table } = setup()
   const first = await on.make(row)
-  await on.outcome(first.id, true, null)
+  await on.outcome(first.id, first.at, true, null)
   s.now = 5
   const second = await on.make(row)
   assert.equal(second.id, first.id)
@@ -50,7 +50,7 @@ test('a failed send leaves nothing waiting, and the next press has the same id',
   const { on } = setup()
   const first = await on.make(row)
   assert.equal(on.waiting('m1')?.id, first.id)
-  await on.outcome(first.id, false, 'no answer')
+  await on.outcome(first.id, first.at, false, 'no answer')
   assert.equal(on.waiting('m1'), null)
   assert.equal(on.of('m1')?.reason, 'no answer')
   const second = await on.make(row)
@@ -80,7 +80,7 @@ test('handed over again after it was read, or after it was cancelled: a new id',
   await on.forget('m1')
   const third = await on.make(row)
   assert.notEqual(third.id, second.id)
-  assert.equal(table.get(second.id)?.cancelled, 'gone')
+  assert.equal(table.get(second.id), null)
 })
 
 test('only its own terminal, and only a delivery that exists', async () => {
@@ -93,7 +93,7 @@ test('only its own terminal, and only a delivery that exists', async () => {
   assert.equal(((await on.use(d.id, 't1', 'read')) as Delivery).id, d.id)
 })
 
-test('use marks nothing as read; opened does, and tells the inbox once', async () => {
+test('use marks nothing as read; opened does, once, and tells the inbox at each reading', async () => {
   const { s, on, table } = setup()
   const d = await on.make(row)
   await on.use(d.id, 't1', 'read')
@@ -103,30 +103,240 @@ test('use marks nothing as read; opened does, and tells the inbox once', async (
   s.now = 9
   assert.equal(await on.opened(d.id), true)
   assert.equal(table.get(d.id)?.readAt, 7)
-  assert.deepEqual(s.read, ['m1'])
+  assert.deepEqual(s.read, ['m1', 'm1'])
 })
 
-test('two first readings at once tell the inbox once', async () => {
-  const { s, on } = setup()
-  const d = await on.make(row)
-  await Promise.all([on.opened(d.id), on.opened(d.id)])
-  assert.deepEqual(s.read, ['m1'])
+/** A disk whose writes end only when told: seen at once, undone when they fail and nothing newer is there */
+function slowDisk() {
+  const data = new Map<string, Delivery>()
+  const waiting: ((ok: boolean) => void)[] = []
+  const write = (id: string, change: () => void) => {
+    const before = data.get(id)
+    change()
+    const after = data.get(id)
+    return new Promise<void>((done, fail) =>
+      waiting.push((ok) => {
+        if (ok) return done()
+        if (data.get(id) === after) {
+          if (before) data.set(id, before)
+          else data.delete(id)
+        }
+        fail(new Error('disk'))
+      })
+    )
+  }
+  const table: Table<Delivery> = {
+    get: (id) => data.get(id) ?? null,
+    all: () => [...data.values()],
+    put: (id, v) => write(id, () => void data.set(id, v)),
+    remove: (id) => write(id, () => void data.delete(id)),
+  }
+  const tick = () => new Promise((r) => setImmediate(r))
+  /** Ends every write asked for so far, and those they lead to; `ok` may tell them apart by their order */
+  const end = async (ok: boolean | ((n: number) => boolean) = true) => {
+    let n = 0
+    for (await tick(); waiting.length > 0; await tick()) {
+      for (const w of waiting.splice(0)) w(typeof ok === 'boolean' ? ok : ok(n++))
+    }
+  }
+  return { table, data, end, tick }
+}
+
+async function onSlowDisk(read: () => Promise<void> = async () => {}) {
+  const disk = slowDisk()
+  const on = new Deliveries(disk.table, () => 0, async () => HERE, read)
+  const made = on.make(row)
+  await disk.end()
+  return { ...disk, on, d: await made }
+}
+
+test('forgotten or replaced while the reading is written: not printed', async () => {
+  for (const act of ['forget', 'replace']) {
+    const { on, d, tick, end } = await onSlowDisk()
+    const opening = on.opened(d.id)
+    await tick()
+    const other = act === 'forget' ? on.forget('m1') : on.make({ ...row, terminal: 't2' })
+    await end()
+    await other
+    assert.equal(await opening, false, act)
+  }
 })
 
-test('when the inbox could not be told, the next reading tells it again', async () => {
-  const table = memory<Delivery>()
+test('two first readings at once: neither prints before the disk has it, and neither when it fails', async () => {
+  for (const ok of [true, false]) {
+    const { on, d, data, tick, end } = await onSlowDisk()
+    const results: unknown[] = []
+    const both = [on.opened(d.id), on.opened(d.id)].map((p) => p.then((v) => results.push(v), () => results.push('failed')))
+    await tick()
+    assert.deepEqual(results, [])
+    await end(ok)
+    await Promise.all(both)
+    assert.deepEqual(results, ok ? [true, true] : ['failed', 'failed'])
+    assert.equal(data.get(d.id)?.readAt, ok ? 0 : null)
+  }
+})
+
+test('when the inbox cannot be told nothing is printed, and the next reading tells it again', async () => {
   let fail = true
   let told = 0
-  const on = new Deliveries(table, () => 0, async () => HERE, async () => {
-    if (fail) throw new Error('disk')
+  const { on, d, data, end } = await onSlowDisk(async () => {
+    if (fail) throw new Error('inbox')
     told++
   })
-  const d = await on.make(row)
-  await assert.rejects(on.opened(d.id))
-  assert.equal(table.get(d.id)?.readAt, null)
+  const first = assert.rejects(on.opened(d.id))
+  await end()
+  await first
+  assert.equal(data.get(d.id)?.readAt, 0)
   fail = false
   assert.equal(await on.opened(d.id), true)
   assert.equal(told, 1)
+})
+
+test('the inbox is never told of a reading the disk refused, or of one replaced meanwhile', async () => {
+  for (const why of ['disk', 'replaced']) {
+    let told = 0
+    const { on, d, tick, end } = await onSlowDisk(async () => void told++)
+    const opening = on.opened(d.id).catch(() => 'failed')
+    await tick()
+    const other = why === 'replaced' ? on.make({ ...row, terminal: 't2' }) : null
+    await end(why === 'replaced')
+    await other
+    assert.equal(await opening, why === 'replaced' ? false : 'failed')
+    assert.equal(told, 0)
+  }
+})
+
+test('forgotten while its reading is written, and that write fails: it does not come back', async () => {
+  const { on, d, data, tick, end } = await onSlowDisk()
+  const opening = on.opened(d.id).catch(() => 'failed')
+  await tick()
+  const forgetting = on.forget('m1')
+  await end((n) => n !== 0)
+  await forgetting
+  assert.equal(await opening, 'failed')
+  assert.equal(data.size, 0)
+})
+
+test('forget closes every delivery of the message at once, before the disk answers', async () => {
+  const { on, d, tick, end } = await onSlowDisk()
+  const reading = on.opened(d.id)
+  await end()
+  await reading
+  const again = on.make({ ...row, terminal: 't2' })
+  await end()
+  const second = await again
+  const forgetting = on.forget('m1')
+  await tick()
+  assert.equal(on.holds(d.id), false)
+  assert.equal(on.holds(second.id), false)
+  assert.equal(await on.use(second.id, 't2', 'read'), 'refused')
+  await end()
+  await forgetting
+})
+
+test('a press that waits its turn while its message is erased leaves nothing', async () => {
+  const { on, data, tick, end } = await onSlowDisk()
+  const before = on.make({ ...row, message: 'm2' })
+  const press = on.make({ ...row, terminal: 't2' })
+  await tick()
+  const forgetting = on.forget('m1')
+  await end()
+  await Promise.all([before, press, forgetting])
+  assert.deepEqual([...data.values()].map((d) => d.message), ['m2'])
+})
+
+test('the newest press is the one shown, also when several come in one instant', async () => {
+  const { on } = setup()
+  await on.make(row)
+  await on.make(row)
+  const last = await on.make({ ...row, terminal: 't2' })
+  assert.equal(on.of('m1')?.id, last.id)
+})
+
+test('two presses at once, for two agents: one delivery holds', async () => {
+  const { on, data, end } = await onSlowDisk()
+  const both = [on.make({ ...row, terminal: 't2' }), on.make({ ...row, terminal: 't3' })]
+  await end()
+  await Promise.all(both)
+  assert.deepEqual([...data.values()].filter((d) => d.cancelled === null).map((d) => d.terminal), ['t3'])
+})
+
+test('a press the disk refuses leaves the first delivery as it was', async () => {
+  const { on, d, data, end, tick } = await onSlowDisk()
+  const press = on.make({ ...row, terminal: 't2' })
+  const refused = assert.rejects(press)
+  await tick()
+  await end((n) => n !== 0) // the first is not cancelled, though the second was written
+  await refused
+  assert.deepEqual([...data.values()].filter((x) => x.cancelled === null).map((x) => x.id), [d.id])
+})
+
+test('a second press for the same agent that the disk refuses leaves the notice that arrived working', async () => {
+  const { on, d, end } = await onSlowDisk()
+  const refused = assert.rejects(on.make(row))
+  await end((n) => n !== 0) // the press alone fails, whatever follows it is written
+  await refused
+  assert.equal(((await on.use(d.id, 't1', 'read')) as Delivery).id, d.id)
+})
+
+test('two presses at once, and the first cannot cancel the earlier delivery: one still holds', async () => {
+  const { on, data, end } = await onSlowDisk()
+  const both = Promise.allSettled([on.make({ ...row, terminal: 't2' }), on.make({ ...row, terminal: 't3' })])
+  await end((n) => n !== 0)
+  assert.deepEqual((await both).map((r) => r.status), ['rejected', 'fulfilled'])
+  assert.deepEqual([...data.values()].filter((d) => d.cancelled === null).map((d) => d.terminal), ['t3'])
+})
+
+test('two presses in the same instant are told apart', async () => {
+  const { on, table } = setup()
+  const first = await on.make(row)
+  const second = await on.make(row)
+  await on.outcome(second.id, second.at, true, null)
+  await on.outcome(first.id, first.at, false, 'timeout')
+  assert.equal(table.get(second.id)?.sent, 'sent')
+})
+
+test('the sweep asks Orca one question at a time, and one for each terminal', async () => {
+  const table = memory<Delivery>()
+  let now = 0
+  let most = 0
+  const terminals: string[] = []
+  const look = async (terminal: string) => {
+    terminals.push(terminal)
+    most = Math.max(most, ++now)
+    await new Promise((r) => setImmediate(r))
+    now--
+    return HERE
+  }
+  const on = new Deliveries(table, () => 0, look, async () => {})
+  for (let i = 0; i < 9; i++) await on.make({ ...row, message: `m${i}`, terminal: `t${i % 3}` })
+  await on.sweep()
+  assert.deepEqual(terminals, ['t0', 't1', 't2'])
+  assert.equal(most, 1)
+})
+
+test('a late answer about an earlier press changes nothing', async () => {
+  const { s, on, table } = setup()
+  const first = await on.make(row)
+  s.now = 5
+  const second = await on.make(row)
+  await on.outcome(second.id, second.at, true, null)
+  await on.outcome(first.id, first.at, false, 'timeout')
+  assert.equal(table.get(second.id)?.sent, 'sent')
+})
+
+test('one write that fails stops neither the sweep nor a forget', async () => {
+  for (const act of ['sweep', 'forget']) {
+    const { s, on, table } = setup()
+    const a = await on.make(row)
+    const b = await on.make({ ...row, message: act === 'sweep' ? 'm2' : 'm1', terminal: 't2' })
+    s.now = 24 * HOUR + 1
+    const { put, remove } = table
+    table.put = (id, v) => (id === a.id ? Promise.reject(new Error('disk')) : put(id, v))
+    table.remove = (id) => (id === a.id ? Promise.reject(new Error('disk')) : remove(id))
+    await assert.rejects(act === 'sweep' ? on.sweep() : on.forget('m1'))
+    assert.equal(act === 'sweep' ? table.get(b.id)?.cancelled : table.get(b.id), act === 'sweep' ? 'unread' : null)
+  }
 })
 
 test('unread: usable for 24 hours, then cancelled, with no sweep in between', async () => {
@@ -205,7 +415,7 @@ test('a look that fails is no answer', async () => {
   assert.equal(table.get(d.id)?.cancelled, null)
 })
 
-test('cancelled while Orca answers: refused, and it stays cancelled', async () => {
+test('forgotten while Orca answers: refused, and it does not come back', async () => {
   for (const session of ['s1', null]) {
     const { s, on, table } = setup()
     const d = await on.make({ ...row, session })
@@ -214,7 +424,7 @@ test('cancelled while Orca answers: refused, and it stays cancelled', async () =
       return HERE
     }
     assert.equal(await on.use(d.id, 't1', 'read'), 'refused')
-    assert.equal(table.get(d.id)?.cancelled, 'gone')
+    assert.equal(table.get(d.id), null)
     assert.equal(await on.opened(d.id), false)
     assert.deepEqual(s.read, [])
   }
@@ -235,13 +445,26 @@ test('the sweep cancels what is unread after 24 hours, and asks nothing about wh
   assert.equal(s.looks, 1)
 })
 
-test('forget closes every delivery of that message, read or not, and no other', async () => {
+test('forget erases every delivery of that message, read or not, and no other', async () => {
   const { on, table } = setup()
   const a = await on.make(row)
-  const b = await on.make({ ...row, message: 'm2' })
   await on.opened(a.id)
+  await on.make({ ...row, terminal: 't2' })
+  const other = await on.make({ ...row, message: 'm2' })
   await on.forget('m1')
-  assert.equal(table.get(a.id)?.cancelled, 'gone')
-  assert.equal(table.get(b.id)?.cancelled, null)
-  assert.equal(on.of('m3'), null)
+  assert.deepEqual(table.all().map((d) => d.id), [other.id])
+  assert.equal(on.of('m1'), null)
+})
+
+test('the sweep drops what was cancelled unread 7 days after its press, and keeps what was read, so its message does not come back', async () => {
+  const { s, on, table } = setup()
+  const unread = await on.make(row)
+  const read = await on.make({ ...row, message: 'm2' })
+  await on.opened(read.id)
+  s.now = 25 * HOUR
+  await on.sweep()
+  assert.equal(table.get(unread.id)?.cancelled, 'unread')
+  s.now = 7 * 24 * HOUR + 1
+  await on.sweep()
+  assert.deepEqual(table.all().map((d) => d.id), [read.id])
 })

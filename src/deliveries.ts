@@ -33,7 +33,8 @@ export interface Book {
   received(id: string): Promise<Received | null>
 }
 
-/** `put` and `remove` are seen by `get` and `all` at once; their promise says that the disk has them, and one that fails is undone */
+/** `put` and `remove` are seen by `get` and `all` at once; their promise says that
+ * the disk has them. One that fails is undone, unless something newer was put or removed there: an undo never replaces that. */
 export interface Table<T> {
   get(id: string): T | null
   all(): T[]
@@ -54,7 +55,7 @@ export type Delivery = {
   reason: string | null
   at: number
   readAt: number | null
-  cancelled: 'closed' | 'changed' | 'unread' | 'replaced' | 'gone' | null
+  cancelled: 'closed' | 'changed' | 'unread' | 'replaced' | null
 }
 
 export type Live =
@@ -64,12 +65,20 @@ export type Live =
 const HOURS_24 = 24 * 60 * 60 * 1000
 const DAYS_7 = 7 * 24 * 60 * 60 * 1000
 
+/**
+ * Several calls about one message run at a time. So each change is decided and handed to the table
+ * with no `await` in between, and whatever was awaited is followed by a fresh look at the table.
+ * Presses run one at a time: one that fails is undone before the next looks at what holds.
+ */
 export class Deliveries {
   private table: Table<Delivery>
   private now: () => number
   private look: (terminal: string, workspace: string) => Promise<Live>
   private read: (message: string) => Promise<void>
+  private marking = new Map<string, Promise<void>>()
+  private pressing: Promise<unknown> = Promise.resolve()
 
+  /** `now` is the service's time, which never goes back. `read` tells the inbox, and may be told twice. */
   constructor(
     table: Table<Delivery>,
     now: () => number,
@@ -86,10 +95,15 @@ export class Deliveries {
    * One press of Hand over. Pressed again for the same agent before it read, a failed send included,
    * it keeps its id: the notice that did arrive then still works. Any other earlier one is cancelled.
    */
-  async make(
-    d: Omit<Delivery, 'id' | 'at' | 'readAt' | 'cancelled' | 'sent' | 'reason'>
-  ): Promise<Delivery> {
-    const live = this.table.all().filter((x) => x.message === d.message && x.cancelled === null)
+  make(d: Omit<Delivery, 'id' | 'at' | 'readAt' | 'cancelled' | 'sent' | 'reason'>): Promise<Delivery> {
+    const made = this.pressing.then(() => this.press(d))
+    this.pressing = made.catch(() => {})
+    return made
+  }
+
+  private async press(d: Parameters<Deliveries['make']>[0]): Promise<Delivery> {
+    const its = this.table.all().filter((x) => x.message === d.message)
+    const live = its.filter((x) => x.cancelled === null)
     const same = live.find(
       (x) =>
         x.readAt === null &&
@@ -98,24 +112,36 @@ export class Deliveries {
         x.agent === d.agent &&
         x.session === d.session
     )
-    for (const x of live) if (x !== same) await this.cancel(x, 'replaced')
-
     const made: Delivery = {
       ...d,
       id: same?.id ?? randomBytes(16).toString('hex'),
       sent: 'sending',
       reason: null,
-      at: this.now(),
+      // Later than every other press for this message, since `outcome` and `of` tell them apart by it
+      at: Math.max(this.now(), ...its.map((x) => x.at + 1)),
       readAt: null,
       cancelled: null,
     }
-    await this.table.put(made.id, made)
+    const writes = live.filter((x) => x !== same).map((x): Promise<unknown> => this.cancel(x, 'replaced'))
+    writes.push(this.table.put(made.id, made))
+    const failed = (await Promise.allSettled(writes)).find((w) => w.status === 'rejected')
+    if (failed) {
+      // The earlier one may still hold, and two agents never hold one message. A renewed one was undone by the table.
+      if (!same) await this.table.remove(made.id)
+      throw (failed as PromiseRejectedResult).reason
+    }
     return made
   }
 
-  async outcome(id: string, ok: boolean, reason: string | null): Promise<void> {
+  /** What Orca answered to the press made `at`; a later press of the same delivery is not touched */
+  async outcome(id: string, at: number, ok: boolean, reason: string | null): Promise<void> {
     const d = this.table.get(id)
-    if (d) await this.table.put(id, { ...d, sent: ok ? 'sent' : 'failed', reason: ok ? null : reason })
+    if (d?.at === at) await this.table.put(id, { ...d, sent: ok ? 'sent' : 'failed', reason: ok ? null : reason })
+  }
+
+  /** Whether it still holds, asked right before something is stored for it */
+  holds(id: string): boolean {
+    return this.table.get(id)?.cancelled === null
   }
 
   waiting(message: string): Delivery | null {
@@ -142,36 +168,67 @@ export class Deliveries {
     return this.check(d)
   }
 
-  /** The first reading, once its text is ready to print. False when it was cancelled meanwhile. */
+  /**
+   * A reading whose text is ready to print. False when it was cancelled or forgotten meanwhile.
+   * The inbox is told after the mark and at every reading, so a stop in between never leaves it untold.
+   */
   async opened(id: string): Promise<boolean> {
     const d = this.table.get(id)
     if (!d || d.cancelled !== null) return false
-    if (d.readAt !== null) return true
-    await this.table.put(id, { ...d, readAt: this.now() })
-    try {
-      await this.read(d.message)
-    } catch (e) {
-      // Not kept as read, so the next reading tells the inbox again
-      const now = this.table.get(id)
-      if (now) await this.table.put(id, { ...now, readAt: null })
-      throw e
+    if (d.readAt === null) {
+      const mark = this.table.put(id, { ...d, readAt: this.now() })
+      this.marking.set(id, mark)
+      const done = () => void (this.marking.get(id) === mark && this.marking.delete(id))
+      mark.then(done, done)
     }
-    return true
+    // A second reader waits for the same write: none prints before the disk has it
+    await this.marking.get(id)
+    if (!this.holds(id)) return false
+    await this.read(d.message)
+    return this.holds(id)
   }
 
+  /**
+   * The table of section 5.2 for every one that can still be used, one at a time, asking Orca once for each terminal.
+   * One that was cancelled and never read is dropped 7 days after its press.
+   */
   async sweep(): Promise<void> {
+    const asked = new Map<string, Promise<Live>>()
+    const once = (terminal: string, workspace: string) => {
+      const key = JSON.stringify([terminal, workspace])
+      const live = asked.get(key) ?? this.look(terminal, workspace)
+      asked.set(key, live)
+      return live
+    }
+    await this.each(async (d) => {
+      if (d.cancelled !== null) {
+        if (d.readAt === null && this.now() - d.at > DAYS_7) await this.table.remove(d.id)
+      } else if (!(await this.expired(d)) && (d.readAt === null || this.now() - d.readAt <= DAYS_7)) {
+        await this.check(d, once)
+      }
+    })
+  }
+
+  /** The message was deleted or expired: all of it closes at once, and what a press still in its turn adds goes too */
+  async forget(message: string): Promise<void> {
+    const erase = () =>
+      Promise.allSettled(this.table.all().filter((d) => d.message === message).map((d) => this.table.remove(d.id)))
+    const first = erase()
+    await this.pressing
+    await first
+    // One the disk refused the first time is still there, and is tried again here
+    const failed = (await erase()).find((w) => w.status === 'rejected')
+    if (failed) throw (failed as PromiseRejectedResult).reason
+  }
+
+  /** Does every one as it is when its turn comes, also when one fails, and then says that one did */
+  private async each(work: (d: Delivery) => Promise<void>): Promise<void> {
+    const failed: unknown[] = []
     for (const { id } of this.table.all()) {
       const d = this.table.get(id)
-      if (!d || d.cancelled !== null || (await this.expired(d))) continue
-      if (d.readAt !== null && this.now() - d.readAt > DAYS_7) continue
-      await this.check(d)
+      if (d) await work(d).catch((e) => failed.push(e))
     }
-  }
-
-  async forget(message: string): Promise<void> {
-    for (const d of this.table.all()) {
-      if (d.message === message && d.cancelled === null) await this.cancel(d, 'gone')
-    }
+    if (failed.length > 0) throw failed[0]
   }
 
   of(message: string): Delivery | null {
@@ -195,10 +252,10 @@ export class Deliveries {
   }
 
   /** The table of Spec 69 section 5.2: what Orca says now of the terminal and the agent in it */
-  private async check(asked: Delivery): Promise<Delivery | 'refused' | 'unsure'> {
+  private async check(asked: Delivery, look = this.look): Promise<Delivery | 'refused' | 'unsure'> {
     let live: Live
     try {
-      live = await this.look(asked.terminal, asked.workspace)
+      live = await look(asked.terminal, asked.workspace)
     } catch {
       return 'unsure'
     }
