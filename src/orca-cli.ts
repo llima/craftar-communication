@@ -1,8 +1,8 @@
 // The two Orca commands this plugin may run (Spec 69 sections 5.2 and 9). A caller names a form, never arguments.
 
 import { spawn } from 'node:child_process'
-import { statSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { accessSync, constants, statSync } from 'node:fs'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { shown } from './shown-text'
 
 /** `program` is the path of Set up, as a command carries it */
@@ -11,7 +11,7 @@ export type OpenForm = { kind: 'open'; key: string }
 export type Ran = { ok: true; result: unknown } | { ok: false; unclear: boolean; reason: string }
 
 const NOT_FOUND = "Orca's command was not found. Set its path in the settings of Craftar Communication."
-const NO_ANSWER = 'Orca did not answer. Try again.'
+export const NO_ANSWER = 'Orca did not answer. Try again.'
 const MAX_ANSWER = 1024 * 1024
 // Nothing else of the worker reaches the child: another variable could name another Orca
 const ENVIRONMENT = ['HOME', 'PATH', 'USER', 'LANG', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'ORCA_USER_DATA_PATH']
@@ -34,6 +34,7 @@ export function findOnPath(name: string, pathEnv: string, platform: string = pro
 
 function isFile(path: string): boolean {
   try {
+    accessSync(path, constants.X_OK)
     return statSync(path).isFile()
   } catch {
     return false
@@ -61,7 +62,7 @@ function argumentsOf(form: SendForm | OpenForm): string[] {
     ]
   }
   if (form.kind === 'open') {
-    if (!/^[a-z0-9-]+\.craftar-communication$/.test(form.key)) throw new Error('key')
+    if (!/^[a-z0-9][a-z0-9-]*\.craftar-communication$/.test(form.key)) throw new Error('key')
     return ['plugin', 'open', form.key, '--panel', 'communication', '--json']
   }
   throw new Error('form')
@@ -77,25 +78,54 @@ export async function runOrca(
   const args = argumentsOf(form)
   if (path === null) return { ok: false, unclear: false, reason: NOT_FOUND }
   const only = Object.fromEntries(ENVIRONMENT.flatMap((k) => (env[k] === undefined ? [] : [[k, env[k] as string]])))
+  // Orca's command is a script that finds its shell by PATH
+  if (only.PATH !== undefined) only.PATH = only.PATH.split(delimiter).filter((f) => isAbsolute(f)).join(delimiter)
+  const unclear: Ran = { ok: false, unclear: true, reason: NO_ANSWER }
   return new Promise((resolve) => {
-    const child = spawn(path, args, { env: only, shell: false, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+    let child: ReturnType<typeof start>
+    try {
+      child = start(path, args, only)
+    } catch {
+      return resolve({ ok: false, unclear: false, reason: NO_ANSWER })
+    }
     const said: Buffer[] = []
     let size = 0
-    const end = (ran: Ran) => {
+    let over = false
+    const end = (ran: Ran, running = false) => {
+      if (over) return
+      over = true
       clearTimeout(timer)
-      child.kill('SIGKILL')
       child.stdout.destroy()
+      // One that answered is left alone, with whatever it started
+      if (running) stop(child)
       resolve(ran)
     }
-    const unclear: Ran = { ok: false, unclear: true, reason: NO_ANSWER }
-    const timer = setTimeout(() => end(unclear), wait)
+    const finish = () => end(readAnswer(Buffer.concat(said).toString('utf8')) ?? unclear)
+    const timer = setTimeout(() => end(unclear, true), wait)
     child.on('error', () => end({ ok: false, unclear: false, reason: NOT_FOUND }))
     child.stdout.on('data', (chunk: Buffer) => {
       said.push(chunk)
-      if ((size += chunk.length) > MAX_ANSWER) end(unclear)
+      if ((size += chunk.length) > MAX_ANSWER) end(unclear, true)
     })
-    child.on('close', () => end(readAnswer(Buffer.concat(said).toString('utf8')) ?? unclear))
+    // Something it left running may hold its output open: what it said is read a moment after it ends
+    child.on('exit', () => setTimeout(finish, 200))
+    child.on('close', finish)
   })
+}
+
+/** In a group of its own, so that whatever it starts stops with it */
+function start(path: string, args: string[], env: Record<string, string>) {
+  const detached = process.platform !== 'win32'
+  return spawn(path, args, { env, cwd: detached ? '/' : undefined, shell: false, detached, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+}
+
+function stop(child: ReturnType<typeof start>): void {
+  try {
+    if (child.pid !== undefined && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL')
+    else child.kill('SIGKILL')
+  } catch {
+    // Nothing of it is left
+  }
 }
 
 /** Orca says `ok: false` with its reason, and then ends with another exit code: only what it says counts */

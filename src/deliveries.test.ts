@@ -468,3 +468,20 @@ test('the sweep drops what was cancelled unread 7 days after its press, and keep
   await on.sweep()
   assert.deepEqual(table.all().map((d) => d.id), [read.id])
 })
+
+test('after a restart, a send nobody saw end is a failed one, and the next press keeps its id', async () => {
+  const data = new Map<string, Delivery>()
+  const table: Table<Delivery> = { get: (id) => data.get(id) ?? null, all: () => [...data.values()], put: async (id, v) => void data.set(id, v), remove: async (id) => void data.delete(id) }
+  const worker = () => new Deliveries(table, () => 1, async () => ({ answered: false }), async () => {})
+  const press = { message: 'm', terminal: 't', agent: 'claude', session: null, workspace: 'w', tab: '', where: '' }
+  const before = worker()
+  const stopped = await before.make(press)
+  const sent = await before.make({ ...press, message: 'm2' })
+  await before.outcome(sent.id, sent.at, true, null)
+  const after = worker()
+  await after.restart('no answer')
+  assert.deepEqual([table.get(stopped.id)!.sent, table.get(stopped.id)!.reason], ['failed', 'no answer'])
+  assert.equal(after.waiting('m'), null)
+  assert.equal(table.get(sent.id)!.sent, 'sent')
+  assert.equal((await after.make(press)).id, stopped.id)
+})

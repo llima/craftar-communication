@@ -120,3 +120,41 @@ test('a disk that refuses the delivery sends nothing; one that refuses what Orca
   assert.equal(done.state, 'waiting')
   assert.equal(second.deliveries.waiting('MARKER message')!.id, done.delivery)
 })
+
+test('a send that throws is a failed one, never one that waits', async () => {
+  const { table, press, deliveries } = setup()
+  const thrown = await press(async () => { throw new Error('MARKER') })
+  assert.deepEqual([thrown.state, thrown.reason], ['failed', 'Orca did not answer. Try again.'])
+  assert.equal(deliveries.waiting('MARKER message'), null)
+  // A terminal that the runner refuses
+  const refused = await press(by({}).send, { ...ROW, terminal: '--from' })
+  assert.equal(refused.state, 'failed')
+  assert.equal(table.get(refused.delivery)!.sent, 'failed')
+})
+
+test('the same row pressed twice at once is one send, and both get its answer', async () => {
+  const { press } = setup()
+  const { stub, send } = by({ delayMs: 100 })
+  const [one, two] = await Promise.all([press(send), press(send)])
+  assert.deepEqual(one, two)
+  assert.equal(stub.calls().length, 1)
+  await press(send)
+  assert.equal(stub.calls().length, 2)
+})
+
+test('one row, another, and the first again: the last one holds, and was sent', async () => {
+  const { press, deliveries } = setup()
+  const a = by({ delayMs: 100 })
+  const b = by({ delayMs: 100 })
+  const all = await Promise.all([press(a.send), press(b.send, { ...ROW, terminal: 'term_2' }), press(a.send)])
+  assert.deepEqual(all.map((x) => deliveries.holds(x.delivery)), [false, false, true])
+  assert.equal(all[2].state, 'waiting')
+})
+
+test('a notice that did arrive still counts when the next one for it fails', async () => {
+  const { table, press } = setup()
+  await press(by({}).send)
+  const again = await press(by({ send: { ok: false, error: { message: 'busy' } } }).send)
+  assert.deepEqual([again.state, again.reason], ['waiting', 'busy'])
+  assert.deepEqual([table.get(again.delivery)!.sent, table.get(again.delivery)!.reason], ['sent', 'busy'])
+})

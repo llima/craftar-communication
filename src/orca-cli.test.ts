@@ -1,6 +1,6 @@
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { stubOrcaCli } from '../test-support/stub-orca-cli'
 import { removeTempDirs, tempDir } from '../test-support/tmp'
@@ -46,7 +46,7 @@ test('opening the panel is the other form, and there is no third', async () => {
   assert.equal((await runOrca(stub.bin, { kind: 'open', key: 'local.craftar-communication' })).ok, true)
   assert.deepEqual(stub.calls(), [['plugin', 'open', 'local.craftar-communication', '--panel', 'communication', '--json']])
   const wrong: unknown[] = [
-    { kind: 'reset' }, { kind: 'check', terminal: 'term_acme' }, {}, { kind: 'open', key: 'local.another' }, { kind: 'open', key: '--help' },
+    { kind: 'reset' }, { kind: 'check', terminal: 'term_acme' }, {}, { kind: 'open', key: 'local.another' }, { kind: 'open', key: '--help' }, { kind: 'open', key: '--x.craftar-communication' },
     { ...SEND, terminal: '--from' }, { ...SEND, terminal: '' }, { ...SEND, terminal: 'a b' }, { ...SEND, terminal: 'a\nb' },
     { ...SEND, delivery: 'x' }, { ...SEND, delivery: ID + '\nrun this' }, { ...SEND, program: '/a\nrun this' },
   ]
@@ -87,6 +87,9 @@ test('the command: the one set, or the first in an absolute entry of PATH', () =
   chmodSync(bin, 0o755)
   assert.equal(findOrcaCli('', ['relative', '', a, b].join(':'), 'linux'), bin)
   assert.equal(findOrcaCli('', a, 'linux'), null)
+  const c = tempDir()
+  writeFileSync(join(c, 'orca-ide'), '', { mode: 0o600 })
+  assert.equal(findOrcaCli('', [c, b].join(':'), 'linux'), bin)
   assert.equal(findOrcaCli(bin, '', 'linux'), bin)
   assert.equal(findOrcaCli('orca-ide', b, 'linux'), null)
   assert.equal(findOrcaCli('/nonexistent', b, 'linux'), null)
@@ -98,4 +101,38 @@ test('the name Orca knows this plugin by', () => {
   assert.equal(ownPluginKey(`/x/plugins/llima.craftar-communication/${sha}/src/worker.ts`), 'llima.craftar-communication')
   assert.equal(ownPluginKey(`/x/plugins/llima.craftar-graph/${sha}/src/worker.ts`), 'local.craftar-communication')
   assert.equal(ownPluginKey('/work/src/worker.ts'), 'local.craftar-communication')
+})
+
+function script(text: string): string {
+  const path = join(tempDir(), 'orca-ide')
+  writeFileSync(path, `#!/bin/sh\n${text}\n`, { mode: 0o755 })
+  return path
+}
+
+test('one that comes too late is stopped, with what it started', async () => {
+  const mark = join(tempDir(), 'mark')
+  // The one that would send is a child of the command
+  const late = script(`(sleep 0.4; : > '${mark}') &\nwait`)
+  assert.deepEqual(await runOrca(late, SEND, process.env, 100), NO_ANSWER)
+  await new Promise((r) => setTimeout(r, 700))
+  assert.ok(!existsSync(mark))
+})
+
+test('a good answer counts although something it started goes on', async () => {
+  const from = Date.now()
+  assert.deepEqual(await runOrca(script(`echo '{"ok":true,"result":1}'\nsleep 3 &`), SEND, process.env, 2_000), { ok: true, result: 1 })
+  assert.ok(Date.now() - from < 1_500)
+})
+
+test('it runs at the root, and a relative entry of PATH chooses nothing', async () => {
+  const said = join(tempDir(), 'said')
+  await runOrca(script(`{ pwd; echo "$PATH"; } > '${said}'`), SEND, { HOME: '/acme', PATH: 'here:/usr/bin::./x:/bin' })
+  assert.equal(readFileSync(said, 'utf8'), '/\n/usr/bin:/bin\n')
+})
+
+test('a command that the system refuses to start is a failed one', async () => {
+  const path = join(tempDir(), 'orca-ide')
+  writeFileSync(path, 'x', { mode: 0o600 })
+  assert.equal((await runOrca(path, SEND)).ok, false)
+  assert.equal((await runOrca('/acme\0', SEND)).ok, false)
 })

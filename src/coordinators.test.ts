@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { HostApi } from 'orca/host'
-import { coordinatorNames, listRows, look, offReason, origin } from './coordinators'
+import { AT_MOST, coordinatorNames, listRows, look, offReason, origin } from './coordinators'
 
 type Agent = { terminalId: string | null; title?: string | null; agent: string | null; state: string; stateStartedAt?: number; sessionId?: string | null }
 type Space = { id: string; name?: string; hostId?: string | null; path?: string; terminals?: { id: string; title?: string }[]; agents?: Agent[]; cut?: boolean }
@@ -102,14 +102,15 @@ test('four calls at a time, and a wait that Orca asks for is done once', async (
 })
 
 test('why Hand over is off', () => {
-  const on = { hand: true, otherOrca: false }
+  const on = { hand: true, channel: 'ours' as const }
   const why = (state: 'idle' | 'working' | 'waits' | 'none', more = {}) => offReason({ state }, { ...on, ...more })
   assert.deepEqual([why('idle'), why('working')], [null, null])
   assert.equal(why('none'), "Orca cannot notify it. Turn on agent status in Orca's settings.")
   assert.equal(why('waits'), 'Answer its question first.')
   for (const state of ['idle', 'waits'] as const) {
+    assert.equal(why(state, { channel: 'failed' }), 'Your agents cannot read messages yet.')
     assert.equal(why(state, { hand: false }), 'Your agents cannot read messages yet.')
-    assert.equal(why(state, { hand: false, otherOrca: true }), 'Another Orca on this computer already serves your agents.')
+    assert.equal(why(state, { hand: false, channel: 'other' }), 'Another Orca on this computer already serves your agents.')
   }
 })
 
@@ -140,4 +141,54 @@ test('where a draft was written, and only empty places when Orca does not say', 
   assert.deepEqual(await origin(orca(spaces, { fail: () => new Error('x') }).host)('t1'), nowhere)
   assert.deepEqual(await origin(orca(spaces, { fail: () => new Promise(() => {}) }).host, HERE, 100)('t1'), nowhere)
   assert.deepEqual(await origin(orca(spaces, { fail: (m) => m === 'agents.list' && new Error('x') }).host)('t1'), { ...nowhere, tab: 'tab', workspace: { id: 'w2', name: 'acme' } })
+})
+
+test('a refused list of agents says nothing of them: no row blames a setting', async () => {
+  const spaces: Space[] = [{ id: 'w', terminals: [{ id: 't1', title: 'COORDINATOR' }], agents: [agent('t1')] }]
+  assert.deepEqual(await listRows(orca(spaces, { fail: (m) => m === 'agents.list' && new Error('x') }).host, ['coordinator'], HERE), { rows: [], cut: true })
+})
+
+test('one workspace that never answers is left out, and the others show', async () => {
+  const spaces: Space[] = ['1', '2'].map((n) => ({ id: 'w' + n, terminals: [{ id: 't' + n }], agents: [agent('t' + n)] }))
+  const never = new Promise(() => {})
+  const from = Date.now()
+  const { rows, cut } = await listRows(orca(spaces, { fail: (_, w) => w === 'w1' && never }).host, [], HERE, 100)
+  assert.deepEqual([rows.map((r) => r.terminal), cut], [['t2'], true])
+  assert.deepEqual(await listRows(orca(spaces, { fail: () => never }).host, [], HERE, 100), { rows: [], cut: true })
+  assert.ok(Date.now() - from < 1_500)
+})
+
+test('titles that look the same count as the same, and one with no time says none', async () => {
+  const titles = ['a b', 'a  b', 'a b ', 'a\u200b b', '\u0430 b', 'c']
+  const { host } = orca([{ id: 'w', terminals: titles.map((title, i) => ({ id: 't' + i, title })), agents: titles.map((_, i) => agent('t' + i)) }])
+  assert.deepEqual((await listRows(host, [], HERE)).rows.map((r) => r.showSince), [true, true, true, true, true, false])
+  const none = orca([{ id: 'w', terminals: [{ id: 't1', title: 'C' }, { id: 't2', title: 'C' }] }])
+  assert.deepEqual((await listRows(none.host, ['c'], HERE)).rows.map((r) => [r.state, r.showSince]), [['none', false], ['none', false]])
+})
+
+test('two agents named for one terminal: the newest', async () => {
+  const s: Space = { id: 'w', terminals: [{ id: 't1' }], agents: [agent('t1', 'done', { sessionId: 'old', stateStartedAt: 1 }), agent('t1', 'done', { sessionId: 'new', stateStartedAt: 9 })] }
+  assert.deepEqual((await listRows(orca([s]).host, [], HERE)).rows.map((r) => r.session), ['new'])
+  assert.equal(((await look(orca([s]).host)('t1', 'w')) as { session: string }).session, 'new')
+  assert.equal((await origin(orca([s]).host)('t1')).session, 'new')
+})
+
+test('two questions of a reply that Orca never answers fit in the 5 seconds of the program', async () => {
+  const { host } = orca([{ id: 'w' }], { fail: () => new Promise(() => {}) })
+  const from = Date.now()
+  await Promise.all([look(host)('t1', 'w'), origin(host)('t1')])
+  assert.ok(Date.now() - from < 2_300)
+  assert.ok(2 * AT_MOST <= 4_000)
+})
+
+test('where a draft was written is known as soon as one workspace has it, and nothing more is asked', async () => {
+  const spaces: Space[] = [{ id: 'w0' }, { id: 'w1', terminals: [{ id: 't1' }] }, ...Array.from({ length: 8 }, (_, i) => ({ id: 'x' + i }))]
+  const o = orca(spaces, { fail: (_, w) => w === 'w0' && new Promise(() => {}) })
+  assert.equal((await origin(o.host, HERE, 500)('t1')).workspace?.id, 'w1')
+  assert.ok(o.calls.length < 9, String(o.calls.length))
+  const late = orca(spaces.slice(2), { fail: (m) => m === 'terminal.list' && new Promise((r) => setTimeout(r, 80)) })
+  await origin(late.host, HERE, 40)('t1')
+  const asked = late.calls.length
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(late.calls.length, asked)
 })

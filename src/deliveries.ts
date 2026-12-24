@@ -139,6 +139,13 @@ export class Deliveries {
     if (d?.at === at) await this.table.put(id, { ...d, sent: ok ? 'sent' : 'failed', reason })
   }
 
+  /** At the worker's start: nobody will hear the answer to a send that was running, so the person may press again */
+  async restart(reason: string): Promise<void> {
+    await this.each(async (d) => {
+      if (d.sent === 'sending') await this.table.put(d.id, { ...d, sent: 'failed', reason })
+    })
+  }
+
   /** Whether it still holds, asked right before something is stored for it */
   holds(id: string): boolean {
     return this.table.get(id)?.cancelled === null
@@ -176,7 +183,7 @@ export class Deliveries {
     const d = this.table.get(id)
     if (!d || d.cancelled !== null) return false
     if (d.readAt === null) {
-      const mark = this.table.put(id, { ...d, readAt: this.now() })
+      const mark = this.table.put(id, { ...d, readAt: this.now(), reason: null })
       this.marking.set(id, mark)
       const done = () => void (this.marking.get(id) === mark && this.marking.delete(id))
       mark.then(done, done)

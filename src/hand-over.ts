@@ -2,7 +2,7 @@
 
 import type { Row } from './coordinators'
 import type { Deliveries } from './deliveries'
-import type { Ran, SendForm } from './orca-cli'
+import { NO_ANSWER, type Ran, type SendForm } from './orca-cli'
 
 const TYPED = 'That terminal has text you typed and did not send. The message goes in once you send or clear it.'
 
@@ -13,7 +13,7 @@ function warned(result: unknown): string | null {
   return typed ? TYPED : null
 }
 
-export async function handOver(p: {
+type Press = {
   message: string
   row: Row
   deliveries: Deliveries
@@ -21,16 +21,44 @@ export async function handOver(p: {
   /** Whether the message is still here: it may be deleted while the delivery is stored */
   there(): boolean
   send(form: SendForm): Promise<Ran>
-}): Promise<{ state: 'waiting' | 'failed'; delivery: string; reason: string | null }> {
+}
+type Handed = { state: 'waiting' | 'failed'; delivery: string; reason: string | null }
+
+/** The last press of each message, while Orca has not answered it */
+const running = new WeakMap<Deliveries, Map<string, { row: string; done: Promise<Handed> }>>()
+
+/** Pressed twice for the same agent before Orca answers, it is sent once */
+export function handOver(p: Press): Promise<Handed> {
+  const its = running.get(p.deliveries) ?? new Map<string, { row: string; done: Promise<Handed> }>()
+  running.set(p.deliveries, its)
+  const row = JSON.stringify([p.row.terminal, p.row.workspace.id, p.row.agent, p.row.session])
+  const now = its.get(p.message)
+  if (now?.row === row) return now.done
+  const mine = { row, done: press(p) }
+  its.set(p.message, mine)
+  const end = () => void (its.get(p.message) === mine && its.delete(p.message))
+  mine.done.then(end, end)
+  return mine.done
+}
+
+async function press(p: Press): Promise<Handed> {
   const { terminal, agent, session, workspace, title } = p.row
+  const before = p.deliveries.waiting(p.message)
   const d = await p.deliveries.make({ message: p.message, terminal, agent, session, workspace: workspace.id, tab: title, where: workspace.name })
   const end = async (ok: boolean, reason: string | null) => {
     // Orca already answered: a disk that refuses this does not change what happened
     await p.deliveries.outcome(d.id, d.at, ok, reason).catch(() => {})
     return { state: ok ? ('waiting' as const) : ('failed' as const), delivery: d.id, reason }
   }
+  // An earlier notice for this same delivery is already there, whatever happens to this one
+  const arrived = before?.id === d.id && before.sent === 'sent'
   // Another press or a deletion may have come while it was stored
-  if (!p.deliveries.holds(d.id) || !p.there()) return end(false, null)
-  const ran = await p.send({ kind: 'send', terminal, program: p.program, delivery: d.id })
-  return ran.ok ? end(true, warned(ran.result)) : end(false, ran.reason)
+  if (!p.deliveries.holds(d.id) || !p.there()) return end(arrived, null)
+  let ran: Ran
+  try {
+    ran = await p.send({ kind: 'send', terminal, program: p.program, delivery: d.id })
+  } catch {
+    return end(arrived, NO_ANSWER)
+  }
+  return ran.ok ? end(true, warned(ran.result)) : end(arrived, ran.reason)
 }
