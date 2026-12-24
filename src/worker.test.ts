@@ -988,3 +988,67 @@ test('an unsigned word while an entry waits, or while the key store is locked: a
     await endWorlds()
   }
 })
+
+/** A key store and a disk that a test makes fail */
+function faulty(from: { storage?: any; secrets?: any } = {}) {
+  const f = { secret: (from.secrets?.machine ?? null) as string | null, disk: new Map<string, unknown>(Object.entries(from.storage ?? {})), keys: false, unmark: false, deletes: 0 }
+  const results = {
+    'secrets.get': () => ({ value: f.secret }), 'secrets.set': ({ value }: any) => { f.secret = value; return { ok: true } },
+    'secrets.delete': () => { f.deletes++; f.secret = null; return { ok: true } },
+    'storage.keys': () => { if (f.keys) throw new Error('no'); return { keys: [...f.disk.keys()] } }, 'storage.get': ({ key }: any) => ({ value: f.disk.get(key) ?? null }),
+    'storage.set': ({ key, value }: any) => { f.disk.set(key, value); return { ok: true } },
+    'storage.delete': ({ key }: any) => { if (f.unmark && key === 'erasing') throw new Error('no'); f.disk.delete(key); return { ok: true } },
+  }
+  return Object.assign(f, { results })
+}
+
+test('entering after an erase that failed: the erase ends first, and the team entered stays', async () => {
+  const a = await acme()
+  setServiceForTests(a.s.url)
+  const f = faulty()
+  const w = await orca({ results: f.results })
+  f.keys = true
+  await assert.rejects(w.plugin.erase())
+  const early = await invitation(a.g, a.ana)
+  await assert.rejects(w.plugin.join({ code: early.code, name: 'Ben', label: 'Computer 1' }))
+  assert.equal(a.t.state.persons.length, 1, 'the invitation was not used')
+  f.keys = false
+  assert.equal(await w.plugin.join({ code: early.code, name: 'Ben', label: 'Computer 1' }), 'in')
+  for (let n = 0; n < 3; n++) await w.pass(MINUTE)
+  await w.plugin.retry()
+  assert.equal(w.plugin.entering.inTeam(), true)
+})
+
+test('an erase while a join is on its way: that computer is not dialled again', async () => {
+  const a = await acme()
+  setServiceForTests(a.s.url)
+  const w = await orca()
+  const { code } = await invitation(a.g, a.ana)
+  let stored = false
+  a.g.after = async (f) => { if (f.type === 'append') { stored = true; await new Promise(() => {}) } }
+  const press = w.plugin.join({ code, name: 'Ben', label: 'Computer 1' }).then(() => 'in', (e) => e.code)
+  await until(() => stored)
+  await w.plugin.erase()
+  assert.equal(await press, 'lost')
+  a.g.after = async () => {}
+  await quiet(100)
+  const { logins } = a.s
+  await quiet(150)
+  assert.deepEqual([a.s.logins, w.plugin.connection.line().state, w.plugin.vault.state()], [logins, 'off', 'none'])
+})
+
+test('an erase made again leaves a key that is not the one it was for', async () => {
+  const a = await acme()
+  const f = faulty()
+  const w = await member(a, 'Ben', { results: f.results })
+  const other = JSON.stringify({ ...JSON.parse(f.secret!), storage: P.toB64(P.randomBytes(32)) })
+  f.unmark = true
+  await assert.rejects(w.plugin.erase())
+  assert.equal(f.secret, null)
+  f.secret = other
+  f.unmark = false
+  await until(() => w.timers.some((t) => t.ms === MINUTE))
+  await w.pass(MINUTE)
+  await until(() => !f.disk.has('erasing'))
+  assert.deepEqual([f.secret, f.deletes], [other, 1])
+})

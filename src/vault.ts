@@ -96,12 +96,15 @@ export class Vault {
   }
 
   /** Only when the person erases this copy, or the team's log says it was deleted, and after the storage. Also what does not open.
+   * `only`: the storage key of the one to erase, when it was ever read: another one that is there now stays.
    * It stays `locked` until `open` looks again: a team made while something of the storage stays would go with it. */
-  erase(): Promise<void> {
+  erase(only: string | null = null): Promise<void> {
     return this.queue.run(async () => {
       this.held = null
       this.unsaved = false
       this.now = 'locked'
+      const there = only === null ? null : readSecret(await this.host.read(() => this.secrets.get(NAME)))
+      if (there && there.storage !== only) return
       await this.host.write(() => this.secrets.delete(NAME))
       if ((await this.host.read(() => this.secrets.get(NAME))) !== null) throw new StoreFailed()
     })

@@ -78,7 +78,7 @@ export class Plugin {
   /** The erase that is on its way: the same signed record may be seen again before it ends */
   private erasing: Promise<void> | null = null
   /** An erase that did not end. It is made again before anything is opened: nobody gets back what they erased. */
-  private unerased = false
+  private unerased: { key: string | null } | null = null
   /** What the settings said last. Without an answer nothing is shown. */
   private notify = false
   private down = false
@@ -131,6 +131,7 @@ export class Plugin {
 
   private async enters(work: (e: Entering) => Promise<Entry>): Promise<Entry> {
     const { its } = await this.turn.run(async () => {
+      if (this.unerased) await this.erased()
       const its = work(this.entering)
       its.catch(() => {})
       return { its }
@@ -189,16 +190,16 @@ export class Plugin {
   }
 
   private async erased(): Promise<void> {
-    this.unerased = true
+    const { key } = (this.unerased ??= { key: this.vault.named() })
     try {
-      this.connection.as(null)
-      await this.connection.idle()
-      // Whatever fails after this, nobody is served what was erased
+      // The doors first: what was cut would dial again. Whatever fails after this, nobody is served what was erased.
       this.end()
       this.store.close()
       this.its = this.made()
-      await this.store.erase(() => this.vault.erase())
-      this.unerased = false
+      this.connection.as(null)
+      await this.connection.idle()
+      await this.store.erase(() => this.vault.erase(key))
+      this.unerased = null
       await this.reopen()
       this.failed = false
     } catch {
