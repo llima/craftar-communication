@@ -77,8 +77,9 @@ function problems(files: Files): string[] {
     if (!path.endsWith('.ts')) continue
     for (const target of importsOf(text)) if (!staysInside(path, target)) found.push(`${path}: imports ${target}`)
     if (path !== 'crypto.ts' && /\bsubtle\b|\bgetRandomValues\b/.test(text)) found.push(`${path}: its own cryptography`)
-    for (const word of ['Math.random', 'Date.now', 'new Date()', 'console', 'process', 'Buffer', 'eval(', 'fetch(']) {
-      if (new RegExp(`(?<![\\w.])${word.replace(/[.()]/g, '\\$&')}(?!\\w)`).test(text)) found.push(`${path}: ${word}`)
+    for (const word of ['Math.random', 'Date.now', 'new Date()', 'console', 'process', 'Buffer', 'eval(', 'fetch(', 'XMLHttpRequest', 'WebSocket', 'setTimeout']) {
+      const end = /\w$/.test(word) ? '(?!\\w)' : ''
+      if (new RegExp(`(?<!\\w|(?<!globalThis)\\.)${word.replace(/[.()]/g, '\\$&')}${end}`).test(text)) found.push(`${path}: ${word}`)
     }
   }
   return found
@@ -103,6 +104,14 @@ for (const [name, path, text, expected] of [
   ['the clock', 'log.ts', 'const a = Date.now()', 'log.ts: Date.now'],
   ['the clock, by a date', 'log.ts', 'const a = new Date()', 'log.ts: new Date()'],
   ['a log line', 'log.ts', 'console.log(1)', 'log.ts: console'],
+  ['a log line, by the global object', 'log.ts', 'globalThis.console.log(1)', 'log.ts: console'],
+  ['the process', 'log.ts', 'process.exit()', 'log.ts: process'],
+  ['a class of Node', 'log.ts', 'Buffer.alloc(1)', 'log.ts: Buffer'],
+  ['text run as code', 'log.ts', 'eval(code)', 'log.ts: eval('],
+  ['a request', 'log.ts', 'await fetch(url)', 'log.ts: fetch('],
+  ['an older request', 'log.ts', 'new XMLHttpRequest()', 'log.ts: XMLHttpRequest'],
+  ['a connection', 'log.ts', 'new WebSocket(url)', 'log.ts: WebSocket'],
+  ['a timer', 'log.ts', 'setTimeout(f, 1)', 'log.ts: setTimeout'],
   ['a generator that imports the code it checks', 'vectors/generate.mjs', "import { seal } from '../crypto.ts'", 'vectors/generate.mjs: not independent']
 ] as const) {
   test(`the folder's rules notice ${name}`, () => {
