@@ -217,7 +217,9 @@ test('a hand over that a stop cut is a failed one, and says so', async () => {
   const m = await sends(a, w)
   await until(() => w.plugin.mail.toHand().length === 1)
   void hands(w, m.id)
-  await until(() => w.plugin.deliveries.of(m.id)?.sent === 'sending')
+  // Orca is asked only once it is stored
+  await until(() => sentTo(w).length === 1)
+  assert.equal(w.plugin.deliveries.of(m.id)?.sent, 'sending')
   const { storage, secrets } = structuredClone(w.host.data())
   await w.stop()
   const more = await orca({ home: w.home, storage: storage as any, secrets: secrets as any })
@@ -606,7 +608,7 @@ test('a late answer about an erased team does nothing to the next one', async ()
       throw new ServiceError(late as 'lost')
     }
     const code = await P.writeCode({ kind: 'team', secret: P.randomBytes(32) })
-    const first = w.plugin.entering.create({ code, teamName: 'first', name: 'Ben', label: 'Computer 1' }).then(() => 'in', (e) => e.code)
+    const first = w.plugin.create({ code, teamName: 'first', name: 'Ben', label: 'Computer 1' }).then(() => 'in', (e) => e.code)
     await until(() => a.g.posts.length === 1)
     await w.plugin.erase()
     assert.equal(await Promise.race([first, quiet(300).then(() => 'still waits')]), 'lost')
@@ -727,7 +729,7 @@ test('trying again while somebody enters does not take the place of what enters'
   a.g.before = async (f) => { if (f.type === '/v1/owner-codes') await new Promise<void>((r) => (go = r)) }
   const code = await P.writeCode({ kind: 'owner', secret: P.randomBytes(32) })
   a.g.codes.set(code, null)
-  const back = w.plugin.entering.recover({ code, recovery: P.writeRecovery(a.t.recovery.first20, a.t.state.team), label: 'Computer 9' })
+  const back = w.plugin.recover({ code, recovery: P.writeRecovery(a.t.recovery.first20, a.t.state.team), label: 'Computer 9' })
   await until(() => a.g.posts.length === 1)
   await w.plugin.retry()
   go()
@@ -743,7 +745,7 @@ test('a removal ends a computer whose keys the service never says it stored', as
   const { code } = await invitation(a.g, a.ana)
   a.g.blind = true
   a.g.before = async (f) => { if (f.type === 'keys-stored') throw new ServiceError('internal') }
-  void w.plugin.entering.join({ code, name: 'Ben', label: 'Computer 1' }).catch(() => {})
+  void w.plugin.join({ code, name: 'Ben', label: 'Computer 1' }).catch(() => {})
   await until(() => a.t.state.persons.length === 2 && w.plugin.team.me().person)
   ;(a.g.service() as any).record(await a.t.remove(a.ana, { persons: [w.plugin.team.me().person as string] }))
   a.s.drop()
@@ -803,7 +805,7 @@ test('a refused code leaves nobody waiting for a connection', async () => {
   const w = await orca()
   const { code, id } = await invitation(a.g, a.ana)
   await a.t.keep(await a.t.signed('invite-revoked', a.ana, { invite: id }))
-  await assert.rejects(w.plugin.entering.join({ code, name: 'Ben', label: 'Computer 1' }), { code: 'invite_closed' })
+  await assert.rejects(w.plugin.join({ code, name: 'Ben', label: 'Computer 1' }), { code: 'invite_closed' })
   await quiet()
   await w.pass(MINUTE)
   await quiet()
@@ -819,14 +821,14 @@ test('a key store that fails while somebody enters is opened again by itself', a
     'secrets.get': () => ({ value: secret.value }), 'secrets.set': ({ value }: any) => { if (lock.after-- <= 0) throw new Error('no'); secret.value = value; return { ok: true } },
   } })
   const { code } = await invitation(a.g, a.ana)
-  await assert.rejects(w.plugin.entering.join({ code, name: 'Ben', label: 'Computer 1' }))
+  await assert.rejects(w.plugin.join({ code, name: 'Ben', label: 'Computer 1' }))
   await until(() => w.plugin.vault.state() === 'locked')
   lock.after = Infinity
   await until(() => w.timers.some((t) => t.ms === MINUTE))
   for (let n = 0; n < 3; n++) await w.pass(MINUTE)
   await until(() => w.plugin.vault.state() === 'ready' && w.plugin.entering.waiting() === null)
   const next = await invitation(a.g, a.ana)
-  assert.equal(await w.plugin.entering.join({ code: next.code, name: 'Ben', label: 'Computer 1' }), 'in')
+  assert.equal(await w.plugin.join({ code: next.code, name: 'Ben', label: 'Computer 1' }), 'in')
 })
 
 test('settings that do not answer do not turn the notifications on', async () => {
@@ -887,5 +889,102 @@ test('entering at once, while the plugin still starts', async () => {
   setServiceForTests(a.s.url)
   const { code } = await invitation(a.g, a.ana)
   const w = await orca()
-  assert.equal(await w.plugin.entering.join({ code, name: 'Ben', label: 'Computer 1' }), 'in')
+  assert.equal(await w.plugin.join({ code, name: 'Ben', label: 'Computer 1' }), 'in')
+})
+
+test('an erase that the key store or the disk did not take is ended by itself, and the team does not come back', async () => {
+  for (const no of ['locked at the start', 'a write in doubt', 'the names', 'the mark'] as const) {
+    const a = await acme()
+    const first = await member(a)
+    const { storage, secrets } = kept(first)
+    await first.stop()
+    const lock = { on: no === 'locked at the start', keys: false, mark: false }
+    const secret = { value: secrets.machine as string | null }
+    const disk = new Map<string, unknown>(Object.entries(storage))
+    const locked = () => { if (lock.on) throw new Error('no') }
+    const w = await orca({ home: first.home, results: {
+      'secrets.get': () => { locked(); return { value: secret.value } }, 'secrets.set': ({ value }: any) => { locked(); secret.value = value; return { ok: true } },
+      'secrets.delete': () => { locked(); secret.value = null; return { ok: true } },
+      'storage.keys': () => { if (lock.keys) throw new Error('no'); return { keys: [...disk.keys()] } },
+      'storage.get': ({ key }: any) => ({ value: disk.get(key) ?? null }), 'storage.delete': ({ key }: any) => { disk.delete(key); return { ok: true } },
+      'storage.set': ({ key, value }: any) => { if (lock.mark && key === 'erasing') throw new Error('no'); disk.set(key, value); return { ok: true } },
+    } })
+    if (no === 'locked at the start') await until(() => w.plugin.vault.state() === 'locked')
+    else await until(() => w.plugin.connection.line().state === 'ready', no)
+    lock.keys = no === 'the names'
+    lock.mark = no === 'the mark'
+    if (no === 'a write in doubt') {
+      lock.on = true
+      await assert.rejects(w.plugin.vault.keep((s) => ({ ...s })))
+    }
+    const { logins } = a.s
+    await assert.rejects(w.plugin.erase(), no)
+    if (no === 'a write in doubt') assert.equal(typeof disk.get('erasing'), 'string', 'the key that it held has a name')
+    Object.assign(lock, { on: false, keys: false, mark: false })
+    await until(() => w.timers.some((t) => t.ms === MINUTE))
+    await w.pass(MINUTE)
+    await until(() => clean(w), no)
+    assert.deepEqual([secret.value, [...disk.keys()], a.s.logins], [null, [], logins], no)
+    // It was that one's: the next team stays
+    await enter(a, w, 'Cat')
+    await w.plugin.retry()
+    assert.equal(w.plugin.entering.inTeam(), true, no)
+    await endWorlds()
+  }
+})
+
+test('entering after a refused code, while the storage is still read', async () => {
+  const a = await acme()
+  setServiceForTests(a.s.url)
+  const first = await orca()
+  const closed = await invitation(a.g, a.ana)
+  await a.t.keep(await a.t.signed('invite-revoked', a.ana, { invite: closed.id }))
+  await assert.rejects(first.plugin.join({ code: closed.code, name: 'Ben', label: 'Computer 1' }), { code: 'invite_closed' })
+  await quiet()
+  const { storage, secrets } = kept(first)
+  await first.stop()
+  assert.equal(JSON.parse(secrets.machine).team, null)
+  const disk = new Map<string, unknown>(Object.entries(storage))
+  const { code } = await invitation(a.g, a.ana)
+  const w = await orca({ home: first.home, secrets, storage, results: {
+    'storage.get': async ({ key }: any) => (await quiet(20), { value: disk.get(key) ?? null }), 'storage.keys': () => ({ keys: [...disk.keys()] }),
+    'storage.set': ({ key, value }: any) => { disk.set(key, value); return { ok: true } }, 'storage.delete': ({ key }: any) => { disk.delete(key); return { ok: true } },
+  } })
+  const again = w.plugin.retry()
+  assert.equal(await w.plugin.join({ code, name: 'Ben', label: 'Computer 1' }), 'in')
+  await again
+})
+
+test('an unsigned word while an entry waits, or while the key store is locked: another connection is made all the same', async () => {
+  for (const locked of [false, true]) {
+    const a = await acme()
+    setServiceForTests(a.s.url)
+    const lock = { on: false }
+    const secret = { value: null as string | null }
+    const w = await orca({ results: {
+      'secrets.get': () => ({ value: secret.value }), 'secrets.set': ({ value }: any) => { if (lock.on) throw new Error('no'); secret.value = value; return { ok: true } },
+    } })
+    const { code } = await invitation(a.g, a.ana)
+    if (!locked) a.g.before = async (f) => { if (f.type === 'keys-stored') throw new ServiceError('internal') }
+    void w.plugin.join({ code, name: 'Ben', label: 'Computer 1' }).catch(() => {})
+    await until(() => a.t.state.persons.length === 2 && w.plugin.team.me().person)
+    if (locked) await until(() => w.plugin.connection.line().state === 'ready')
+    a.s.says = 'removed'
+    a.s.drop()
+    await until(() => w.plugin.connection.line().why === 'removed')
+    await quiet()
+    if (locked) {
+      lock.on = true
+      await assert.rejects(w.plugin.vault.keep((s) => ({ ...s })))
+    }
+    await w.pass(FIVE_MINUTES)
+    await quiet()
+    lock.on = false
+    a.s.says = null
+    a.g.before = async () => {}
+    if (locked) await w.pass(MINUTE)
+    else await w.pass(FIVE_MINUTES)
+    await until(() => w.plugin.connection.line().state === 'ready' && w.plugin.entering.waiting() === null, String(locked))
+    await endWorlds()
+  }
 })

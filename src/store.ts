@@ -270,7 +270,8 @@ class Disk {
   }
 
   private async mark(): Promise<string | null> {
-    return this.vault.state() === 'ready' ? toB64(await sha256(utf8('erase ' + this.vault.secret().storage))) : null
+    const key = this.vault.named()
+    return key === null ? null : toB64(await sha256(utf8('erase ' + key)))
   }
 
   async marked(): Promise<boolean> {

@@ -143,7 +143,7 @@ export async function member(a: Acme, name = 'Ben', o: Options = {}) {
 }
 export async function enter(a: Acme, w: Orca, name = 'Ben'): Promise<void> {
   const { code } = await invitation(a.g, a.ana)
-  assert.equal(await w.plugin.entering.join({ code, name, label: 'Computer 1' }), 'in')
+  assert.equal(await w.plugin.join({ code, name, label: 'Computer 1' }), 'in')
   await until(() => w.plugin.connection.line().state === 'ready')
 }
 

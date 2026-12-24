@@ -117,6 +117,11 @@ export class Vault {
     return this.held
   }
 
+  /** The storage key as it was last read, also while a write is in doubt. It names what an erase is for. */
+  named(): string | null {
+    return this.held?.storage ?? null
+  }
+
   /** The entry's name is part of what is sealed: a value moved to another entry does not open */
   async seal(entry: string, plain: string): Promise<string> {
     const nonce = randomBytes(12)

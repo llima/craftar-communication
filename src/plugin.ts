@@ -15,7 +15,7 @@ import { coordinatorNames, listRows, look, origin } from './coordinators'
 import { Deliveries, type Book, type Delivery } from './deliveries'
 import { Drafts, type Draft } from './drafts'
 import { Ending } from './ending'
-import { Entering } from './entering'
+import { Entering, type Entry } from './entering'
 import { Queue } from './host'
 import type { makeLog } from './log'
 import { Mail, type Item } from './mail'
@@ -77,6 +77,8 @@ export class Plugin {
   private failed = false
   /** The erase that is on its way: the same signed record may be seen again before it ends */
   private erasing: Promise<void> | null = null
+  /** An erase that did not end. It is made again before anything is opened: nobody gets back what they erased. */
+  private unerased = false
   /** What the settings said last. Without an answer nothing is shown. */
   private notify = false
   private down = false
@@ -122,6 +124,20 @@ export class Plugin {
 
   // Beginning and ending
 
+  /** A press to enter waits for what is being opened or erased, and nothing is opened under it after that */
+  create(p: Parameters<Entering['create']>[0]): Promise<Entry> { return this.enters((e) => e.create(p)) }
+  join(p: Parameters<Entering['join']>[0]): Promise<Entry> { return this.enters((e) => e.join(p)) }
+  recover(p: Parameters<Entering['recover']>[0]): Promise<Entry> { return this.enters((e) => e.recover(p)) }
+
+  private async enters(work: (e: Entering) => Promise<Entry>): Promise<Entry> {
+    const { its } = await this.turn.run(async () => {
+      const its = work(this.entering)
+      its.catch(() => {})
+      return { its }
+    })
+    return its
+  }
+
   /** Each part that fails leaves the others running */
   async start(): Promise<void> {
     await this.retry()
@@ -153,10 +169,11 @@ export class Plugin {
     return this.turn.run(async () => {
       try {
         // Its last write is in doubt, and everything else is as it was
+        if (this.unerased) return await this.erased()
         if (this.store.isOpen() && this.vault.state() === 'locked') await this.vault.open(true)
         // Whoever enters opens it, and what enters is not replaced under it
         if (!this.store.isOpen() && !this.its.entering.busy()) await this.reopen()
-        else if (this.vault.state() === 'ready' && !this.settle()) this.connection.start()
+        else if (this.vault.state() === 'ready' && !this.settle()) this.connection.redial()
         this.failed = false
       } catch {
         this.failed = true
@@ -172,6 +189,7 @@ export class Plugin {
   }
 
   private async erased(): Promise<void> {
+    this.unerased = true
     try {
       this.connection.as(null)
       await this.connection.idle()
@@ -180,6 +198,7 @@ export class Plugin {
       this.store.close()
       this.its = this.made()
       await this.store.erase(() => this.vault.erase())
+      this.unerased = false
       await this.reopen()
       this.failed = false
     } catch {
@@ -210,8 +229,6 @@ export class Plugin {
     }
     if (state === 'ready') await this.store.open()
     if (this.stopped) return
-    // Somebody entered at once, and there was nothing to read
-    if (state === 'none' && this.its.entering.busy()) return
     this.end()
     const its = (this.its = this.made())
     await its.team.load()
@@ -292,7 +309,10 @@ export class Plugin {
 
   /** Some answers wait for the person, or for the service to know this computer again. It keeps asking. */
   private redial(): void {
-    if (this.entering.inTeam() && this.entering.waiting() === null && !this.settle()) this.connection.redial()
+    if (this.settle()) return
+    if (this.entering.inTeam()) this.connection.redial()
+    // Also when nothing could be dialled now
+    if (this.lacks()) this.once('redial', REDIAL, () => this.redial())
   }
 
   /** Whether the log says that this computer is out. A removal ends the connection; the team's end erases what was here. */

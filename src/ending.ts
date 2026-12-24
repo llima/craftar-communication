@@ -36,8 +36,8 @@ export class Ending {
   race<T>(work: Promise<T>): Promise<T> {
     return new Promise((resolve, reject) => {
       const end = () => reject(new StoreFailed())
-      if (this.over) return end()
-      this.ends.add(end)
+      if (this.over) end()
+      else this.ends.add(end)
       work.then(resolve, reject).finally(() => this.ends.delete(end))
     })
   }
