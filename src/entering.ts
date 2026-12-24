@@ -75,6 +75,8 @@ export class Entering {
   private passed = false
   /** The epochs of the log, as read for a recovery code, with no wraps */
   private read: Epoch[] = []
+  /** The last record that was read for them */
+  private readTo = 0
 
   constructor(p: {
     vault: Vault; store: Store; team: Team; recovery: Recovery; clock: TeamClock; connection: Pick<Connection, 'as' | 'ask' | 'line'>
@@ -282,6 +284,7 @@ export class Entering {
     this.keysMissing = false
     this.why = null
     this.failures = 0
+    this.unread()
     try {
       const mine = { team, machine: { id: m.id, ...m.seeds } }
       // Nothing of an earlier entry is on its way to the disk meanwhile
@@ -296,6 +299,9 @@ export class Entering {
         await this.vault.keep((s) => ({ ...s, ...mine, epochs: 0 }))
         await this.team.load()
       })
+      // What the disk had already is not something that a connection brought
+      this.had = this.readSoFar()
+      this.passed = false
       await go()
     } catch (e) {
       await this.undo(e)
@@ -335,7 +341,7 @@ export class Entering {
   }
 
   private async forgetting(): Promise<void> {
-    this.read = []
+    this.unread()
     if (this.vault.state() !== 'ready') {
       if (this.kept()) throw new StoreFailed()
       this.over = false
@@ -405,8 +411,13 @@ export class Entering {
     }
   }
 
+  private unread(): void {
+    this.read = []
+    this.readTo = 0
+  }
+
   private readSoFar(): number {
-    return (this.team.state()?.seq ?? 0) + this.read.length
+    return (this.team.state()?.seq ?? 0) + this.readTo
   }
 
   private connect(who: Login): void {
@@ -456,6 +467,8 @@ export class Entering {
       if (e instanceof Moved) return this.undo(e)
       const code = e instanceof ServiceError && !(e instanceof NotSent) ? e.code : null
       if (!sent && code === 'lost' && this.readSoFar() > this.had) throw e
+      // Cut after the last page came: the connection that follows makes it
+      if (!sent && this.passed && e instanceof NotSent) throw e
       if (!before && (!sent || code === null || code === 'restoring' || code === 'rate_limited')) return this.undo(e)
       // The connection ends, and waits before the next
       if (code === null) throw e
@@ -528,10 +541,9 @@ export class Entering {
     const { team, epochs } = this.team.state() as LogState
     const checks = epochs.map((e) => e.check)
     // A long log may not come in one connection: the next one goes on from here
-    if (this.read.some((e, i) => e.check !== checks[i])) this.read = []
+    if (this.read.some((e, i) => e.check !== checks[i])) this.unread()
     const found = this.read
-    const last = found.length ? epochs[found.length - 1].seq : 0
-    for await (const epoch of this.team.past(last)) found.push({ ...epoch, wraps: [] })
+    for await (const epoch of this.team.past(this.readTo, (seq) => { this.readTo = seq })) found.push({ ...epoch, wraps: [] })
     const keys: (Bytes | null)[] = checks.map(() => null)
     for (const e of [...found].reverse()) {
       if (!keys.slice(0, e.number).includes(null)) continue

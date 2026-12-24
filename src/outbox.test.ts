@@ -1065,3 +1065,24 @@ test('cancelled, edited and pressed again while a try is undone and fails: only 
   const texts = await Promise.all(sends(s).map(async (w) => (await P.openMessage(P.readMessage(w), p.team.key(1)!)).text))
   assert.deepEqual(texts, ['EDITED'])
 })
+
+test('cancelled and pressed again after the service refused the first press: the refusal gives nothing back', async () => {
+  const { ben, s, p } = await acme()
+  p.time.connected = false
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  p.time.connected = true
+  const give = (p.outbox as any).giveBack.bind(p.outbox)
+  let forced = 0
+  ;(p.outbox as any).giveBack = async (l: any, ...more: unknown[]) => {
+    // The disk has the new press by the time that the first one's answer is looked at
+    if (forced++ === 0) await p.store.table<any>('outbox').put(l.id, { ...l, text: 'NEW', pressedAt: l.pressedAt + 1, tried: false, wire: null })
+    return give(l, ...more)
+  }
+  s.before = async (f) => { if (f.type === 'send' && !forced) throw new ServiceError('forbidden') }
+  await p.outbox.run()
+  await p.outbox.run()
+  assert.equal(forced, 1)
+  assert.deepEqual([p.drafts.all(), sends(s).length], [[], 1])
+  assert.equal((await p.mail.content(d.id))?.text, 'NEW')
+})

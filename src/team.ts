@@ -83,7 +83,8 @@ export class Team {
     // An old disk may have the log of an entry that was over: the key store knows which team this is
     const other = held !== null && team !== undefined && held.state.team !== team
     this.held = other ? null : held
-    this.records = other ? [] : (this.recordsBlob.get() ?? [])
+    // They go with their log: alone they may be of any team
+    this.records = this.held ? (this.recordsBlob.get() ?? []) : []
     this.stop = null
     this.unknown = this.unproved = this.whole = false
     this.own = this.vault.state() === 'ready' ? this.vault.secret().machine.id : null
@@ -452,8 +453,9 @@ export class Team {
     if (cut) throw cut
   }
 
-  /** The epochs of the log that is held, as the service shows them once more: the very ones that were verified, or it throws */
-  async *past(from = 0): AsyncGenerator<Epoch> {
+  /** The epochs of the log that is held, as the service shows them once more: the very ones that were verified, or it throws.
+   * `at` is told of each record that was read, before its epoch is given. */
+  async *past(from = 0, at: (seq: number) => void = () => {}): AsyncGenerator<Epoch> {
     const head = this.seq()
     for (let after = from; after < head; ) {
       const { records } = await this.ask({ type: 'log', after }, 'records')
@@ -463,6 +465,7 @@ export class Team {
         if (record.seq > head) break
         if (record.seq !== last + 1 || hash !== this.hashAt(record.seq)) throw new ServiceError('lost')
         last = record.seq
+        at(last)
         if ('epoch' in record && record.epoch) yield record.epoch
       }
       if (last === after) throw new ServiceError('lost')

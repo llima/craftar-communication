@@ -1005,3 +1005,81 @@ test('a long log cut once, and then no connection at all: the press ends', async
   await c.run(8)
   assert.deepEqual([joined.how, g.logins.length, c.vault.secret().team], ['lost', 2, null])
 })
+
+test('cut after the last page of a long log came, before anything is made: the press goes on', async () => {
+  for (const how of ['join', 'recover'] as const) {
+    const { t, ana, g, c } = await acme()
+    for (let i = 0; i < 6; i++) await t.add('settings', ana, { retentionDays: 30 + i })
+    const { code } = await invitation(g, ana)
+    const operators = await operator('owner')
+    g.codes.set(operators, null)
+    // The connection falls while that page is verified
+    const append = c.team.append.bind(c.team)
+    let cuts = 0
+    c.team.append = async (make) => {
+      if (cuts++ === 0) {
+        // It is told once, and dials again by itself: what the handler throws after that reaches nobody
+        Object.assign(c.door, { open: false, why: 'lost', over: true, redial: true })
+        await c.entering.line({ state: 'offline', why: 'lost' })
+      }
+      return append(make)
+    }
+    const press = ended(how === 'join' ? c.entering.join({ code, name: 'Cat', label: 'x' }) : c.entering.recover({ code: operators, recovery: P.writeRecovery(t.recovery.first20, t.state.team), label: 'x' }))
+    await c.run(40)
+    assert.deepEqual([press.how, cuts], ['in', 2], how)
+  }
+})
+
+test('an owner comes back though a long part of the log has no epoch', async () => {
+  const { t, ana, g, c } = await acme(2)
+  for (let i = 0; i < 12; i++) await t.add('settings', ana, { retentionDays: 30 + i })
+  const had = t.keys[0]
+  Object.assign(t.keys, { 0: null })
+  await t.rekey(ana)
+  t.keys[0] = had
+  for (let i = 0; i < 12; i++) await t.add('settings', ana, { retentionDays: 60 + i })
+  let left = 0
+  g.before = async (f) => {
+    if (f.type === 'auth') left = 4
+    if (f.type === 'log' && left-- <= 0) throw new ServiceError('lost')
+  }
+  const code = await operator('owner')
+  g.codes.set(code, null)
+  const back = ended(c.entering.recover({ code, recovery: P.writeRecovery(t.recovery.first20, t.state.team), label: 'x' }))
+  await c.run(60)
+  assert.equal(back.how, 'in')
+  assert.deepEqual(t.keys.map((_, i) => c.team.key(i + 1) !== null), t.keys.map(() => true))
+})
+
+test('a press that finds the log of an earlier entry, and no address to dial, ends', async () => {
+  const { t, g, ana, c } = await acme()
+  const load = c.team.load.bind(c.team)
+  // As when the store did not open at the start: the log comes with the press
+  c.team.load = async () => {
+    await load()
+    if (c.entering.inTeam()) (c.team as any).held = { state: t.state, incarnation: 'x', hashes: [], changes: [], said: [], periods: [], bad: [], read: [] }
+  }
+  c.door.address = false
+  const { code } = await invitation(g, ana)
+  const press = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  await c.run()
+  assert.equal(press.how, 'lost')
+  assert.equal(c.entering.inTeam(), false)
+})
+
+test('records that lost their log are nobody\u2019s, and are not kept beside those of the next team', async () => {
+  const { t, g, ana, c } = await acme()
+  const other = await AcmeTeam.create(await newMachine())
+  const { code } = await invitation(g, ana)
+  const load = c.team.load.bind(c.team)
+  let first = true
+  c.team.load = async () => {
+    if (first && c.entering.inTeam()) await c.store.blob<any>('records').put([{ seq: 1, record: other.records[0], at: null }])
+    first &&= !c.entering.inTeam()
+    await load()
+  }
+  const press = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  await c.run()
+  assert.equal(press.how, 'in')
+  assert.deepEqual(c.store.blob<any>('records').get().map((r: any) => r.record.payload), t.records.map((r) => r.payload))
+})
