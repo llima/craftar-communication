@@ -19,7 +19,7 @@ export type Props = {
   pressed?: boolean
   /** The name of a text that a button waits for: `Guarded.seen` */
   read?: string
-  /** What the person's press asks of the worker: only through `guard` */
+  /** What the person's press asks of the worker: only through `guard`, and only with a `key` */
   press?: Omit<Guarded, 'seen'> & { seen?: string }
   /** What only changes the page */
   click?: () => void
@@ -38,10 +38,18 @@ const TAGS = new Set(['div', 'header', 'nav', 'h1', 'h2', 'p', 'b', 'i', 'span',
 type Its = { id: string; props: Props; now: Props }
 const its = new WeakMap<Node, Its>()
 const texts = new Map<string, HTMLElement>()
-export const textOf = (name: string): HTMLElement | null => texts.get(name) ?? null
+/** On the page now, and still by that name */
+function textOf(name: string): HTMLElement | null {
+  const e = texts.get(name)
+  if (e?.isConnected && its.get(e)?.props.read === name) return e
+  texts.delete(name)
+  return null
+}
 
 const idOf = (n: Node_ | string, at: Map<string, number>): string => {
-  const kind = typeof n === 'string' ? '#' : n.tag
+  if (typeof n !== 'string' && n.props.press && n.props.key === undefined) throw new Error('key')
+  // What it does is part of what it is: a button never keeps an act under other words
+  const kind = typeof n === 'string' ? '#' : n.tag + (n.props.press ? '!' : n.props.click ? '?' : '')
   if (typeof n !== 'string' && n.props.key !== undefined) return `${kind} ${n.props.key}`
   const count = at.get(kind) ?? 0
   at.set(kind, count + 1)
@@ -59,6 +67,7 @@ function lay(parent: Element, kids: (Node_ | string)[]): void {
   const counts = new Map<string, number>()
   const wanted = kids.map((k) => ({ k, id: idOf(k, counts) }))
   const stay = new Set(wanted.map((w) => w.id))
+  if (stay.size !== wanted.length) throw new Error('key')
   for (const [id, n] of had) if (!stay.has(id)) parent.removeChild(n)
   // Only what is out of its place is moved: a move takes the focus and the scroll away
   wanted.forEach(({ k, id }, i) => {

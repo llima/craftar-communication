@@ -6,6 +6,7 @@ export class FakeNode {
   nodeType: number
   constructor(nodeType: number) { this.nodeType = nodeType }
   get parentNode() { return this.parent }
+  get isConnected(): boolean { return this.parent !== null && (this.parent.tagName === 'BODY' || this.parent.isConnected) }
   get textContent(): string { return '' }
   set textContent(_: string) {}
 }
@@ -21,8 +22,9 @@ export class FakeElement extends FakeNode {
   value = ''
   disabled = false
   scrollTop = 0
-  scrollHeight = 0
-  clientHeight = 0
+  scrollHeight = 20
+  /** A real page gives 0 to what is not drawn: a panel that is hidden, or an element that left */
+  clientHeight = 20
   top = 0
   selected = false
   /** How often it was put somewhere: a move loses the focus and the scroll in a real page */

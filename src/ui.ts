@@ -10,8 +10,8 @@ export type Ui = {
   readonly view: View
   /** Asks the worker, and draws nothing */
   ask<T>(name: string, input?: Input): Promise<T>
-  /** A press: what failed is said beside `at`, and the worker is read again. Whether it was done. */
-  act(at: string, name: string, input: Input): Promise<boolean>
+  /** A press: what failed is said beside `at`, and the worker is read again. `ok` is that it was taken: whether it is done, the view says. */
+  act(at: string, name: string, input: Input): Promise<Did>
   /** What the last press at `at` said */
   said(at: string): Node_ | null
   say(at: string, text: string | null): void

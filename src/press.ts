@@ -1,5 +1,6 @@
 // The one way a press on the page reaches the worker (Spec 69 section 6.4): a trusted event, 700 ms after the button showed
-// up, moved or got another target, and once the end of a text that scrolls was on the screen.
+// up, moved or got another target, and once the end of a text that scrolls was on the screen. A page that is hidden shows
+// nothing: there a text has no size, and is not read.
 
 export const WAIT = 700
 
@@ -18,8 +19,9 @@ let now = (): number => performance.now()
 export const setClockForTests = (clock: () => number): void => { now = clock }
 
 const NEAR = 2
-const atEnd = (e: HTMLElement) => e.scrollHeight - e.scrollTop - e.clientHeight <= NEAR
+const atEnd = (e: HTMLElement) => e.isConnected && e.clientHeight > 0 && e.scrollHeight - e.scrollTop - e.clientHeight <= NEAR
 
+/** Only within `around`, which decides once the whole drawing is there */
 export function guard(button: HTMLButtonElement, p: Guarded): void {
   const was = held.get(button)
   if (was) {
@@ -30,7 +32,7 @@ export function guard(button: HTMLButtonElement, p: Guarded): void {
     held.set(button, { ...p, since: now(), read: false, busy: false, watched: null })
     button.addEventListener('click', (e) => void pressed(button, e))
   }
-  look(button)
+  button.disabled = true
 }
 
 function look(button: HTMLButtonElement): void {
@@ -39,6 +41,12 @@ function look(button: HTMLButtonElement): void {
   if (text && s.watched !== text) {
     s.watched = text
     text.addEventListener('scroll', () => look(button))
+    // What is typed or pasted is read too
+    text.addEventListener('input', () => {
+      if (s.watched !== text) return
+      s.read = false
+      look(button)
+    })
   }
   if (!s.read) s.read = s.seen === undefined || (text !== null && atEnd(text))
   button.disabled = s.off === true || s.busy || !s.read
@@ -57,6 +65,16 @@ async function pressed(button: HTMLButtonElement, e: Event): Promise<void> {
     s.busy = false
     s.since = now()
     look(button)
+  }
+}
+
+/** The page was hidden, or has another size: what is on it now was not seen there */
+export function restart(root: HTMLElement): void {
+  for (const b of root.querySelectorAll('button')) {
+    const s = held.get(b)
+    if (!s) continue
+    s.since = now()
+    look(b)
   }
 }
 

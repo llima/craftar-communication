@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { button, fakePage, press, type, type FakeElement } from '../test-support/dom'
 import { draw, h, type Kid } from './dom'
-import { WAIT, setClockForTests } from './press'
+import { WAIT, restart, setClockForTests } from './press'
 
 let clock = 0
 let body: FakeElement
@@ -16,7 +16,7 @@ beforeEach(() => {
 const show = (...kids: Kid[]) => draw(body as any, kids)
 const pressed: string[] = []
 const row = (id: string, target = id, more: object = {}) =>
-  h('div', { key: id, class: 'card' }, h('p', {}, id), h('button', { press: { target, act: async () => { pressed.push(target) }, ...more } }, 'Do ' + id))
+  h('div', { key: id, class: 'card' }, h('p', {}, id), h('button', { key: 'do', press: { target, act: async () => { pressed.push(target) }, ...more } }, 'Do ' + id))
 beforeEach(() => { pressed.length = 0 })
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
@@ -71,7 +71,7 @@ test('a press waits 700 ms after its button shows up, gets another target or mov
 test('only the person presses, and one press is one act', async () => {
   let end = () => {}
   let acts = 0
-  show(h('button', { press: { target: 'x', act: () => (acts++, new Promise<void>((r) => { end = r })) } }, 'Send'))
+  show(h('button', { key: 'do', press: { target: 'x', act: () => (acts++, new Promise<void>((r) => { end = r })) } }, 'Send'))
   clock += WAIT
   const send = button(body, 'Send')
   press(send, { trusted: false })
@@ -92,7 +92,7 @@ test('only the person presses, and one press is one act', async () => {
 
 test('a press that fails leaves its button working', async () => {
   let acts = 0
-  show(h('button', { press: { target: 'x', act: async () => { acts++; throw new Error('no') } } }, 'Send'))
+  show(h('button', { key: 'do', press: { target: 'x', act: async () => { acts++; throw new Error('no') } } }, 'Send'))
   for (let i = 0; i < 2; i++) { clock += WAIT; press(button(body, 'Send')); await settle() }
   assert.equal(acts, 2)
 })
@@ -121,8 +121,74 @@ test('a text that scrolls is read to its end first; another text, again', () => 
 })
 
 test('a button that is off stays off', () => {
-  show(h('button', { disabled: true, press: { target: 'x', act: async () => {} } }, 'Send'))
+  show(h('button', { key: 'do', disabled: true, press: { target: 'x', act: async () => {} } }, 'Send'))
   assert.equal(button(body, 'Send').disabled, true)
-  show(h('button', { press: { target: 'x', act: async () => {} } }, 'Send'))
+  show(h('button', { key: 'do', press: { target: 'x', act: async () => {} } }, 'Send'))
   assert.equal(button(body, 'Send').disabled, false)
+})
+
+test('a button never keeps an act under other words', async () => {
+  const send = h('button', { key: 'b', press: { target: 'x', act: async () => { pressed.push('sent') } } }, 'Send')
+  let cancelled = 0
+  const cancel = h('button', { key: 'b', click: () => { cancelled++ } }, 'Cancel')
+  show(send)
+  clock += WAIT
+  show(cancel)
+  press(button(body, 'Cancel'))
+  await settle()
+  assert.deepEqual([pressed, cancelled], [[], 1])
+  show(send)
+  press(button(body, 'Send'))
+  await settle()
+  assert.deepEqual([pressed, cancelled], [[], 1], 'a new button, that waits')
+  assert.throws(() => show(h('button', { press: { target: 'x', act: async () => {} } }, 'Send')), /key/)
+  assert.throws(() => show(h('p', { key: 'a' }, '1'), h('p', { key: 'a' }, '2')), /key/)
+})
+
+test('a text that was not on the screen was not read', () => {
+  const card = (text: boolean) => [text && h('p', { key: 'text', read: 'd1' }, 'long'), row('d1', 'one', { seen: 'd1' })]
+  show(...card(true))
+  const send = button(body, 'Do d1')
+  assert.equal(send.disabled, false)
+  // Its text left the page
+  show(...card(false))
+  show(row('d1', 'two', { seen: 'd1' }))
+  assert.equal(send.disabled, true)
+  // The panel is hidden: nothing has a size
+  show(h('p', { key: 'text', read: 'd1' }, 'long'))
+  const text = body.all[0]
+  Object.assign(text, { scrollHeight: 0, clientHeight: 0 })
+  show(...card(true))
+  const again = button(body, 'Do d1')
+  assert.equal(again.disabled, true)
+  clock += WAIT
+  Object.assign(text, { scrollHeight: 20, clientHeight: 20 })
+  restart(body as any)
+  assert.equal(again.disabled, false)
+  press(again)
+  assert.deepEqual(pressed, [], 'the wait begins when the panel shows up')
+})
+
+test('the text is looked at once the whole drawing is there', () => {
+  // The button comes first in the drawing, and its text gets longer in the same one
+  const card = (target: string, text: string) => [row('d1', target, { seen: 'd1' }), h('p', { key: 'text', read: 'd1' }, text)]
+  show(...card('one', 'short'))
+  const text = body.all.find((e) => e.textContent === 'short')!
+  Object.defineProperty(text, 'scrollHeight', { get: () => (text.textContent === 'short' ? 20 : 500) })
+  assert.equal(button(body, 'Do d1').disabled, false)
+  show(...card('two', 'a very long one'))
+  assert.equal(button(body, 'Do d1').disabled, true)
+})
+
+test('a field that gets a longer text is read again', () => {
+  show(h('textarea', { key: 'f', value: 'short', read: 'f' }), row('d1', 'one', { seen: 'f' }))
+  const [field] = body.all
+  const send = button(body, 'Do d1')
+  assert.equal(send.disabled, false)
+  field.scrollHeight = 500
+  type(field, 'pasted')
+  assert.equal(send.disabled, true)
+  field.scrollTop = 480
+  field.dispatch('scroll', true)
+  assert.equal(send.disabled, false)
 })

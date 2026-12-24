@@ -5,6 +5,7 @@
 import { draw, h, type Kid, type Node_ } from './dom'
 import { PANEL_CSS } from './panel-styles'
 import type { Did } from './requests'
+import { restart } from './press'
 import { note, type Tab, type Ui } from './ui'
 import type { View } from './view'
 
@@ -33,11 +34,12 @@ async function read(): Promise<void> {
   try {
     do {
       again = false
-      view = (await orca.plugin.request('cc.view', {})) as View
+      // The worker is starting, or gone: what is on the screen stays, and each press is checked by the worker
+      const now = (await orca.plugin.request('cc.view', {}).catch(() => null)) as View | null
+      if (now === null) continue
+      view = now
       show()
     } while (again)
-  } catch {
-    // The worker is starting, or gone: what is on the screen stays, and each press is checked by the worker
   } finally {
     reading = false
   }
@@ -56,7 +58,7 @@ const ui: Ui = {
       await read()
       show()
     }
-    return did.ok
+    return did
   },
   said: (at) => { const s = says.get(at); return s === undefined ? null : note(s, true, 'said') },
   say(at, text) {
@@ -97,5 +99,10 @@ style.textContent = PANEL_CSS
 document.head.appendChild(style)
 orca.plugin.on('cc.changed', () => void read())
 window.addEventListener('focus', () => void read())
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void read() })
+window.addEventListener('resize', () => restart(document.body))
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return
+  restart(document.body)
+  void read()
+})
 void read()
