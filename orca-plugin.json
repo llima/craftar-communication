@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 2,
+  "id": "craftar-communication",
+  "name": "Craftar Communication",
+  "version": "0.1.0",
+  "description": "Messages between people whose agents work on the same project, encrypted end to end. Nothing works yet: this is the first commit.",
+  "author": {
+    "name": "Luiz Lima"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/llima/craftar-communication",
+  "homepage": "https://github.com/llima/craftar-communication",
+  "engines": {
+    "orca": ">=1.4.320"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {},
+  "capabilities": []
+}
