@@ -79,13 +79,14 @@ test('each change says who made it and whom it touched, a removal of two one by 
   await p.team.catchUp()
   const of = (type: string) => p.team.changes().filter((c) => c.type === type).map(({ by, person, machine }) => [by, person, machine])
   assert.deepEqual(of('genesis'), [[ana.person, ana.person, ana.id]])
-  assert.deepEqual(of('join'), [[ben.person, ben.person, ben.id], [ben.person, ben.person, ben2.id], [cat.person, cat.person, cat.id]])
+  assert.deepEqual(of('join'), [[ana.person, ben.person, ben.id], [ben.person, ben.person, ben2.id], [ana.person, cat.person, cat.id]], 'by whoever made the code')
   assert.deepEqual(of('role'), [[ana.person, cat.person, null]])
   assert.deepEqual(of('remove'), [[cat.person, ben.person, null]])
   assert.deepEqual(of('rekey'), [[ana.person, null, null]])
   assert.deepEqual(of('team-deleted'), [[ana.person, null, null]])
   assert.deepEqual(p.team.changes().map((c) => c.seq), p.team.changes().map((_, i) => i + 1))
   assert.equal(p.team.changes()[0].at, AT)
+  assert.deepEqual(p.team.changes().filter((c) => c.is !== null).map((c) => [c.type, c.is]), [['genesis', 'recovery'], ['join', 'person'], ['join', 'person'], ['role', 'owner']])
 
   const u = await acme()
   const [b2, b3] = [await u.t.join(u.ben, '', await newMachine(u.ben.person)), await u.t.join(u.ben, '', await newMachine(u.ben.person))]

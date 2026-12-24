@@ -9,7 +9,7 @@ import { WhichOwner } from './entering'
 import { handOver } from './hand-over'
 import type { Item } from './mail'
 import type { Plugin } from './plugin'
-import { SAY, why, type During } from './sentences'
+import { NOTICE, SAY, changeWords, why, type During } from './sentences'
 import { markCharacters, shown } from './shown-text'
 import {
   LIST, called, countsOf, gonePress, limitOf, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type Counts, type Press, type Sent, type SentState, type View, type Who,
@@ -23,10 +23,12 @@ export type RowView = {
 }
 export type Rows = { rows: RowView[]; chosen: string | null; gone: string | null; cut: boolean }
 export type Talk = {
-  title: string | null; person: Who | null; before: number | null
-  items: { id: string; mine: boolean; at: string; counts: Counts | null; state: SentState; read: string | null; canHand: boolean; press: Press | null }[]
+  title: string | null; person: Who | null; state: SentState; more: boolean; say: string | null
+  items: { id: string; mine: boolean; from: Who; at: string; counts: Counts | null; closed: string | null; read: string | null; canHand: boolean; press: Press | null }[]
 }
-export type ChangeView = { seq: number; at: string; type: string; who: string | null; computer: string | null; by: string | null }
+/** `text`: `null` when its words are not approved yet */
+export type ChangeView = { seq: number; at: string; type: string; text: string | null; by: string | null }
+const TOLD: readonly string[] = ['join', 'role', 'remove', 'rekey', 'settings', 'recover', 'team-deleted']
 
 const DONE: Did = { ok: true }
 const no = (say: string | null, marked: string | null = null): Did => ({ ok: false, say, marked })
@@ -83,7 +85,7 @@ export class Requests {
       'cc.dismiss': (i) => this.does('send', ({ id }) => this.dismiss(id), i),
       'cc.hand': (i) => this.hand(read(i, { message: 'string', terminal: 'string', press: 'string' })),
       'cc.history': (i) => this.history(read(i, { words: 'string', before: 'number?' })),
-      'cc.conversation': (i) => this.conversation(read(i, { id: 'string', before: 'number?' })),
+      'cc.conversation': (i) => this.conversation(read(i, { id: 'string', count: 'number', older: 'number' })),
       'cc.delete': (i) => this.remove(read(i, { message: 'string', press: 'string' })),
       'cc.code': (i) => this.code(read(i, { code: 'string' })),
       'cc.enter': (i) => this.enter(read(i, { code: 'string', teamName: 'string?', name: 'string?', label: 'string', recovery: 'string?' })),
@@ -215,38 +217,46 @@ export class Requests {
     const newest = new Map<string, Item>()
     for (const i of found.items) if ((newest.get(i.conversation)?.at ?? '') < i.at) newest.set(i.conversation, i)
     const items = await Promise.all([...newest.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).map(async (i): Promise<Sent> => {
-      const answered = !i.mine && this.p.mail.conversation(i.conversation).some((x) => x.mine)
-      return { conversation: i.conversation, person: who(i.mine ? i.to : i.from), title: shownOr(await this.p.mail.title(i.conversation)), state: answered ? 'answered' : stateOf(i), at: i.at }
+      return { conversation: i.conversation, person: who(i.mine ? i.to : i.from), title: shownOr(await this.p.mail.title(i.conversation)), state: this.stateIn(i), at: i.at }
     }))
     return { items, before: found.before, say: null }
   }
 
   /**
-   * The newest page first, each one with its oldest message first. `before`: how many of them are left out at the end. Once
-   * those that are here end, the page before is asked of the service, and `null` means that it has no more.
+   * The newest `count` messages, the oldest first. With `older` 1 the service is asked for more once those that are here end.
+   * `more`: it may hold others, or does.
    */
-  async conversation({ id, before }: { id: string; before: number | null }): Promise<Talk> {
+  async conversation({ id, count, older }: { id: string; count: number; older: number }): Promise<Talk> {
     let all = this.p.mail.conversation(id)
-    let more = true
-    if (before !== null && all.length - before < LIST) {
-      more = await this.p.mail.older(id).then((r) => r.more, () => true)
+    let [more, say] = [all.length > 0, null as string | null]
+    if (older === 1 && all.length <= count) {
+      try {
+        more = (await this.p.mail.older(id)).more
+      } catch (e) {
+        say = why(e, 'preview', null, this.p.now())
+      }
       all = this.p.mail.conversation(id)
     }
-    const end = Math.max(0, all.length - (before ?? 0))
-    const items = all.slice(Math.max(0, end - LIST), end)
+    const items = all.slice(Math.max(0, all.length - count))
     const who = names(this.p.team.state())
-    const [first] = all
+    const last = all.at(-1)
     return {
-      title: shownOr(await this.p.mail.title(id)), person: first ? who(first.mine ? first.to : first.from) : null, before: end > LIST || (more && all.length > 0) ? (before ?? 0) + items.length : null,
+      title: shownOr(await this.p.mail.title(id)), person: last ? who(last.mine ? last.to : last.from) : null, more: all.length > items.length || more, say,
+      state: last ? this.stateIn(last) : 'received',
       items: await Promise.all(items.map(async (i) => {
         const c = await this.p.mail.content(i.id)
         const d = i.mine ? null : this.p.deliveries.of(i.id)
         return {
-          id: i.id, mine: i.mine, at: i.at, counts: c && countsOf(c.text), state: stateOf(i), canHand: !i.mine && c !== null,
+          id: i.id, mine: i.mine, from: who(i.from), at: i.at, counts: c && countsOf(c.text), canHand: !i.mine && c !== null, closed: c ? null : NOTICE.no_key,
           read: d && d.readAt !== null ? `${shown(d.tab)} in ${shown(d.where)}` : null, press: i.mine ? this.deletePress(i) : null,
         }
       })),
     }
+  }
+
+  /** Of a conversation, by its newest message */
+  private stateIn(i: Item): SentState {
+    return !i.mine && this.p.mail.conversation(i.conversation).some((x) => x.mine) ? 'answered' : stateOf(i)
   }
 
   private deletePress(i: Item): Press {
@@ -324,12 +334,10 @@ export class Requests {
 
   async changes({ before }: { before: number | null }): Promise<{ items: ChangeView[]; before: number | null }> {
     const who = names(this.p.team.state())
-    const named = (id: string | null) => (id === null ? null : called(who(id)))
-    const labels = new Map(this.p.team.state()?.machines.map((m) => [m.id, shown(m.label)]))
-    const all = [...this.p.team.changes()].reverse()
+    const all = this.p.team.changes().filter((c) => TOLD.includes(c.type)).reverse()
     const from = before ?? 0
     const items = all.slice(from, from + LIST).map((c) => ({
-      seq: c.seq, at: c.at, type: c.type, who: named(c.person), computer: c.machine === null ? null : (labels.get(c.machine) ?? null), by: named(c.by),
+      seq: c.seq, at: c.at, type: c.type, ...(changeWords(c, called(who(c.person)), called(who(c.by))) ?? { text: null, by: null }),
     }))
     return { items, before: from + LIST < all.length ? from + LIST : null }
   }
@@ -353,7 +361,7 @@ export class Requests {
           throw e
         })
         ruleToDelete = gone.ruleToDelete
-        kept = gone.look.notes.filter((n) => n.why === 'edited').map((n) => n.path)
+        kept = gone.look.notes.filter((n) => n.why === 'edited').map((n) => shown(setup.fromHome(n.path)))
         return DONE
       }
       const look = await setup[which]({ node, folders })

@@ -10,6 +10,7 @@ import type { Item } from './mail'
 import type { Plugin } from './plugin'
 import { NOTICE, SAY, cameBack, notDone, notRead, refusedMessage, why, whyStopped } from './sentences'
 import { ServiceError } from './connection'
+import type { Change } from './team'
 import { service } from './service'
 import { WHY } from './setup'
 import type { Look } from './setup'
@@ -24,7 +25,7 @@ export type NoticeKind =
   | 'restoring' | 'update' | 'two_logs' | 'hidden_change' | 'bad_key' | 'offline' | 'full' | 'other_orca' | 'channel_failed' | 'lost_page'
   | 'recovery_code' | 'invites_cancelled' | 'pending' | 'stopped' | 'refused'
 export type Notice = {
-  id: string; kind: NoticeKind; text: string; more: string | null; act: 'dismiss' | 'check' | 'repair' | 'saved' | 'invite' | null; press: Press | null; code: string | null
+  id: string; kind: NoticeKind; title: string | null; text: string; more: string | null; act: 'dismiss' | 'check' | 'repair' | 'saved' | 'invite' | null; press: Press | null; code: string | null
 }
 export type SentState = 'sent' | 'delivered' | 'answered' | 'answer delivered' | 'received'
 export type Sent = { conversation: string; person: Who; title: string | null; state: SentState; at: string }
@@ -155,7 +156,7 @@ export function noticesOf(p: Plugin): Notice[] {
   const who = names(state)
   const out: Notice[] = []
   const add = (kind: NoticeKind, text: string, o: Partial<Omit<Notice, 'kind' | 'text'>> = {}) =>
-    out.push({ id: o.id ?? kind, kind, text, more: o.more ?? null, act: o.act ?? null, press: o.press ?? null, code: o.code ?? null })
+    out.push({ id: o.id ?? kind, kind, title: o.title ?? null, text, more: o.more ?? null, act: o.act ?? null, press: o.press ?? null, code: o.code ?? null })
   const me = p.team.me().person
   const owner = state?.persons.some((x) => x.id === me && x.role === 'owner' && x.to === null) ?? false
   const warned = p.team.warnings()
@@ -175,9 +176,20 @@ export function noticesOf(p: Plugin): Notice[] {
   if (channel === 'failed') add('channel_failed', NOTICE.channel_failed)
   if (p.store.lost()) add('lost_page', NOTICE.lost_page, { act: 'dismiss' })
   const code = p.recovery.pending()
-  if (code) add('recovery_code', '', { act: 'saved', code })
+  // Whom this person took out of the team, when that made the code and closed the invitations
+  const outBy = (made: (c: Change) => boolean) => {
+    const c = p.team.changes().filter(made).at(-1)
+    return c?.type === 'remove' && c.machine === null && c.by === me ? called(who(c.person)) : null
+  }
+  if (code) {
+    const gone = outBy((c) => c.is === 'recovery' || c.is === 'member')
+    add('recovery_code', gone === null ? NOTICE.recovery : NOTICE.recovery_removed(gone), { act: 'saved', code, title: gone && NOTICE.removed(gone) })
+  }
   const cancelled = p.changes.cancelled()
-  if (cancelled.length) add('invites_cancelled', NOTICE.cancelled(cancelled.length), { id: 'invites_cancelled ' + pressOf(JSON.stringify(cancelled)), act: 'dismiss' })
+  if (cancelled.length) {
+    const gone = code ? null : outBy((c) => ['remove', 'rekey', 'recover'].includes(c.type) || c.is === 'member')
+    add('invites_cancelled', (gone === null ? '' : NOTICE.removed(gone) + '. ') + NOTICE.cancelled(cancelled.length), { id: 'invites_cancelled ' + pressOf(JSON.stringify(cancelled)), act: 'dismiss' })
+  }
   const pending = pendingText(state, p.changes.waiting(), who, p)
   if (pending) add('pending', pending)
   const stopped = p.changes.stopped()

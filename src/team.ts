@@ -18,7 +18,9 @@ export type Warning = 'hidden_change' | 'two_logs' | 'bad_key' | 'bad_log' | 'un
 export type Warned = { kind: Warning; person?: string; seq?: number; hash?: string; repaired?: true }
 export type Gone = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null }
 /** One for each person or computer that a record touched */
-export type Change = { seq: number; at: string; type: LogRecord['type']; by: string | null; person: string | null; machine: string | null }
+export type Change = { seq: number; at: string; type: LogRecord['type']; by: string | null; person: string | null; machine: string | null; is: Is }
+/** A `join` of a new `person`; the role given; the days of `settings`; `recovery`: it brought another recovery code */
+export type Is = 'person' | 'owner' | 'member' | 'recovery' | number | null
 /** `secret` runs before the record leaves, to keep what its answer could lose */
 export type Make = (s: LogState) => Promise<{ record: SignedRecord; wrap?: Wrap; secret?: () => Promise<void> }>
 
@@ -510,20 +512,26 @@ function keysOf(epochs: { epoch: Epoch; key: Bytes | null }[]): (string | null)[
 /** After the record */
 function changesOf(r: LogRecord, s: LogState): Change[] {
   const owner = (machine: string) => s.machines.find((m) => m.id === machine)?.person ?? null
-  const change = (person: string | null = null, machine: string | null = null): Change => ({ seq: r.seq, at: r.at, type: r.type, by: owner(r.by), person, machine })
+  const change = (person: string | null = null, machine: string | null = null, is: Is = null): Change => ({ seq: r.seq, at: r.at, type: r.type, by: owner(r.by), person, machine, is })
   switch (r.type) {
     case 'genesis':
-    case 'join':
     case 'recover':
-      return [change(owner(r.machine.id), r.machine.id)]
+      return [change(owner(r.machine.id), r.machine.id, 'recovery')]
+    case 'join':
+      // It is signed by the one that enters: whoever made the code let it in
+      return [{ ...change(owner(r.machine.id), r.machine.id, r.person ? 'person' : null), by: s.invites.find((i) => i.id === r.invite)?.by ?? null }]
     case 'invite':
       return [change(r.person)]
     case 'invite-revoked':
       return [change(s.invites.find((i) => i.id === r.invite)?.person)]
     case 'role':
-      return [change(r.person)]
+      return [change(r.person, null, r.role)]
     case 'remove':
-      return [...r.persons.map((p) => change(p)), ...r.machines.map((m) => change(owner(m), m))]
+      return [...r.persons.map((p) => change(p, null, r.recoveryKeys ? 'recovery' : null)), ...r.machines.map((m) => change(owner(m), m))]
+    case 'rekey':
+      return [change(null, null, r.recoveryKeys ? 'recovery' : null)]
+    case 'settings':
+      return [change(null, null, r.retentionDays)]
     default:
       return [change()]
   }

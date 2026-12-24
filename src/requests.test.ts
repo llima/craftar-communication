@@ -2,6 +2,7 @@ import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { newMachine } from '../test-support/acme-team'
 import { invitation } from '../test-support/acme-computer'
 import { nonJsonPath } from '../test-support/orca-json'
 import { BASE, P, acme, drafted, endWorlds, member, orca, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
@@ -151,7 +152,7 @@ test('no answer but cc.text holds the text of a message, and each answer is smal
   assert.deepEqual([v.count, v.inbox!.drafts.length, h.title, h.counts?.characters], [21, 20, 'question', MARK.length])
   const conversation = w.plugin.mail.item(h.id)!.conversation
   const answers = [v, await asks(w, 'cc.rows', { message: h.id }), await asks(w, 'cc.history', { words: 'MARKER', before: null }),
-    await asks(w, 'cc.conversation', { id: conversation, before: null }), await asks(w, 'cc.changes', { before: null })]
+    await asks(w, 'cc.conversation', { id: conversation, count: 50, older: 0 }), await asks(w, 'cc.changes', { before: null })]
   for (const x of answers) assert.ok(!JSON.stringify(x).includes('MARKER') && JSON.stringify(x).length < 200_000)
   assert.equal((await asks<Text>(w, 'cc.text', { kind: 'message', id: h.id })).body, MARK)
   assert.equal(await asks(w, 'cc.text', { kind: 'message', id: 'none' }), null)
@@ -248,7 +249,8 @@ test('an answer goes to the agent that asked, and says so when that one is gone'
   assert.deepEqual([r.chosen, r.gone, r.rows.length], [null, 'acme-shop', 1])
   assert.deepEqual(await asks(w, 'cc.aside', { id: m.id }), { ok: true })
   assert.equal((await view(w)).inbox!.toHand.length, 0)
-  const talk = await asks<Talk>(w, 'cc.conversation', { id: mine.conversation, before: null })
+  const talk = await asks<Talk>(w, 'cc.conversation', { id: mine.conversation, count: 50, older: 0 })
+  assert.equal(talk.state, 'answered')
   assert.deepEqual([talk.title, talk.person?.name, talk.items.map((i) => [i.mine, i.canHand, i.press !== null])], ['one', 'Ana', [[true, false, true], [false, true, false]]])
 })
 
@@ -259,7 +261,7 @@ test('Delete for both: the message that was shown, once', async () => {
   await w.plugin.outbox.press(d, 'x')
   await until(() => w.plugin.mail.all().length === 1)
   const [i] = w.plugin.mail.all()
-  const { items } = await asks<Talk>(w, 'cc.conversation', { id: i.conversation, before: null })
+  const { items } = await asks<Talk>(w, 'cc.conversation', { id: i.conversation, count: 50, older: 0 })
   assert.deepEqual(await asks(w, 'cc.delete', { message: i.id, press: 'x' }), CHANGED)
   assert.equal(a.s.count('delete'), 0)
   assert.deepEqual(await asks(w, 'cc.delete', { message: i.id, press: items[0].press }), { ok: true })
@@ -296,6 +298,7 @@ test('a change of the team stands on the person it touches, and on nobody else',
   // An owner went out: a new recovery code is here until it is saved
   const code = v.notices.find((n) => n.kind === 'recovery_code')
   assert.ok(code?.code)
+  assert.deepEqual([code.title, code.text], ['Cora was removed', 'Cora was an owner and may have the recovery code, so your team has a new one. The old one no longer works. Keep this one somewhere safe. It is shown only now.'])
   assert.deepEqual(await asks(w, 'cc.saved', { code: code.code }), { ok: true })
   assert.ok(!(await view(w)).notices.some((n) => n.kind === 'recovery_code'))
 })
@@ -523,12 +526,23 @@ test('the history says why it brings nothing, and a conversation brings what the
   const m = await sends(a, w)
   await until(() => w.plugin.mail.toHand().length === 1)
   const asked = a.s.count('history')
-  const first = await asks<Talk>(w, 'cc.conversation', { id: m.conversation, before: null })
-  assert.deepEqual([first.items.length, first.before, a.s.count('history')], [1, 1, asked])
-  const next = await asks<Talk>(w, 'cc.conversation', { id: m.conversation, before: 1 })
-  assert.deepEqual([next.items.length, next.before], [0, null])
+  const talk = (older: number, count = 50) => asks<Talk>(w, 'cc.conversation', { id: m.conversation, count, older })
+  const first = await talk(0)
+  assert.deepEqual([first.items.length, first.more, first.say, first.state, a.s.count('history')], [1, true, null, 'received', asked])
+  a.g.before = async (f: any) => { if (f.type === 'history') throw new ServiceError('internal') }
+  const failed = await talk(1)
+  assert.deepEqual([failed.items.length, failed.more, failed.say], [1, true, SAY.service])
+  a.g.before = async () => {}
+  const next = await talk(1)
+  assert.deepEqual([next.items.length, next.more, next.say], [1, false, null])
   assert.ok(a.s.count('history') > asked)
-  await assert.rejects(asks(w, 'cc.conversation', { id: m.conversation, before: -1 }), (e: any) => e.code === 'invalid_params')
+  // More of it is here than the page has: the service is not asked
+  await sends(a, w, { conversation: m.conversation, inReplyTo: m.id, title: undefined })
+  await until(() => w.plugin.mail.conversation(m.conversation).length === 2)
+  const now = a.s.count('history')
+  const newest = await talk(1, 1)
+  assert.deepEqual([newest.items.length, newest.more, a.s.count('history')], [1, true, now])
+  await assert.rejects(talk(0, -1), (e: any) => e.code === 'invalid_params')
 })
 
 test('the lists of many messages, asked at once, are read of Orca once', async () => {
@@ -570,4 +584,37 @@ test('Check again reads the log and the messages; each computer says when it was
   a.g.before = async (f: any) => { if (f.type === 'retention-preview') throw new ServiceError('forbidden') }
   assert.deepEqual(await asks(w, 'cc.preview', { days: 30 }), { count: null, say: SAY.owner })
   assert.equal(typeof await asks(w, 'cc.seen'), 'object')
+})
+
+test('Changes: in the approved words, and what still waits for its words is only named', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await owner(a)
+  const all = async () => (await asks<any>(w, 'cc.changes', { before: null })).items.map((c: any) => [c.type, c.text, c.by])
+  assert.deepEqual(await all(), [['role', 'Ben is now an owner', 'by Ana'], ['join', 'Ben joined', 'invited by Ana'], ['join', 'Cora joined', 'invited by Ana']])
+  const [cora] = a.others
+  const v = await view(w)
+  const of = v.team!.people.find((x) => x.who.id === cora.person)!
+  await act(w, 'invite', null, v.team!.press.invite)
+  assert.deepEqual(await act(w, 'remove', cora.person, of.press!.remove), { ok: true })
+  assert.deepEqual((await all())[0], ['remove', 'Cora was removed', 'by Ben'])
+  const told = (await view(w)).notices.find((n) => n.kind === 'invites_cancelled')
+  assert.equal(told?.text, 'Cora was removed. 1 open invitation stopped working. Invite that person again.')
+})
+
+test('a second computer in Changes, and what Remove leaves is shown from the home', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  await a.t.join(a.ana, '', await newMachine(a.ana.person))
+  for (const r of a.t.records.slice(-2)) await record(a, Promise.resolve(r))
+  await until(async () => (await asks<any>(w, 'cc.changes', { before: null })).items[0].text === 'Ana has a new computer')
+  assert.equal((await asks<any>(w, 'cc.changes', { before: null })).items[0].by, 'code from Ana')
+  await record(a, a.t.add('settings', a.ana, { retentionDays: 90 }))
+  await until(async () => (await asks<any>(w, 'cc.changes', { before: null })).items[0].type === 'settings')
+  assert.equal((await asks<any>(w, 'cc.changes', { before: null })).items[0].text, null, 'its words wait for the user')
+  const file = join(w.home, BASE, 'craftar-message')
+  writeFileSync(file, readFileSync(file, 'utf8') + '#')
+  const seen = (await w.plugin.setup.check(), (await view(w)).setup.press)
+  const removed = await asks<any>(w, 'cc.setup', { act: 'remove', seen })
+  assert.deepEqual([removed.did, removed.kept], [{ ok: true }, ['~/' + BASE + '/craftar-message']])
 })

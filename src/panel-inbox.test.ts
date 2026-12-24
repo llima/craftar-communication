@@ -26,7 +26,7 @@ const agent = (o: Partial<RowView> = {}): RowView => ({
 })
 const listed = (...rows: RowView[]): Rows => ({ rows, chosen: null, gone: null, cut: false })
 const sent = (o: Partial<Sent> = {}): Sent => ({ conversation: 'c1', person: person('Ben'), title: TITLE, state: 'delivered', at: today(10, 42), ...o })
-const notice = (o: Partial<Notice>): Notice => ({ id: String(o.kind), kind: 'offline', text: '', more: null, act: null, press: null, code: null, ...o })
+const notice = (o: Partial<Notice>): Notice => ({ id: String(o.kind), kind: 'offline', title: null, text: '', more: null, act: null, press: null, code: null, ...o })
 
 let clock = 10_000
 setClockForTests(() => clock)

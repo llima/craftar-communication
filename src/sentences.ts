@@ -9,12 +9,14 @@ import { ServiceError } from './connection'
 import { StoreFailed } from './host'
 import type { Refusal } from './mail'
 import type { Back } from './outbox'
+import type { Change } from './team'
 
 /** Waiting for the user: the frames of the pages additions-5 and additions-6 */
 export const OPEN = [
   'bad_log', 'unproved', 'bad_key_repaired', 'two_logs_dismiss', 'orca_stopped_saving', 'erase_not_done', 'which_owner', 'no_keys', 'epochs_limit',
   'stop_trying', 'recipient_left', 'other_limit', 'no_key', 'computer_codes_limit', 'deleted_after_restore', 'bad_name', 'already_entering', 'setup_failed', 'change_must_wait',
   'no_agent_open', 'long_to_hand', 'hidden_runs', 'empty_history', 'nothing_found', 'offline_search', 'no_room',
+  'changes_words', 'no_limit', 'cancelled_dismiss',
 ] as const
 
 export const SAY = {
@@ -57,6 +59,10 @@ export const NOTICE = {
   other_orca: 'Another Orca on this computer already serves your agents. Hand messages over from there.',
   channel_failed: 'Your agents cannot reach Craftar Communication on this computer. Restart Orca.',
   lost_page: 'Some drafts kept on this computer could not be read, and were lost.',
+  recovery: 'Keep this recovery code somewhere safe. It is shown only now.',
+  recovery_removed: (who: string) =>
+    `${who} was an owner and may have the recovery code, so your team has a new one. The old one no longer works. Keep this one somewhere safe. It is shown only now.`,
+  removed: (who: string) => `${who} was removed`,
   cancelled: (n: number) => (n === 1 ? '1 open invitation stopped working. Invite that person again.' : `${n} open invitations stopped working. Invite those people again.`),
   no_key: 'This computer does not hold the key of this message yet. It opens by itself when the key arrives.',
   orphan: 'The message it answers is no longer kept.',
@@ -114,6 +120,13 @@ export function notRead(why: 'closed' | 'changed' | 'unread' | 'replaced' | null
   if (why === 'unread') return `${tab} in ${where} did not read it in 24 hours. Choose again.`
   if (why === 'changed') return `${tab} in ${where} started a new conversation before it read this. Choose again.`
   return null
+}
+
+/** A record of the team's log, in the words of *Changes*. `null`: its words are not approved yet. */
+export function changeWords(c: Pick<Change, 'type' | 'machine' | 'is'>, who: string, by: string): { text: string; by: string } | null {
+  if (c.type === 'join') return c.is === 'person' ? { text: `${who} joined`, by: `invited by ${by}` } : { text: `${who} has a new computer`, by: `code from ${by}` }
+  if (c.type === 'role' && c.is === 'owner') return { text: `${who} is now an owner`, by: `by ${by}` }
+  return c.type === 'remove' && c.machine === null ? { text: NOTICE.removed(who), by: `by ${by}` } : null
 }
 
 export type During = Act | 'join' | 'create' | 'recover' | 'send' | 'preview'
