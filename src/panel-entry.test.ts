@@ -152,7 +152,12 @@ test('a code that is not right, or was refused, says so and what was typed stays
   // The next code is not answered by what was said of the ones before
   await write(CODE, 'c1')
   w.not('This code is not right.', 'This code no longer works.')
-  // It waited, and stopped later: that is news
+  // It went, and one stopped later for the same reason: that is news, seen waiting or not
+  await enter()
+  await enter({ stopped: 'This code no longer works. Ask for a new one.' })
+  w.says('This code no longer works.')
+  await write(CODE, 'c2')
+  w.not('This code no longer works.')
   await enter({ waiting: 'join', text: 'waits' })
   await enter({ stopped: 'This code no longer works. Ask for a new one.' })
   w.says('This code no longer works.')

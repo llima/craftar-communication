@@ -84,7 +84,7 @@ async function look(ui: Ui): Promise<void> {
 
 export function entry(ui: Ui): Kid[] {
   const { waiting = null, text = null, stopped = null } = ui.view.enter ?? {}
-  if (waiting !== null) old = null
+  if (waiting !== null || stopped === null) old = null
   const kind = waiting === null || (waiting === 'join' && known.kind === 'machine') ? known.kind : WAITS[waiting]
   const words = kind === null ? JOIN : WORDS[kind]
   // One that waits goes on without what was typed, which is here only until the page closes
