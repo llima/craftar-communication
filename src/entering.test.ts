@@ -693,7 +693,7 @@ test('coming back is signed again in a new place only while all that it touches 
       isIn(x, t)
     } else {
       assert.equal(sent.length, 1, name)
-      assert.equal(x.entering.stopped(), what === 'her role' ? 'unauthenticated' : 'log_conflict', name)
+      assert.equal(x.entering.stopped()?.code, what === 'her role' ? 'unauthenticated' : 'log_conflict', name)
       isOut(x)
     }
   }
@@ -1120,4 +1120,60 @@ test('a creation told to wait: a sign in that finds no team does not post it ear
   for (let n = 0; n < 3; n++) await c.entering.line({ state: 'offline', why: 'not_found' })
   await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual([made.how, posts, c.later.length], ['waiting', 1, 1])
+})
+
+test('a creation told to wait keeps its time through a restart', async () => {
+  const { g, code } = await empty()
+  const c = await computer(g)
+  let posts = 0
+  g.before = async (f) => { if (f.type === '/v1/teams') throw new ServiceError(++posts === 1 ? 'internal' : 'rate_limited', posts === 1 ? null : 600) }
+  void c.entering.create({ code, ...NEW }).catch(() => {})
+  await c.run(1)
+  assert.equal(posts, 2)
+  const d = await c.again()
+  await d.entering.resume()
+  await new Promise((r) => setTimeout(r, 20))
+  assert.deepEqual([posts, d.waits.length, d.waits[0] > 590_000 && d.waits[0] <= 600_000, d.entering.waiting()], [2, 1, true, 'create'])
+  // A computer whose clock went back waits no longer than it was told
+  const kept = d.store.blob<any>('pending')
+  await kept.put({ ...kept.get(), wait: { until: Date.now() + 1e12, ms: 600_000 } })
+  const e = await d.again()
+  await e.entering.resume()
+  assert.deepEqual([posts, e.waits], [2, [600_000]])
+  g.before = async () => {}
+  await e.run()
+  assert.equal(e.entering.waiting(), null)
+  assert.equal(e.entering.inTeam(), true)
+})
+
+test('a long entry that is told to wait before it goes on keeps what it read, for two minutes', async () => {
+  for (const ends of [false, true]) {
+    const { t, ana, g, c } = await acme(2)
+    for (let i = 0; i < 14; i++) await t.rekey(ana)
+    const { code } = await invitation(g, ana)
+    let left = 0
+    g.before = async (f) => {
+      if (f.type === 'auth') {
+        left = 3
+        if (g.logins.length === 2 || (ends && g.logins.length > 2)) throw new ServiceError('rate_limited', 5)
+      }
+      if (f.type === 'log' && left-- <= 0) throw new ServiceError('rate_limited', 5)
+    }
+    const joined = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+    const turn = async () => { for (let i = 0; i < 100 && !(await c.door.turn()); i++) await new Promise((r) => setTimeout(r, 2)) }
+    await turn()
+    const read = c.team.state()!.seq
+    await turn()
+    assert.deepEqual([joined.how, c.team.state()?.seq, c.waits], ['open', read, [120_000]])
+    if (ends) {
+      await turn()
+      assert.equal(c.waits.length, 1)
+    }
+    if (!ends) await turn()
+    // The two minutes: they end only the entry that still waits
+    c.later.shift()!()
+    await c.run(40)
+    assert.equal(joined.how, ends ? 'rate_limited' : 'in')
+    if (!ends) isIn(c, t)
+  }
 })

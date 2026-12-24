@@ -17,7 +17,8 @@ import type { Vault } from './vault'
 type Machine = { id: string; label: string }
 /** `tried`: its record may have reached the service */
 type Pending = { machine: Machine; tried: boolean } & (
-  | { kind: 'create'; code: string; record: SignedRecord }
+  /** `wait`: when the service asked for time, by this computer's clock, and how long it was */
+  | { kind: 'create'; code: string; record: SignedRecord; wait?: { until: number; ms: number } | null }
   | { kind: 'join'; code: string; person: { id: string; name: string } | null; record: SignedRecord | null }
   /** `touches`: what the first record stood on. In another place in the log it is signed again only while that is the same. */
   | { kind: 'recover'; code: string; recovery: string; person: string | null; record: SignedRecord | null; touches: string | null }
@@ -62,7 +63,7 @@ export class Entering {
   /** Why the code's own connection was refused, after its record may have left: this computer's key is tried once more */
   private refusal: ErrorCode | null = null
   /** Why an entry ended while nobody waited for its press */
-  private why: ServiceError['code'] | null = null
+  private why: { kind: Pending['kind']; code: ServiceError['code'] } | null = null
   private role: Login['role'] = 'machine'
   private failures = 0
   /** The creation that waits for its time to be posted again: nothing posts it earlier */
@@ -76,6 +77,8 @@ export class Entering {
   /** What was read of the log when this connection was ready, and whether a cut was let pass since */
   private had = 0
   private passed = false
+  /** The press that the service made wait before it went on */
+  private patient: Press | null = null
   /** The epochs of the log, as read for a recovery code, with no wraps */
   private read: Epoch[] = []
   /** The last record that was read for them */
@@ -116,7 +119,11 @@ export class Entering {
       return this.clear()
     }
     await this.dropOther()
-    if (p?.kind === 'create') return void this.postTeam(p)
+    if (p?.kind === 'create') {
+      const { until = 0, ms = 0 } = p.wait ?? {}
+      const left = Math.min(until - Date.now(), ms)
+      return left > 0 ? this.postIn(p, left) : void this.postTeam(p)
+    }
     if (this.inTeam()) await this.asMachine()
   }
 
@@ -134,7 +141,7 @@ export class Entering {
   }
 
   /** Why one that had been waiting ended out of the team, until the next press */
-  stopped(): ServiceError['code'] | null {
+  stopped(): { kind: Pending['kind']; code: ServiceError['code'] } | null {
     return this.why
   }
 
@@ -222,6 +229,7 @@ export class Entering {
   async ready(r: Ready): Promise<boolean> {
     this.had = this.readSoFar()
     this.passed = false
+    this.patient = null
     await this.team.catchUp(r.seq)
     const p = this.kept()
     if (this.role === 'machine') {
@@ -243,6 +251,8 @@ export class Entering {
         this.passed = true
         return
       }
+      // Before the next one brings anything it is told to wait: what was read stays, for a while
+      if (!p.tried && why === 'rate_limited' && this.passed && this.press) return this.bear(this.press)
       // Nothing left: the press ends here, and is made again
       if (!p.tried && this.press) await this.undo(new ServiceError(why === 'garbage' ? 'lost' : (why as ErrorCode)))
       else this.press?.resolve('waiting')
@@ -261,6 +271,14 @@ export class Entering {
     this.press?.resolve('waiting')
     if (p.kind === 'create') this.postTeam(p)
     else await this.byCode(p)
+  }
+
+  private bear(press: Press): void {
+    if (this.patient === press) return
+    this.patient = press
+    this.after(2 * MINUTE, () => {
+      if (this.patient === press && this.press === press) void this.undo(new ServiceError('rate_limited')).catch(() => {})
+    })
   }
 
   /** It was in the team, and was taken out of it: only the log says so */
@@ -357,10 +375,11 @@ export class Entering {
 
   private async undo(e: unknown): Promise<void> {
     this.connection.as(null)
+    const kind = this.kept()?.kind
     this.over = true
     // Another press may come while this one is cleared
     const { press } = this
-    if (!press && e instanceof ServiceError) this.why = e.code
+    if (!press && kind && e instanceof ServiceError) this.why = { kind, code: e.code }
     await this.clear()
     press?.reject(e)
   }
@@ -398,7 +417,7 @@ export class Entering {
 
   private async posted(p: Extract<Pending, { kind: 'create' }>): Promise<void> {
     const first = !p.tried
-    const tried: Pending = { ...p, tried: true }
+    const tried: Pending = { ...p, tried: true, wait: null }
     try {
       await this.blob.put(tried)
     } catch (e) {
@@ -422,8 +441,15 @@ export class Entering {
   }
 
   private later(p: Extract<Pending, { kind: 'create' }>, retryAfter: number | null = null): void {
+    const asked = Math.min((retryAfter ?? 0) * 1_000, 24 * 60 * MINUTE)
+    // A restart waits as long
+    if (asked > 0) void this.blob.put({ ...p, wait: { until: Date.now() + asked, ms: asked } }).catch(() => {})
+    this.postIn(p, Math.max(Math.min(1_000 * 2 ** this.failures++, MINUTE), asked))
+  }
+
+  private postIn(p: Extract<Pending, { kind: 'create' }>, ms: number): void {
     this.due = p.record.payload
-    this.after(Math.max(Math.min(1_000 * 2 ** this.failures++, MINUTE), Math.min((retryAfter ?? 0) * 1_000, 24 * 60 * MINUTE)), () => {
+    this.after(ms, () => {
       if (this.due === p.record.payload) this.due = null
       if (this.kept()?.kind === 'create') this.postTeam(p)
     })
