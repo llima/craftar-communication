@@ -237,7 +237,7 @@ export class Entering {
     const why = l.why
     if (LATER.includes(why)) {
       // A log may be longer than one connection brings: the press goes on while each one brings some of it
-      if (!p.tried && why === 'lost' && !this.passed && this.readSoFar() > this.had) {
+      if (!p.tried && (why === 'lost' || why === 'rate_limited') && !this.passed && this.readSoFar() > this.had) {
         this.passed = true
         return
       }
@@ -506,6 +506,8 @@ export class Entering {
       if (code === null) throw e
       if (code !== 'log_conflict' && !LATER.includes(code)) return before ? this.codeRefused(p, code as ErrorCode) : this.undo(e)
       this.press?.resolve('waiting')
+      // It was not stored, and the connection holds the wait that was asked for
+      if (code === 'rate_limited') throw e
       // This computer's own key says whether it was stored. Thrown, it could reach nobody: the service closes after a join.
     }
     if (!this.over) await this.asMachine()

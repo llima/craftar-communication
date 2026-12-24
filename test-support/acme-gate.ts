@@ -95,10 +95,10 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
       const wrap = who.role === 'machine' ? (g.wraps.get(t!.state.machines.find((m) => m.id === who.id)!.invite ?? '') ?? null) : null
       try {
         await on.ready({ type: 'ready', seq: t!.state.seq, event: w.service!.next() - 1, wrap })
-      } catch {
+      } catch (e) {
         // After the join the service closes: what the owner throws then reaches nobody
         if (d.over && who.role !== 'machine') d.open = false
-        else if (d.who === who) await end('lost', true)
+        else if (d.who === who) await end(e instanceof ServiceError && e.code === 'rate_limited' ? e.code : 'lost', true)
         return true
       }
       return true

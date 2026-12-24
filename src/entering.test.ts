@@ -953,14 +953,14 @@ test('what waited for another entry, on a disk that does not let it go, keeps th
 })
 
 test('a new computer joins a team whose log is longer than one connection may bring, and one that brings nothing ends the press', async () => {
-  for (const goesOn of [true, false]) {
+  for (const [goesOn, why] of [[true, 'lost'], [true, 'rate_limited'], [false, 'lost']] as const) {
     const { t, ana, g, c } = await acme(2)
     for (let i = 0; i < 14; i++) await t.rekey(ana)
     const { code } = await invitation(g, ana)
     let left = 0
     g.before = async (f) => {
       if (f.type === 'auth') left = goesOn || g.logins.length === 1 ? 3 : 0
-      if (f.type === 'log' && left-- <= 0) throw new ServiceError('lost')
+      if (f.type === 'log' && left-- <= 0) throw new ServiceError(why)
     }
     const joined = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
     await c.run(40)
@@ -1082,4 +1082,17 @@ test('records that lost their log are nobody\u2019s, and are not kept beside tho
   await c.run()
   assert.equal(press.how, 'in')
   assert.deepEqual(c.store.blob<any>('records').get().map((r: any) => r.record.payload), t.records.map((r) => r.payload))
+})
+
+test('a join made again that the service asks to wait: the connection ends with that wait', async () => {
+  const { t, ana, g, c } = await acme(2)
+  const { code } = await invitation(g, ana)
+  let appends = 0
+  g.before = async (f) => { if (f.type === 'append') throw new ServiceError(++appends === 1 ? 'internal' : 'rate_limited', 600) }
+  const joined = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  for (let n = 0; n < 12 && appends < 2; n++) await c.run(1)
+  assert.deepEqual([joined.how, appends, c.door.why], ['waiting', 2, 'rate_limited'])
+  g.before = async () => {}
+  await c.run(8)
+  isIn(c, t)
 })
