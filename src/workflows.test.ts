@@ -144,25 +144,44 @@ test('release.yml: check refuses a release unless orca-release exists and requir
   assert.deepEqual(perms, ['      contents: read', '      actions: read'])
 })
 
-test('release.yml: check refuses a release while the service has no address, and before the tag', () => {
+test('release.yml: no step or job goes on after a failure', () => {
+  assert.doesNotMatch(code(read('release.yml')).join('\n'), /continue-on-error/)
+})
+
+// One step of the check job, over a file as it is and as it may become: its exit code
+function gate(name: string, file: string): (text: string) => number | null {
   const check = job(read('release.yml'), 'check')
-  const start = check.indexOf('      - name: The service has an address')
-  assert.ok(start >= 0, 'the check job has the address step')
+  const start = check.indexOf('      - name: ' + name)
+  assert.ok(start >= 0, 'the check job has the step: ' + name)
+  // Before it the output is empty, and the step would never run
+  assert.ok(start > check.findIndex((l) => l.trim() === 'id: tag') && check.some((l) => l.trim() === 'id: tag'), 'it comes after the step it asks')
   const next = check.findIndex((l, i) => i > start && /^ {6}- /.test(l))
   const step = check.slice(start, next < 0 ? undefined : next)
   assert.ok(step.includes("        if: steps.tag.outputs.publish == 'true'"))
   const script = step.slice(step.indexOf('        run: |') + 1).map((l) => l.trim()).join('\n')
-  // The step itself, over the file as it is and as it may become
-  const exit = (service: string) => {
+  return (text) => {
     const dir = mkdtempSync(join(tmpdir(), 'acme-release-'))
     try {
       mkdirSync(join(dir, 'src'))
-      writeFileSync(join(dir, 'src', 'service.ts'), service)
+      writeFileSync(join(dir, 'src', file), text)
       return spawnSync('bash', ['-c', script], { cwd: dir }).status
     } finally {
       rmSync(dir, { recursive: true })
     }
   }
+}
+
+test('release.yml: check refuses a release while a sentence waits for the user', () => {
+  const exit = gate('Every sentence is approved', 'sentences.ts')
+  const now = readFileSync(join(ROOT, 'src', 'sentences.ts'), 'utf8')
+  const none = 'export const OPEN = [] as const'
+  assert.equal(exit(now), now.includes(none) ? 0 : 1)
+  assert.equal(exit(none + '\n'), 0)
+  for (const l of ['', '// ' + none, "export const OPEN = ['a'] as const", 'export const OPEN = [\n] as const']) assert.equal(exit(l + '\n'), 1, l)
+})
+
+test('release.yml: check refuses a release while the service has no address, and before the tag', () => {
+  const exit = gate('The service has an address', 'service.ts')
   const now = readFileSync(join(ROOT, 'src', 'service.ts'), 'utf8')
   const line = now.split('\n').find((l) => l.startsWith('export const SERVICE'))!
   const as = (l: string) => exit(now.replace(line, l))
@@ -170,6 +189,9 @@ test('release.yml: check refuses a release while the service has no address, and
   assert.equal(exit(now), now.includes(".invalid'\n") ? 1 : 0)
   for (const l of [
     "export const SERVICE: string = 'wss://craftar-communication.invalid'", "export const SERVICE: string = 'ws://service.acme.example'",
-    "export const SERVICE: string = ''", "// export const SERVICE: string = 'wss://service.acme.example'", '',
+    "export const SERVICE: string = 'wss://craftar-communication.invalid.'", "/*\nexport const SERVICE: string = 'wss://service.acme.example'\n*/\n" + line,
+    "export const SERVICE: string = 'wss://localhost'", "export const SERVICE: string = 'wss://..'", "export const SERVICE: string = ''", "// export const SERVICE: string = 'wss://service.acme.example'", '',
   ]) assert.equal(as(l), 1, l)
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
+  assert.equal(readme.includes('**The service is not open yet.**'), exit(now) === 1, 'the README says whether it is open')
 })

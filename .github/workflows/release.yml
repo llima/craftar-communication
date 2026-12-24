@@ -97,8 +97,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! grep -E "^export const SERVICE: string = 'wss://[a-z0-9.-]+'$" src/service.ts | grep -vq "\.invalid'"; then
+          line=$(grep "export const SERVICE" src/service.ts || true)
+          if ! [[ "$line" =~ ^export\ const\ SERVICE:\ string\ =\ \'wss://([a-z0-9-]+\.)+[a-z]+\'$ ]] || [[ "$line" == *.invalid\' ]]; then
             echo "src/service.ts has no address of the service yet: nothing to release"
+            exit 1
+          fi
+      # Words of the screen that the user has not approved yet are named there, and none is published.
+      - name: Every sentence is approved
+        if: steps.tag.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -qxF "export const OPEN = [] as const" src/sentences.ts; then
+            echo "src/sentences.ts names sentences that wait for the user: nothing to release"
             exit 1
           fi
       # The Orca the gate runs on is the one ci.yml pins, read from that file at the tested commit, so the two never differ.

@@ -6,7 +6,7 @@ let forTests: string | null = null
 
 /** `null` while there is no address: nothing is ever dialled */
 export function service(): string | null {
-  return forTests ?? (SERVICE.endsWith('.invalid') ? null : SERVICE)
+  return forTests ?? (/\.invalid\.?$/.test(SERVICE) ? null : SERVICE)
 }
 
 /** A server of the same computer, for a test, and no other */

@@ -1,6 +1,6 @@
 // Every sentence that the panel shows because of something the worker says, letter for letter as the user approved it
 // (Spec 69 section 4). A name that comes in is already `shown`. One that is still to be approved is `null`, and the panel
-// shows nothing in its place: `OPEN` names them, and nothing is published while it holds one.
+// shows nothing in its place: `OPEN` names them, and `release.yml` releases nothing while it holds one.
 
 import { Refused, type ErrorCode } from '../protocol/index'
 import type { Act } from './changes'
