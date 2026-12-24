@@ -405,7 +405,8 @@ test('read again, one that is gone far down leaves too, and the walk looks for a
   const again = async () => { await w.tab('Team'); await w.tab('History'); await settle(20) }
   await again()
   w.says('<90>', '<100>')
-  assert.ok(w.of('cc.gone').at(-1).rows.includes('m90 r90') && !w.of('cc.gone').at(-1).rows.includes('m190'))
+  const asked = w.of('cc.gone').map((i) => i.rows).join('\n')
+  assert.ok(asked.includes('m90 r90') && !asked.includes('m190'))
   gone.add('m90')
   await again()
   w.not('<90>')
@@ -416,4 +417,31 @@ test('read again, one that is gone far down leaves too, and the walk looks for a
   c.dispatch('scroll', true)
   await settle()
   assert.equal(w.of('cc.history').at(-1).before, 150)
+})
+
+test('a very long list is asked about in parts, and the last of them counts', async () => {
+  const one = (n: number) => sent({ conversation: 'c' + n, title: `<${n}>`, at: new Date(1e12 + n * 1e6).toISOString(), event: n, id: 'm' + n, receivedAt: 'r' } as object)
+  history((i) => {
+    const top = i.before ?? 2006
+    return top > 2001 ? { items: [one(top - 1)], before: top - 1, say: null } : { items: Array.from({ length: 1_500 }, (_, k) => one(2000 - k)), before: 400, say: null }
+  })
+  const answer = w.answer
+  let gone: string[] = []
+  w.answer = (name, i) => (name === 'cc.gone' ? { ids: gone.filter((id) => i.rows.split('\n').includes(`${id} r`)) } : answer(name, i))
+  await w.tab('History')
+  const c = w.place()
+  c.scrollHeight = 90_000
+  c.scrollTop = 89_900
+  c.dispatch('scroll', true)
+  await settle(20)
+  c.scrollTop = 0
+  w.says('<501>')
+  gone = ['m501']
+  await w.tab('Team')
+  await w.tab('History')
+  await settle(40)
+  const parts = w.of('cc.gone').map((i) => i.rows.split('\n').length)
+  assert.deepEqual(parts, [1_000, 500])
+  w.not('<501>')
+  w.says('<502>')
 })
