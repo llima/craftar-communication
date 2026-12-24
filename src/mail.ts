@@ -39,6 +39,8 @@ type Cursor = { at: number; start: number; passed: Record<string, number>; acks:
  * the ones that this computer missed were read, up to `to`. `lost`: the person's messages that nobody was known to have, and that
  * the history did not show yet. */
 type Redo = { repeat: string[]; from: number | null; to: number; lost: string[]; only?: boolean }
+/** `full`: something that arrives found no room in it */
+type Reading = { before: number | null; full: boolean }
 /** What the outbox keeps of one that the service lost */
 type Again = { to: string; conversation: string | null; title: string | null; text: string }
 /** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. `own`: this person's, deleted
@@ -100,7 +102,7 @@ export class Mail {
   /** Conversations whose earlier messages were asked for in this connection */
   private readonly looked = new Set<string>()
   /** The reading that follows a restore: the one that goes on, and how far back its history is */
-  private redoing: { before: number | null } | null = null
+  private redoing: Reading | null = null
 
   constructor(p: {
     team: Team; store: Store; deliveries: Deliveries; drafts: Drafts; ask: Connection['ask']; clock: TeamClock; arrived(i: Item): void
@@ -210,9 +212,9 @@ export class Mail {
   /** One part at a time, so that what comes meanwhile is not held. What a cut leaves, the next connection takes up. */
   private async again(): Promise<void> {
     if (!this.cursor?.redo) return
-    const mine = (this.redoing = { before: null })
-    // `live` is still of the connection before, until the next one is read
-    const goes = () => mine === this.redoing && this.live && !this.team.restoring() && this.team.out() === null && this.cursor?.of === this.team.known() && !!this.cursor?.redo
+    const mine = (this.redoing = { before: null, full: false })
+    // `live` is still of the connection before, until the next one is read, or as far as there is room for it
+    const goes = () => mine === this.redoing && (this.live || this.waitsForRoom) && !this.team.restoring() && this.team.out() === null && this.cursor?.of === this.team.known() && !!this.cursor?.redo
     const ends = () => { if (mine === this.redoing) this.redoing = null }
     const part = async () => {
       if (!goes()) return ends(), false
@@ -231,7 +233,7 @@ export class Mail {
     }
   }
 
-  private async part(redo: Redo, reading: { before: number | null }): Promise<void> {
+  private async part(redo: Redo, reading: Reading): Promise<void> {
     const cursor = this.cursor as Cursor
     const done = async (left: Redo | null) => {
       cursor.redo = left
@@ -253,15 +255,20 @@ export class Mail {
       return done({ ...redo, from: a.upTo >= redo.to ? null : a.upTo })
     }
     const { lowest, more } = await this.page(null, reading.before)
-    // What has no room is read again once there is: as with an event, no timer asks for it
-    if (this.waitsForRoom) throw new ServiceError('lost')
+    // What has no room is read again once there is: as with an event, no timer asks for it. What this person sent may be what
+    // holds it, and leaves only when the whole history said what the service has: until then its text may be here alone.
+    reading.full ||= this.waitsForRoom
+    const holds = (cursor.redo as Redo).lost.length > 0 || this.ownPinned().length > 0
+    if (reading.full && !holds) throw new ServiceError('lost')
     if (more) {
       reading.before = lowest
       return
     }
     for (const x of (cursor.redo as Redo).lost) {
-      if (!this.local(x)) continue
+      if (!this.local(x) && !this.store.table('outbox').get(x)) continue
       await this.notDelivered(x)
+      // Its text is kept there now: it gives its room to the next one's
+      if (this.store.messages.pinned(x)) await this.store.messages.unpin(x)
       this.ids.lost = { ...this.ids.lost, [x]: this.today() }
       this.dirty.add('ids')
     }
@@ -269,24 +276,17 @@ export class Mail {
     const { repeat: there } = cursor.redo as Redo
     // Before it is said to be done: what fails here is done again
     for (const id of this.ownPinned()) await this.unpin(id)
-    await done(there.length ? { repeat: there, from: null, to: redo.to, lost: [], only: true } : null)
+    if (!reading.full) return done(there.length ? { repeat: there, from: null, to: redo.to, lost: [], only: true } : null)
+    // There is room now: once more, for what had none
+    Object.assign(reading, { before: null, full: false })
+    this.roomAgain()
+    await done({ repeat: there, from: null, to: redo.to, lost: [] })
   }
 
-  /** This person's, which stay until the history says whether the service has them. The oldest first. */
+  /** This person's, which stay until the history says whether the service has them */
   private ownPinned(): string[] {
     const { messages } = this.store
-    return messages.newest().filter((k) => k.from === this.team.me().person && messages.pinned(k.id)).map((k) => k.id).reverse()
-  }
-
-  /** One that arrives. This person's own give way to it. */
-  private async arrives(...one: Parameters<Mail['asKept']>): Promise<boolean> {
-    const own = this.ownPinned()
-    while (!(await this.keep(...one, true))) {
-      const id = own.shift()
-      if (id === undefined) return false
-      await this.store.messages.unpin(id)
-    }
-    return true
+    return messages.newest().filter((k) => k.from === this.team.me().person && messages.pinned(k.id)).map((k) => k.id)
   }
 
   /** The service has it, whoever sent it there */
@@ -671,7 +671,13 @@ export class Mail {
     for (let n = 1; ; n++) {
       const before = this.cursor.at
       const a = await this.ask({ type: 'sync', after: before }, 'events')
-      if (!(await this.take(a.events, a.upTo))) return this.waitsForRoom ? this.afterFull() : undefined
+      if (!(await this.take(a.events, a.upTo))) {
+        if (!this.waitsForRoom) return
+        await this.afterFull()
+        // What this person sent may hold the room, until the history is read
+        if (!this.redoing) void this.again()
+        return
+      }
       if (!a.more) break
       if (this.cursor.at <= before || n === MOST_PAGES) throw new ServiceError('lost')
     }
@@ -763,8 +769,7 @@ export class Mail {
     if (typeof content === 'string' && content !== 'no_key') return this.refuse(event, content, wire)
     if (!this.expired(receivedAt)) {
       const news = !mine && this.isRecent(m)
-      const kept = news ? await this.arrives(m, wire, event, receivedAt, null) : await this.keep(m, wire, event, receivedAt, null, false)
-      if (!kept) return !(this.waitsForRoom = true)
+      if (!(await this.keep(m, wire, event, receivedAt, null, news))) return !(this.waitsForRoom = true)
     }
     // The writer is not told that one arrived which is not here
     if (content !== 'no_key') this.received(m.id, !mine && this.store.messages.get(m.id) !== null)
@@ -962,14 +967,13 @@ export class Mail {
     // Not when its computer left the team: a service that was tampered with could bring in what that one signs now.
     const mine = m.from.person === this.team.me().person
     const news = !!this.cursor?.redo && !this.cursor.redo.only && !mine && i.deliveredAt === null && !this.isKnown(m.id) && this.isRecent(m) && this.isIn(m.from.machine)
-    if (!news) await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, false)
-    else if (!(await this.arrives(m, i.message, i.event, i.receivedAt, i.deliveredAt))) return void (this.waitsForRoom = true)
+    if (!(await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, news)) && news) return void (this.waitsForRoom = true)
     if (!this.store.messages.get(m.id)) {
       // Shown here, though not kept: it is not new later
       if (!mine && this.isRecent(m)) this.received(m.id, false)
       return this.remember(m, i)
     }
-    if (content !== 'no_key') this.received(m.id, !mine && i.deliveredAt === null)
+    if (content !== 'no_key' || (!mine && i.deliveredAt !== null)) this.received(m.id, !mine && i.deliveredAt === null)
   }
 
   /** For as long as the plugin runs, the last ones asked for */

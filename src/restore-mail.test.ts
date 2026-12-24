@@ -1089,7 +1089,25 @@ test('a message that was not delivered and left the disk ends with the retention
   assert.deepEqual([back(p), p.store.table('outbox').all(), p.mail.isLost(id)], [[], [], false])
 })
 
-test('what this person sent gives way to what arrives, and is never something to hand over', async () => {
+/** `history` fails until it is told to answer */
+function noHistory(a: Acme): () => void {
+  let broken = true
+  a.s.before = async (f) => { if (f.type === 'history' && broken) throw new ServiceError('internal') }
+  return () => {
+    broken = false
+    a.p.timers.splice(0).forEach((run) => run())
+  }
+}
+/** Its timers too */
+async function ends(p: Plugin): Promise<void> {
+  for (let n = 0; n < 1_500 && redo(p) !== null; n++) {
+    if (n % 25 === 24) p.timers.splice(0).forEach((run) => run())
+    await soon(2)
+  }
+  await over(p)
+}
+
+test('what this person sent leaves its room to what arrives once the history says that it is there, and is never something to hand over', async () => {
   const a = await acme()
   const { p, s, t, ana, ben } = a
   await p.connect()
@@ -1097,20 +1115,70 @@ test('what this person sent gives way to what arrives, and is never something to
   const m = await write(t, ben, ana.person)
   s.message(m)
   const r = await restored(a, s.next() - 1)
-  let broken = true
-  s.before = async (f) => { if (f.type === 'history' && broken) throw new ServiceError('internal') }
+  const answers = noHistory(a)
   await p.connect(r.incarnation)
   await soon(20)
   assert.deepEqual(p.mail.toHand(), [])
-  // One that arrives now has its room
   const live = await write(t, ben, ana.person, { text: 'y'.repeat(32_000) })
   await p.mail.event(s.message(live) as never)
-  assert.deepEqual(p.mail.toHand().map((i) => i.id), [live.id])
-  broken = false
-  p.timers.splice(0).forEach((run) => run())
-  await over(p)
+  answers()
+  await ends(p)
   assert.deepEqual(new Set(p.mail.toHand().map((i) => i.id)), new Set([m.id, live.id]))
   assert.deepEqual(p.store.messages.newest().filter((k) => k.from === ana.person && p.store.messages.pinned(k.id)), [])
+})
+
+test('a text that the service lost is never dropped here for what arrives, before anybody knew that it was lost', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  await p.connect()
+  const event = s.next() - 1
+  const ids: string[] = []
+  for (let n = 0; n < 3; n++) ids.push(await sends(a, p, ben.person, 'lost ' + n))
+  const r = await restored(a, event)
+  const answers = noHistory(a)
+  await p.connect(r.incarnation)
+  await soon(20)
+  for (const many of [46, 25]) {
+    for (let n = 0; n < many; n++) await p.mail.event(s.message(await write(t, ben, ana.person, { text: 'y'.repeat(32_000) })) as never)
+    for (const i of p.mail.toHand()) await p.mail.aside(i.id)
+    await soon(20)
+  }
+  answers()
+  await ends(p)
+  assert.deepEqual(new Set(back(p).map(([x]) => x)), new Set(ids))
+})
+
+for (const arrive of [0, 10]) test(`many long texts that the service lost go back to the person as there is room, and none is dropped, with ${arrive} that arrive`, async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  await p.connect()
+  const event = s.next() - 1
+  const ids: string[] = []
+  for (let n = 0; n < 40; n++) ids.push(await sends(a, p, ben.person, String(n).padEnd(32_000, 'x')))
+  const r = await restored(a, event)
+  const answers = noHistory(a)
+  await p.connect(r.incarnation)
+  await soon(20)
+  const come: string[] = []
+  for (let n = 0; n < arrive; n++) {
+    const m = await write(t, ben, ana.person, { text: 'y'.repeat(32_000) })
+    come.push(m.id)
+    await p.mail.event(s.message(m) as never)
+  }
+  answers()
+  const said = new Set<string>()
+  // The person writes each one again, or lets it go
+  for (let n = 0; n < 60 && (redo(p) !== null || back(p).length); n++) {
+    p.timers.splice(0).forEach((run) => run())
+    await soon(30)
+    for (const [id] of back(p)) {
+      said.add(id as string)
+      await p.outbox.discard(id as string)
+    }
+    for (const x of ids) assert.ok(said.has(x) || p.mail.item(x), 'neither here nor said')
+  }
+  await ends(p)
+  assert.deepEqual([said, new Set(p.mail.toHand().map((i) => i.id))], [new Set(ids), new Set(come)])
 })
 
 test('a disk that fails as the reading ends leaves no message of this person kept for ever', async () => {
@@ -1186,4 +1254,44 @@ test('one too old for this computer to know whether it saw it is history only af
   await p.connect(r.incarnation)
   await over(p)
   assert.deepEqual([p.mail.item(old.id)?.id, p.news, p.mail.toHand()], [old.id, [], []])
+})
+
+test('one shown here before its key came is not new after a restore, though the disk let go of it', async () => {
+  const a = await acme()
+  const { s, t, ana, ben } = a
+  for (let n = 0; n < 70; n++) {
+    const m = await write(t, ben, ana.person, { text: 'x'.repeat(32_000) })
+    s.message(m)
+    s.delivered.set(m.id, '2026-01-01T00:00:00.000Z')
+  }
+  const q = await second(a)
+  assert.ok(q.mail.all().some((i) => i.key === 'no_key'))
+  const r = await restored(a, s.next() - 1)
+  s.delivered.clear()
+  await q.connect(r.incarnation)
+  await over(q)
+  assert.deepEqual([q.news.length, q.mail.toHand().length], [0, 0])
+})
+
+test('a stop between two texts that go back to the person: the first one, which left its room, is still said', async () => {
+  const a = await acme()
+  const { p, s, ben } = a
+  const event = s.next() - 1
+  const ids = [await sends(a, p, ben.person, 'one'), await sends(a, p, ben.person, 'two')]
+  const r = await restored(a, event)
+  const mail = p.mail as unknown as { notDelivered(id: string): Promise<void> }
+  const real = mail.notDelivered
+  const given: string[] = []
+  mail.notDelivered = async (id) => {
+    if (given.push(id) > 1) throw new StoreFailed()
+    return real(id)
+  }
+  await p.connect(r.incarnation)
+  await soon(30)
+  assert.equal(given.length, 2)
+  await p.store.messages.remove(given[0])
+  const q = await p.again()
+  await q.connect(r.incarnation)
+  await over(q)
+  assert.deepEqual(new Set(back(q).map(([x]) => x)), new Set(ids))
 })
