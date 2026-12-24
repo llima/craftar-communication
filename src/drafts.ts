@@ -22,6 +22,8 @@ const MAX_DRAFTS = 20
 export class Drafts {
   private table: Table<Draft>
   private now: () => number
+  /** What was sent keeps a copy of a text a little longer than its draft: it goes first, or a discarded text could still leave */
+  before: (d: Draft) => Promise<void> = async () => {}
 
   constructor(table: Table<Draft>, now: () => number) {
     this.table = table
@@ -61,6 +63,8 @@ export class Drafts {
   }
 
   async discard(id: string): Promise<void> {
+    const d = this.table.get(id)
+    if (d) await this.before(d)
     await this.table.remove(id)
   }
 }

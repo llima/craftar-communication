@@ -63,6 +63,8 @@ export class Outbox {
   private readonly moves = new Queue()
   /** Drafts again, and still to be taken out of here */
   private readonly over = new Set<string>()
+  /** As they were before a try that did not leave, where the disk still says that it did */
+  private readonly unsent = new Map<string, Kept>()
   private due = false
 
   constructor(p: { team: Team; mail: Mail; vault: Vault; store: Store; drafts: Drafts; ask: Connection['ask']; clock: TeamClock; connected(): boolean; after(ms: number, run: () => void): void }) {
@@ -74,6 +76,8 @@ export class Outbox {
     this.clock = p.clock
     this.connected = p.connected
     this.after = p.after
+    // Not one of the moves: they discard drafts too
+    this.drafts.before = (d) => this.takeOut(d)
     this.table = p.store.table('outbox')
     this.returned = p.store.table('returned')
     this.origins = p.store.table('origins')
@@ -98,6 +102,8 @@ export class Outbox {
       if (until && Date.parse(until) > this.now()) throw new ServiceError('rate_limited')
       const { id, to, inReplyTo, origin } = d
       const pressedAt = Math.max(this.now(), d.at + 1, ...this.table.all().map((l) => l.pressedAt + 1))
+      // The row that it came back from. One of the same id is replaced.
+      await this.takeOut(d, id)
       await this.table.put(id, { id, to, conversation: d.conversation ?? newId(), inReplyTo, title, text, origin, pressedAt, tried: false, wire: null, next: null, unconfirmed: false })
       this.over.delete(id)
       // Kept from here on: a draft that stays is taken out before the message leaves
@@ -132,7 +138,7 @@ export class Outbox {
   }
 
   waiting(): Leaving[] {
-    return this.inOrder().filter((l) => !l.unconfirmed && !this.over.has(l.id)).map(({ wire: _, next: __, unconfirmed: ___, ...l }) => l)
+    return this.inOrder().filter((l) => !l.unconfirmed && !this.over.has(l.id) && !this.came(l)).map(({ wire: _, next: __, unconfirmed: ___, ...l }) => l)
   }
 
   /** What came back, until it is sent again or discarded */
@@ -198,7 +204,7 @@ export class Outbox {
   }
 
   private wake(): void {
-    if (this.due || !this.connected() || !this.waiting().length) return
+    if (this.due || !this.connected() || !(this.waiting().length || this.over.size)) return
     this.due = true
     this.after(AGAIN_MS, () => {
       this.due = false
@@ -211,16 +217,38 @@ export class Outbox {
     return this.moves.run(async () => {
       const l = this.table.get(id)
       if (!l) return null
-      const draft = this.drafts.get(id)
-      if (this.over.has(id) || (l.next && this.drafts.get(l.next)) || (draft && draft.at >= l.pressedAt)) {
+      const draft = [id, l.next ?? id].map((x) => this.drafts.get(x)).find((d) => d && this.replaces(d, l))
+      if (draft || this.over.has(id)) {
         this.over.add(id)
         await this.table.remove(id)
         this.over.delete(id)
         return null
       }
-      if (draft) await this.drafts.discard(id)
-      return l
+      if (this.drafts.get(id)) await this.drafts.discard(id)
+      const before = this.unsent.get(id)
+      if (!before) return l
+      await this.table.put(id, before)
+      this.unsent.delete(id)
+      return before
     })
+  }
+
+  /** Whether that draft is where the text of the row went */
+  private replaces(d: Draft, l: Kept): boolean {
+    return d.id === l.next || (d.id === l.id && d.at >= l.pressedAt)
+  }
+
+  private async takeOut(d: Draft, but?: string): Promise<void> {
+    for (const l of this.table.all()) {
+      if (l.id === but || !this.replaces(d, l)) continue
+      await this.table.remove(l.id)
+      this.over.delete(l.id)
+    }
+  }
+
+  /** Its own event brought it: it is a message of the conversation now */
+  private came(l: Kept): boolean {
+    return l.tried && this.mail.item(l.id)?.mine === true
   }
 
   /** Its text is a draft again. A write that fails is made again before anything leaves. */
@@ -239,7 +267,7 @@ export class Outbox {
   private async one(l: Kept): Promise<'done' | 'wait' | 'busy' | 'again'> {
     const state = this.team.state()
     if (!state || !this.open(state)) return 'wait'
-    if (l.tried && this.mail.item(l.id)?.mine) {
+    if (this.came(l)) {
       await this.table.remove(l.id)
       return 'done'
     }
@@ -258,7 +286,9 @@ export class Outbox {
       if (!taken) return 'done'
       if (!this.open(state)) {
         // It did not leave
+        this.unsent.set(l.id, l)
         await this.table.put(l.id, l)
+        this.unsent.delete(l.id)
         return 'again'
       }
     }

@@ -586,9 +586,9 @@ test('a cancel, a press or a return whose last write fails is ended before anyth
   assert.deepEqual([ids(p.drafts.all()), p.outbox.waiting()], [[d.id], []])
   p.time.connected = true
   await p.outbox.run().catch(() => {})
-  await p.drafts.discard(d.id)
-  await p.outbox.run().catch(() => {})
+  await assert.rejects(p.drafts.discard(d.id), StoreFailed)
   no('delete', null)
+  await p.drafts.discard(d.id)
   await p.outbox.run()
   assert.deepEqual([sends(s), p.outbox.waiting()], [[], []])
   // Pressed: it leaves only once its draft is gone
@@ -606,8 +606,8 @@ test('a cancel, a press or a return whose last write fails is ended before anyth
   await press(p, ben.person, 'three')
   await p.outbox.run().catch(() => {})
   refuse(s, null)
-  await p.drafts.discard(p.outbox.back()[0].draft.id)
   no('delete', null)
+  await p.drafts.discard(p.outbox.back()[0].draft.id)
   const n = sends(s).length
   await p.outbox.run()
   assert.deepEqual([sends(s).length, p.outbox.waiting()], [n, []])
@@ -698,7 +698,9 @@ test('one that the service cannot take holds those to the same person only, and 
   s.before = async () => {}
   assert.equal(p.timers.length, 1)
   p.timers.shift()!()
-  await soon()
+  // After the run that it started
+  await soon(0)
+  await p.outbox.run()
   assert.deepEqual([p.outbox.waiting(), p.timers.length], [[], 0])
 })
 
@@ -779,4 +781,160 @@ test('a press leaves by itself while connected', async () => {
   await press(p, ben.person)
   await soon(30)
   assert.equal(sends(s).length, 1)
+})
+
+const noRemoval = (p: Plugin, on: boolean, times = Infinity) => {
+  p.disk.instead = (m: string, key: string) => (on && m === 'delete' && key.startsWith('outbox/') && times-- > 0 ? new HostSays('action_failed') : null)
+}
+
+test('cancelled or refused, then discarded: it is not sent, also when its row stayed and Orca restarted', async () => {
+  for (const how of ['cancel', 'forbidden', 'erased'] as const) {
+    const { t, ana, ben, s, p } = await acme()
+    const m = await write(t, ben, ana.person)
+    await p.mail.event(s.message(m))
+    p.time.connected = false
+    const d = await press(p, ben.person, 'x', how === 'erased' ? { conversation: m.conversation, inReplyTo: m.id, title: null } : {})
+    await p.outbox.run()
+    noRemoval(p, true)
+    if (how === 'forbidden') {
+      p.time.connected = true
+      refuse(s, 'forbidden')
+      await p.outbox.run().catch(() => {})
+      refuse(s, null)
+    } else assert.equal(await p.outbox.cancel(d.id), true)
+    const [back] = p.drafts.all()
+    // Its row goes first: a discard that cannot be whole is none
+    await assert.rejects(p.drafts.discard(back.id), StoreFailed)
+    assert.deepEqual(ids(p.drafts.all()), [back.id])
+    noRemoval(p, false)
+    if (how === 'erased') await p.mail.event(s.event({ kind: 'deleted', id: m.id }) as P.TeamEvent)
+    else await p.drafts.discard(back.id)
+    const q = await p.again({ data: new Map(p.data), time: { ms: 0, connected: true } })
+    await q.outbox.restart()
+    await q.resume()
+    await q.outbox.run()
+    assert.deepEqual([sends(s).length, q.outbox.waiting(), q.drafts.all()], [0, [], []], how)
+  }
+})
+
+test('refused, pressed again and stopped there: one message, with the words of the second press', async () => {
+  const { ben, s, p } = await acme()
+  refuse(s, 'stale_epoch')
+  await press(p, ben.person, 'one')
+  await p.outbox.run()
+  refuse(s, 'forbidden')
+  noRemoval(p, true)
+  await p.outbox.run().catch(() => {})
+  p.time.connected = false
+  const [{ draft: back }] = p.outbox.back()
+  await assert.rejects(p.outbox.press(back, 'two'), StoreFailed)
+  noRemoval(p, false)
+  assert.equal(await p.outbox.press(back, 'two'), true)
+  refuse(s, null)
+  const q = await p.again({ data: new Map(p.data), time: { ms: 0, connected: true } })
+  await q.outbox.restart()
+  await q.resume()
+  await q.outbox.run()
+  assert.deepEqual(await Promise.all(sends(s).map(async (w) => (await read(s, ben, w)).text)), ['two'])
+})
+
+test('a row that stayed is taken out by itself', async () => {
+  const { ben, p } = await acme()
+  p.time.connected = false
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  noRemoval(p, true)
+  await p.outbox.cancel(d.id)
+  p.time.connected = true
+  await p.outbox.run().catch(() => {})
+  noRemoval(p, false)
+  for (let i = 0; i < 2; i++) {
+    assert.equal(p.timers.length, 1, 'a second time too')
+    p.timers.shift()!()
+    if (!i) noRemoval(p, true)
+    await soon(0)
+    await p.outbox.run().catch(() => {})
+    noRemoval(p, false)
+  }
+  assert.deepEqual([p.store.table('outbox').all(), p.timers.length], [[], 0])
+})
+
+test('stopped right before the frame, and the disk cannot say so: those bytes never leave', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  p.time.connected = false
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  p.time.connected = true
+  const table = p.store.table('outbox')
+  const put = table.put
+  let n = 0
+  table.put = async (...a: Parameters<typeof put>) => {
+    if (++n === 2) throw new StoreFailed()
+    const kept = await put.apply(table, a)
+    if (n === 1) await p.team.record(await t.remove(ana, { persons: [ben.person] }))
+    return kept
+  }
+  await p.outbox.run().catch(() => {})
+  await p.outbox.run()
+  assert.deepEqual([sends(s), p.outbox.back().map((b) => [b.draft.id, b.why])], [[], [[d.id, 'recipient_left']]])
+})
+
+test('one that came by its own event is not shown as waiting too, and a deleted team makes it wait', async () => {
+  const { ben, s, p } = await acme()
+  refuse(s, 'team_deleted')
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  assert.deepEqual([ids(p.outbox.waiting()), p.outbox.back()], [[d.id], []])
+  refuse(s, null)
+  s.before = async (f) => {
+    if (f.type !== 'send') return
+    s.before = async () => {}
+    await s.ask(f)
+    throw new ServiceError('lost')
+  }
+  await p.outbox.run()
+  await p.mail.event(s.events.at(-1)!)
+  assert.deepEqual([p.mail.item(d.id)?.sent, p.outbox.waiting()], ['sent', []])
+})
+
+test('a try that did not leave, then one that did: from then on there is no cancel', async () => {
+  for (const fails of [false, true]) {
+    const { ben, s, p } = await acme()
+    p.time.connected = false
+    const d = await press(p, ben.person)
+    await p.outbox.run()
+    p.time.connected = true
+    const table = p.store.table('outbox')
+    const put = table.put
+    let n = 0
+    table.put = async (...a: Parameters<typeof put>) => {
+      if (++n === 2 && fails) throw new StoreFailed()
+      const kept = await put.apply(table, a)
+      if (n === 1) p.hello()
+      return kept
+    }
+    await p.outbox.run().catch(() => {})
+    assert.equal(sends(s).length, 0)
+    await p.resume()
+    const left = new Set<string>()
+    s.before = async (f) => { if (f.type === 'send') { left.add(f.message.payload); throw new ServiceError('lost') } }
+    await p.outbox.run()
+    await p.outbox.run()
+    assert.equal(left.size, 1, 'the same bytes')
+    assert.deepEqual([p.outbox.waiting()[0].tried, await p.outbox.cancel(d.id)], [true, false], String(fails))
+  }
+})
+
+test('once a row that stayed went with its draft, nothing is due', async () => {
+  const { ben, p } = await acme()
+  p.time.connected = false
+  const d = await press(p, ben.person)
+  await p.outbox.run()
+  noRemoval(p, true)
+  await p.outbox.cancel(d.id)
+  noRemoval(p, false)
+  await p.drafts.discard(d.id)
+  p.time.connected = true
+  await p.outbox.run()
+  assert.equal(p.timers.length, 0)
 })
