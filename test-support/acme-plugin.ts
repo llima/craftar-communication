@@ -31,10 +31,11 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   const connected = () => time.connected !== false
   const store = new Store(disk.api, vault, (e) => said.push(e))
   if ((await vault.open((await store.look()) === 'sealed')) === 'none')
-    await vault.create({ v: 1, team: s.team.state.team, machine: { id: m.id, sign: m.sign, box: m.box }, storage: P.toB64(P.randomBytes(32)) })
+    await vault.create({ v: 1, epochs: 0, team: s.team.state.team, machine: { id: m.id, sign: m.sign, box: m.box }, storage: P.toB64(P.randomBytes(32)) })
   await store.open()
   const clock = new TeamClock(store.blob<string>('clock'), () => time.ms)
   const team = new Team({ vault, store, ask: s.ask, clock, connected })
+  await team.load()
   const now = () => Date.parse(clock.atLeast() ?? AT)
   let mail!: Mail
   const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, async () => ({ answered: true, open: true, agent: 'claude', session: 's' }), (id) => mail.handed(id))

@@ -21,11 +21,12 @@ async function plugin(acme: AcmeTeam, m: Machine, data = new Map<string, string>
   const vault = new Vault(secrets.api, secrets.protection)
   const store = new Store(disk.api, vault, () => {})
   if ((await vault.open((await store.look()) === 'sealed')) === 'none')
-    await vault.create({ v: 1, team: acme.state.team, machine: { id: m.id, sign: m.sign, box: m.box }, storage: P.toB64(P.randomBytes(32)) })
+    await vault.create({ v: 1, epochs: 0, team: acme.state.team, machine: { id: m.id, sign: m.sign, box: m.box }, storage: P.toB64(P.randomBytes(32)) })
   await store.open()
   const time = { ms: 0, connected: true }
   const clock = new TeamClock(store.blob<string>('clock'), () => time.ms)
   const team = new Team({ vault, store, ask: s.ask, clock, connected: () => time.connected })
+  await team.load()
   const h = hello()
   clock.hello(h.time)
   team.hello(h)
@@ -459,7 +460,7 @@ test('records are kept for 30 days and while there is room, the last ones, with 
   // Three large ones: the last records that fit
   const kept = p.store.blob<object[]>('records')
   await kept.put([5, 6, 7].map((seq) => ({ seq, record: { payload: 'x'.repeat(400_000), sig: '' }, at: p.clock.atLeast() })))
-  p.team.load()
+  await p.team.load()
   await p.team.record(await t.add('settings', ana, { retentionDays: 34 }))
   assert.deepEqual(records(p), [6, 7, 8])
 })
@@ -473,10 +474,10 @@ test('with no team in this computer there is no log, and an answer before any he
   await assert.rejects(p.team.append(async () => assert.fail()), { code: 'lost' })
   // Opened, or erased, after the team was made
   await p.team.catchUp()
-  none.load()
+  await none.load()
   assert.equal(none.state()?.seq, 3)
   await p.store.erase(async () => {})
-  none.load()
+  await none.load()
   assert.equal(none.state(), null)
 })
 
@@ -544,7 +545,8 @@ test('keys that come while a record is taken are not lost', async () => {
   await q.team.keys.add([null, P.toB64(t.keys[1])])
   q.service.instead = async (f) => (f.type === 'log' ? { type: 'records', n: 1, records: t.records.slice(0, 1), more: false } : null)
   await q.team.catchUp()
-  assert.deepEqual([q.team.key(1), q.team.key(2)], t.keys)
+  assert.deepEqual([q.team.key(1), q.team.key(2)], [t.keys[0], null], 'it opens nothing before its epoch is there')
+  assert.deepEqual(q.team.keys.all(), t.keys.map(P.toB64))
   // With no new key they are left alone
   const wrote = () => q.disk.writes.filter((k) => k.startsWith('keys/')).length
   const writes = wrote()
@@ -699,7 +701,7 @@ test('after a record that nobody here can read, the next ones are not taken', as
   assert.deepEqual(kinds(q.team), ['update'])
   t.records = t.records.slice(0, 3)
   await p.team.catchUp()
-  p.team.load()
+  await p.team.load()
   assert.deepEqual([kinds(p.team), p.team.state()?.seq, p.team.following()], [[], 3, false])
 })
 
@@ -765,7 +767,7 @@ test('told that it is out and cut at once: the warning is there, and goes when t
   await q.team.catchUp()
   await q.team.refused('team_deleted')
   assert.deepEqual(kinds(q.team), ['unproved'])
-  q.team.load()
+  await q.team.load()
   assert.deepEqual(kinds(q.team), [])
 })
 
@@ -865,7 +867,7 @@ test('a later reading with no head of its own does not forget the one that ready
   await p.team.catchUp(t.state.seq)
   await p.team.catchUp(t.state.seq + 1).catch(() => {})
   assert.equal(p.team.following(), false)
-  p.team.load()
+  await p.team.load()
   await p.team.catchUp().catch(() => {})
   assert.equal((p.team as any).head, t.state.seq + 1)
 })
@@ -885,11 +887,11 @@ test('a key that did not open is told until dismissed, also once an owner repair
   await p.team.catchUp()
   const told = [{ kind: 'bad_key', person: ben.person, seq, repaired: true }]
   assert.deepEqual(p.team.warnings(), told)
-  p.team.load()
+  await p.team.load()
   assert.deepEqual(p.team.warnings(), told)
   await p.team.dismiss(told[0] as any)
   assert.deepEqual(p.team.warnings(), [])
-  p.team.load()
+  await p.team.load()
   assert.deepEqual(p.team.warnings(), [])
   // One made before this computer came, or that leaves it out, is nobody's fault
   const cat = await t.join(ana, 'Cat', await newMachine())
@@ -959,4 +961,113 @@ test('a service that shows another past gives no key back, and one that did not 
   await q.team.catchUp()
   assert.deepEqual([q.team.key(1), q.team.key(2)], [t.keys[0], null])
   assert.deepEqual(q.team.warnings(), [{ kind: 'bad_key', person: ben.person, seq }])
+})
+
+const isKey = (k: string) => k.startsWith('keys/')
+
+test('an old disk and a service that hides a removal: the log is behind what this computer had, and nothing leaves', async () => {
+  for (const names of [/^(log|records|keys)\//, /^(log|records)\//]) {
+    const { t, ana, ben } = await acme()
+    const p = await plugin(t, ana)
+    await p.team.catchUp()
+    const old = [...p.data].filter(([k]) => names.test(k))
+    const before = t.records.slice()
+    const r = await t.remove(ana, { persons: [ben.person] })
+    await p.team.record(r)
+    assert.equal(p.team.state()?.epochs.length, 2)
+    for (const k of [...p.data.keys()]) if (names.test(k)) p.data.delete(k)
+    for (const [k, v] of old) p.data.set(k, v)
+    const q = await p.again()
+    q.service.instead = async (f) => (f.type === 'log' ? { type: 'records', n: 1, records: before.slice(f.after), more: false } : null)
+    await q.team.catchUp()
+    assert.deepEqual([q.team.following(), kinds(q.team)], [false, ['bad_log']])
+    await assert.rejects(q.team.append(async () => assert.fail()), { code: 'lost' })
+    // The whole log ends it
+    q.service.instead = async () => null
+    await q.team.catchUp()
+    assert.deepEqual([q.team.following(), q.team.warnings(), q.team.key(2)], [true, [], t.keys[1]])
+  }
+})
+
+test('a key asked for again is taken from the very record that was verified, and nothing leaves until it is here', async () => {
+  const { t, ana, ben } = await acme()
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  await p.team.record(await t.remove(ana, { persons: [ben.person] }))
+  for (const k of [...p.data.keys()].filter(isKey)) p.data.delete(k)
+  const q = await p.again()
+  // Same place, another epoch: its key is one that the service knows
+  const planted = P.randomBytes(32)
+  const own = t.state.machines.find((m) => m.id === ana.id)!
+  let times = 0
+  q.service.instead = async (f) => {
+    if (f.type !== 'log' || f.after !== 0) return null
+    times++
+    const records = await Promise.all(t.records.map(async (r) => {
+      const { record } = await P.readRecord(r)
+      if (!('epoch' in record) || record.type === 'genesis') return r
+      const epoch = await P.makeEpoch({ team: t.state.team, number: 2, key: planted, keys: [t.keys[0]], recoveryBox: t.state.recoveryKeys.box, random: P.randomBytes, machines: [{ id: own.id, box: own.box }] })
+      return { ...r, payload: P.toB64(P.utf8(JSON.stringify({ ...record, epoch }))) }
+    }))
+    return { type: 'records', n: 1, records, more: false }
+  }
+  await q.team.catchUp().catch(() => {})
+  assert.ok(times > 0)
+  assert.deepEqual([q.team.key(1), q.team.key(2), q.team.following()], [null, null, false])
+  await assert.rejects(q.team.append(async () => assert.fail()))
+  // The next thing that needs it asks again
+  q.service.instead = async () => null
+  await q.team.append(async () => { throw new P.Refused('invalid', 'enough') }).catch(() => {})
+  assert.deepEqual([q.team.key(1), q.team.key(2), q.team.following()], [t.keys[0], t.keys[1], true])
+})
+
+test('a key that is not of its epoch opens nothing: it is as one that is missing, and the right one comes back', async () => {
+  const { t, ana } = await acme()
+  const p = await plugin(t, ana)
+  // Left by an entry that was given up, on the same computer
+  await p.team.keys.add([P.toB64(P.randomBytes(32))])
+  const old = [...p.data].filter(([k]) => isKey(k))
+  await p.team.catchUp()
+  assert.deepEqual(p.team.key(1), t.keys[0])
+  for (const k of [...p.data.keys()].filter(isKey)) p.data.delete(k)
+  for (const [k, v] of old) p.data.set(k, v)
+  const q = await p.again()
+  assert.deepEqual([q.team.key(1), q.team.warnings()], [null, []])
+  await q.team.catchUp()
+  assert.deepEqual([q.team.key(1), q.team.warnings(), q.team.following()], [t.keys[0], [], true])
+  assert.deepEqual((await p.again()).team.key(1), t.keys[0])
+})
+
+test('the head of the keys lost, older, broken or late: every key that a whole part has is still there', async () => {
+  for (const how of ['lost', 'older', 'broken', 'late'] as const) {
+    const { t, ana } = await acme()
+    await t.rekey(ana)
+    const cat = await t.join(ana, 'Cat', await newMachine())
+    const p = await plugin(t, cat)
+    // The first two came with its invitation, and are nowhere else
+    await p.team.keys.add(t.keys.map(P.toB64))
+    await p.team.catchUp()
+    const head = p.data.get('keys/0')!
+    const r = await t.rekey(ana)
+    let land = () => {}
+    if (how === 'late') {
+      p.disk.late = (m, k) => (m === 'set' && k === 'keys/0' ? new Promise<void>((x) => { land = x }) : null)
+      void p.team.record(r).catch(() => {})
+      for (let i = 0; i < 30; i++) await pause()
+    } else await p.team.record(r)
+    if (how === 'lost') p.data.delete('keys/0')
+    if (how === 'older') p.data.set('keys/0', head)
+    if (how === 'broken') p.data.set('keys/0', '"v1.AAAA"')
+    let q = await p.again()
+    if (how === 'late') {
+      land()
+      for (let i = 0; i < 20; i++) await pause()
+      q = await p.again()
+    }
+    await q.team.catchUp()
+    assert.deepEqual([1, 2, 3].map((n) => q.team.key(n)), t.keys, how)
+    const x = await q.again()
+    assert.deepEqual([1, 2, 3].map((n) => x.team.key(n)), t.keys, how + ', at the next start')
+    assert.deepEqual(q.team.warnings(), [], how)
+  }
 })

@@ -17,7 +17,7 @@ async function setup(data = new Map<string, string>(), secrets = fakeSecrets()) 
   const said: string[] = []
   const store = new Store(disk.api, vault, (e) => said.push(e))
   if ((await vault.open((await store.look()) === 'sealed')) === 'none')
-    await vault.create({ v: 1, team: 't1', machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
+    await vault.create({ v: 1, epochs: 0, team: 't1', machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
   await store.open()
   return { disk: disk.w, data, secrets, vault, store, said, again: () => setup(data, secrets) }
 }
@@ -323,7 +323,7 @@ test('the cards before a team are kept in memory, and what Set up did is in clea
   assert.deepEqual(await store.setup.load(), record)
   assert.equal(await store.look(), 'nothing')
   await vault.open(false)
-  await vault.create({ v: 1, team: null, machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
+  await vault.create({ v: 1, epochs: 0, team: null, machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
   await store.open()
   assert.equal(store.cards.get().setup, true)
   await store.table('drafts').put('a', 1)
@@ -764,7 +764,7 @@ test('a team made after an erase that did not end is not erased by the next star
   await s.store.table('drafts').put('a', 1)
   s.disk.instead = (method, key) => (method === 'delete' && key === 'erasing' ? new HostSays('action_failed') : null)
   await assert.rejects(s.store.erase(() => s.vault.erase()), StoreFailed)
-  await assert.rejects(s.vault.create({ v: 1, team: 't2', machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() }), StoreFailed)
+  await assert.rejects(s.vault.create({ v: 1, epochs: 0, team: 't2', machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() }), StoreFailed)
 })
 
 test('a change made while the store opens again is newer than what it reads', async () => {

@@ -10,6 +10,8 @@ export type Secret = {
   team: string | null
   /** The two private keys, as seeds */
   machine: { id: string; sign: string; box: string }
+  /** How many the team had when its log was last read here: an old disk shows fewer */
+  epochs: number
   /** The key of everything that the plugin stores */
   storage: string
 }
@@ -164,7 +166,7 @@ function readSecret(text: string | null): Secret | null {
   try {
     const s = JSON.parse(text ?? '')
     const key = (x: unknown) => fromB64(x, 32)
-    if (s.v !== 1 || !(s.team === null || typeof s.team === 'string') || typeof s.machine.id !== 'string' || s.machine.id === '') return null
+    if (s.v !== 1 || !(s.team === null || typeof s.team === 'string') || typeof s.machine.id !== 'string' || s.machine.id === '' || !Number.isSafeInteger(s.epochs) || s.epochs < 0) return null
     for (const k of [s.machine.sign, s.machine.box, s.storage]) key(k)
     Object.freeze(s.machine)
     return Object.freeze(s)

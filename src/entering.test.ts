@@ -747,3 +747,117 @@ test('the keys from before this computer came, once its disk lost them, come bac
   isIn(e, t)
   assert.deepEqual([e.team.me().person, t.keys.length, ben.person === person], [person, 4, false])
 })
+
+test('cut while a long log is verified: nothing of that team stays, and the next team is made at once', async () => {
+  let cuts = 0
+  for (const ms of [0, 1, 3, 5, 20]) {
+    const { t, ana, g } = await acme()
+    for (let i = 0; i < 40; i++) await t.add('settings', ana, { retentionDays: 40 + i })
+    const { code } = await invitation(g, ana)
+    const c = await computer(g)
+    let cut = false
+    g.after = async (f) => {
+      if (f.type !== 'log' || cut) return
+      cut = true
+      setTimeout(() => { c.door.open = false; void c.entering.line({ state: 'offline', why: 'lost' }) }, ms)
+    }
+    const joined = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+    await c.run(8)
+    // Later than that the record may have left
+    if (joined.how !== 'lost') continue
+    cuts++
+    isOut(c)
+    const x = await empty()
+    const d = await computer(x.g, { data: c.data, secrets: c.secrets })
+    await d.entering.resume()
+    const made = ended(d.entering.create({ code: x.code, ...NEW }))
+    await d.run()
+    assert.equal(made.how, 'in', String(ms))
+    isIn(d, x.g.team())
+    assert.ok(d.recovery.pending())
+  }
+  assert.ok(cuts > 1)
+})
+
+test('cut while the record is made: the press ends, and the next one works with no restart', async () => {
+  for (const kind of ['join', 'recover'] as const) for (const at of ['clock', 'keys/', 'recovery/']) {
+    const { g, press } = await way(kind)
+    const c = await computer(g)
+    let cut = false
+    const now = c.clock.now.bind(c.clock)
+    const end = () => {
+      if (cut) return
+      cut = true
+      // As `Connection` does: it dials again by itself, unless it is told to stop
+      ;[c.door.open, c.door.redial] = [false, true]
+      void c.entering.line({ state: 'offline', why: 'lost' })
+    }
+    if (at === 'clock') c.clock.now = () => { if (new Error().stack!.includes('next')) end(); return now() }
+    else c.disk.late = (m, k) => {
+      if (m !== 'set' || !k.startsWith(at) || cut) return null
+      end()
+      return new Promise((r) => setTimeout(r, 20))
+    }
+    const first = ended(press(c))
+    await c.run(10)
+    if (!cut) continue
+    const name = kind + ' ' + at
+    if (first.how === 'lost') {
+      isOut(c)
+      const next = ended(press(c))
+      await c.run(20)
+      assert.equal(next.how, 'in', name)
+    }
+    isIn(c, g.team())
+  }
+})
+
+test('its own key refused for no reason of the log: the press ends, and it goes on trying', async () => {
+  for (const why of ['forbidden', 'unsupported_version', 'limit_reached'] as const) for (const kind of ['create', 'join', 'recover'] as const) {
+    const { g, press } = await way(kind)
+    const c = await computer(g)
+    let times = 3
+    g.before = async (f) => { if (f.type === 'auth' && g.logins.at(-1) === 'machine' && times-- > 0) throw new ServiceError(why) }
+    const p = ended(press(c))
+    await c.run(30)
+    assert.equal(p.how, 'waiting', kind + why)
+    isIn(c, g.team())
+  }
+})
+
+test('a clean up that fails at a start is made again, and then another code works', async () => {
+  const { t, ana, g, c } = await acme()
+  const { code } = await invitation(g, ana)
+  await assert.rejects(c.entering.create({ code: await operator('team'), ...NEW }))
+  // Stopped once what waits was written, and before the team was
+  await c.store.blob('pending').put({ kind: 'join', code, person: null, record: null, machine: { id: 'AAAAAAAAAAAAAAAAAAAAAA', label: 'x' }, tried: false })
+  const d = await c.again()
+  d.disk.instead = (m, k) => (m === 'delete' && k.startsWith('pending') ? new HostSays('action_failed') : null)
+  await d.entering.resume()
+  d.disk.instead = () => null
+  await d.run()
+  isOut(d)
+  const joined = d.entering.join({ code, name: 'Cat', label: 'x' })
+  await d.run()
+  assert.equal(await joined, 'in')
+  isIn(d, t)
+})
+
+test('what waited for another entry, brought back by an old disk, takes this computer out of nothing', async () => {
+  const { t, ana, g, c } = await acme()
+  const joined = c.entering.join({ code: (await invitation(g, ana)).code, name: 'Cat', label: 'x' })
+  await c.run()
+  assert.equal(await joined, 'in')
+  const x = await empty()
+  const other = await computer(x.g)
+  let pending: any = null
+  x.g.before = async () => { pending = other.store.blob('pending').get() }
+  void other.entering.create({ code: x.code, ...NEW })
+  await other.run()
+  await c.store.blob('pending').put({ ...pending, tried: false })
+  const d = await c.again()
+  await d.entering.resume()
+  await d.run()
+  isIn(d, t)
+  assert.equal(g.posts.length, 0)
+})

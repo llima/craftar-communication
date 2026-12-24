@@ -90,7 +90,16 @@ export class Entering {
   /** At a start, once the store is open */
   async resume(): Promise<void> {
     const p = this.blob.get()
-    if (p && this.vault.secret().team === null) return this.forget()
+    const { team, machine } = this.vault.secret()
+    if (p && team === null) {
+      this.over = true
+      return this.clear()
+    }
+    // Of an entry that was over: the disk is an old one, and the key store knows which computer this is
+    if (p && p.machine.id !== machine.id) {
+      await this.blob.put(null)
+      return this.asMachine()
+    }
     if (p?.kind === 'create') return void this.postTeam(p)
     if (this.inTeam()) await this.asMachine()
   }
@@ -188,9 +197,9 @@ export class Entering {
     if (this.role !== 'machine') return this.codeRefused(p, why as ErrorCode)
     if (why === 'removed' || why === 'team_deleted') return this.wentOut(why)
     // The record is not in the log: the code is tried again, and when that was refused too, this is the end
-    if (why !== 'unauthenticated' && why !== 'not_found') return
-    // The log that was verified here names this computer: the service lost it, or lies, and nobody signed that it left
-    if (this.team.me().person) {
+    // The log that was verified here names this computer: the service lost it, or lies, and nobody signed that it left. Another
+    // reason says nothing of the record.
+    if ((why !== 'unauthenticated' && why !== 'not_found') || this.team.me().person) {
       this.press?.resolve('waiting')
       return this.after(Math.min(1_000 * 2 ** this.failures++, MINUTE), () => void this.asMachine().catch(() => {}))
     }
@@ -253,16 +262,19 @@ export class Entering {
     this.failures = 0
     try {
       const mine = { team, machine: { id: m.id, ...m.seeds } }
-      if (this.vault.state() === 'none') {
-        await this.vault.create({ v: 1, storage: toB64(this.random(32)), ...mine, team: null })
-        await this.store.open()
-        this.team.load()
-      }
-      await this.blob.put(pending)
-      await this.team.keys.replace(keys.map(toB64))
-      await first()
-      await this.vault.keep((s) => ({ ...s, ...mine }))
-      this.team.load()
+      // Nothing of an earlier entry is on its way to the disk meanwhile
+      await this.team.alone(async () => {
+        if (this.vault.state() === 'none') {
+          await this.vault.create({ v: 1, epochs: 0, storage: toB64(this.random(32)), ...mine, team: null })
+          await this.store.open()
+          await this.team.load()
+        }
+        await this.blob.put(pending)
+        await this.team.keys.replace(keys.map(toB64))
+        await first()
+        await this.vault.keep((s) => ({ ...s, ...mine, epochs: 0 }))
+        await this.team.load()
+      })
       await go()
     } catch (e) {
       await this.undo(e)
@@ -289,7 +301,7 @@ export class Entering {
 
   /** This computer is in no team, and another code may be tried. What waited goes last: a stop before it ends here again. */
   private forget(): Promise<void> {
-    return (this.clearing ??= this.forgetting().finally(() => { this.clearing = null }))
+    return (this.clearing ??= this.team.alone(() => this.forgetting()).finally(() => { this.clearing = null }))
   }
 
   private async forgetting(): Promise<void> {
@@ -298,12 +310,12 @@ export class Entering {
       this.over = false
       return
     }
-    await this.vault.keep((s) => ({ ...s, team: null }))
+    await this.vault.keep((s) => ({ ...s, team: null, epochs: 0 }))
     await this.team.keys.replace([])
     for (const name of ['log', 'records', 'recovery', 'pending'] as const) await this.store.blob(name).put(null)
     this.refusal = null
     this.over = false
-    this.team.load()
+    await this.team.load()
   }
 
   // Creating
@@ -393,6 +405,8 @@ export class Entering {
             record,
             secret: async () => {
               await prepare()
+              // It ended meanwhile, and what it wrote is about to go
+              if (this.over) throw new NotSent('lost')
               await this.blob.put({ ...p, record, tried: true })
               sent = true
             },
@@ -400,6 +414,8 @@ export class Entering {
         })
       }
     } catch (e) {
+      // The press was told already
+      if (this.over) return
       // Another record is in the place of the first one, which can never land
       if (e instanceof Moved) return this.undo(e)
       const code = e instanceof ServiceError && !(e instanceof NotSent) ? e.code : null
@@ -410,7 +426,7 @@ export class Entering {
       this.press?.resolve('waiting')
       // This computer's own key says whether it was stored. Thrown, it could reach nobody: the service closes after a join.
     }
-    await this.asMachine()
+    if (!this.over) await this.asMachine()
   }
 
   private async makeJoin(p: Extract<Pending, { kind: 'join' }>, s: LogState) {
@@ -498,10 +514,9 @@ export class Entering {
       const keys = await this.opened(c, wrap, state, invite.epoch)
       if (keys) await this.keepKeys(keys)
     }
-    const held = this.team.keys.all()
     // The epoch it entered in came by the invitation alone, and a later one by its own record
-    const whole = !invite || !!held[invite.epoch - 1]
-    this.keysMissing = !whole && !held[state.epochs.length - 1]
+    const whole = !invite || !!this.team.key(invite.epoch)
+    this.keysMissing = !whole && !this.team.key(state.epochs.length)
     if (this.keysMissing) return void this.press?.resolve('in')
     if (wrap && whole) await this.connection.ask({ type: 'keys-stored' }, 'ok')
     if (p) await this.blob.put(null)

@@ -59,6 +59,8 @@ export class Store {
   readonly cards: { get(): Cards; put(c: Cards): Promise<void> }
   readonly setup: { load(): Promise<Recorded | null>; save(r: Recorded | null): Promise<void> }
   readonly messages: MessageStore
+  /** The team's, which `Keys` alone reads and writes */
+  readonly keys: Whole<(string | null)[]>
 
   private readonly disk: Disk
   private readonly tables = new Map<string, Pages>()
@@ -72,6 +74,7 @@ export class Store {
     this.messages = this.kept
     for (const name of TABLES) this.tables.set(name, new Pages(this.disk, name))
     for (const name of BLOBS) this.blobs.set(name, new Whole(this.disk, name))
+    this.keys = this.blobs.get('keys') as Whole<(string | null)[]>
     const cards = this.blobs.get('cards') as Whole
     this.cards = {
       get: () => (cards.get() as Cards | null) ?? this.dismissed,
@@ -442,14 +445,17 @@ class Pages implements Table<unknown> {
 const pageText = (page: Map<string, Cell>) => `{${[...page].map(([id, c]) => `${JSON.stringify('.' + id)}:[${c.stamp},${c.text}]`).join(',')}}`
 
 /** One value of any size: its parts, then the head that names them. A stop before the head leaves the earlier one whole. */
-class Whole implements Blob<unknown> {
+export class Whole<T = unknown> implements Blob<T> {
   private readonly disk: Disk
   private readonly name: string
-  private seen: { text?: string; value: unknown } = { value: null }
+  private seen: { text?: string; value: T | null } = { value: null }
   /** The last change, on its way or not */
   private turn: object | null = null
   private onDisk: { text: string; generation: number; parts: number } | null = null
   private generation = 0
+  /** Of the keys: earlier or later parts, which stay until `forget`. No other place has some of them. */
+  private readonly kept = new Set<string>()
+  private texts: string[] = []
 
   constructor(disk: Disk, name: string) {
     this.disk = disk
@@ -465,6 +471,27 @@ class Whole implements Blob<unknown> {
     this.seen = { value: null }
     this.onDisk = null
     this.generation = Math.max(0, ...entries.filter((e) => e.at.length === 2).map((e) => e.at[0]))
+    this.kept.clear()
+    this.texts = []
+    if (this.name === 'keys') for (const e of entries) if (e.at.length === 2) this.kept.add(e.entry)
+    this.current(entries)
+    for (let g = this.generation; g > 0 && this.kept.size > 0; g--) {
+      if (g === this.inForce()) continue
+      let text = ''
+      for (let i = 1; ; i++) {
+        const part = entries.find((e) => e.at[0] === g && e.at[1] === i)?.plain
+        if (part == null) break
+        text += part
+      }
+      if (text) this.texts.push(text)
+    }
+  }
+
+  private inForce(): number | undefined {
+    return this.onDisk?.generation
+  }
+
+  private current(entries: Entry[]): void {
     const head = entries.find((e) => e.at.length === 1 && e.plain !== null)
     // Its head went and a stop kept the parts. One whose head does not open is left as it is.
     if (!head) return entries.some((e) => e.at.length === 1) ? undefined : this.leave()
@@ -476,11 +503,23 @@ class Whole implements Blob<unknown> {
     this.leave()
   }
 
-  get(): unknown {
+  get(): T | null {
     return this.seen.value
   }
 
-  put(value: unknown): Promise<void> {
+  /** What the disk has beside the one in force, each as far as its parts go */
+  others(): string[] {
+    return this.texts
+  }
+
+  forget(): void {
+    if (!this.kept.size) return
+    this.kept.clear()
+    this.texts = []
+    this.leave()
+  }
+
+  put(value: T | null): Promise<void> {
     const text = JSON.stringify(value) as string | undefined
     if (!this.disk.ready || text === undefined) return Promise.reject(new StoreFailed())
     const mine = {}
@@ -517,13 +556,13 @@ class Whole implements Blob<unknown> {
       })
   }
 
-  private shown(): { text?: string; value: unknown } {
+  private shown(): { text?: string; value: T | null } {
     return this.onDisk ? { text: this.onDisk.text, value: JSON.parse(this.onDisk.text) } : { value: null }
   }
 
   /** Every part of another generation is to go */
   private leave(): void {
-    for (const entry of this.disk.of(this.name)) if (this.disk.truth.get(this.name)?.(entry) == null) this.disk.doubtful.add(entry)
+    for (const entry of this.disk.of(this.name)) if (!this.kept.has(entry) && this.disk.truth.get(this.name)?.(entry) == null) this.disk.doubtful.add(entry)
   }
 }
 

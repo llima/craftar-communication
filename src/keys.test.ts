@@ -1,27 +1,31 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fakeSecrets, fakeStorage, HostSays } from '../test-support/fake-host'
-import { randomBytes, toB64 } from '../protocol/index'
+import { fromB64, keyCheck, randomBytes, toB64 } from '../protocol/index'
 import { StoreFailed } from './host'
 import { Keys } from './keys'
 import { Store, type Kept } from './store'
 import { Vault } from './vault'
 
 const seed = () => toB64(randomBytes(32))
-async function setup(data = new Map<string, string>(), secrets = fakeSecrets()) {
+const checksOf = (keys: string[]) => Promise.all(keys.map((k, i) => keyCheck(fromB64(k), i + 1)))
+async function setup(data = new Map<string, string>(), secrets = fakeSecrets(), known: string[] = []) {
   const disk = fakeStorage(data)
   const vault = new Vault(secrets.api, secrets.protection)
   const store = new Store(disk.api, vault, () => {})
-  if ((await vault.open((await store.look()) === 'sealed')) === 'none') await vault.create({ v: 1, team: 't1', machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
+  if ((await vault.open((await store.look()) === 'sealed')) === 'none') await vault.create({ v: 1, epochs: 0, team: 't1', machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
   await store.open()
-  const keys = new Keys({ vault, store })
-  return { data, secrets, disk: disk.w, vault, store, keys, again: () => setup(new Map(data), secrets) }
+  const log = { checks: known }
+  const keys = new Keys({ vault, store, checks: () => log.checks })
+  await keys.add([])
+  return { data, secrets, disk: disk.w, vault, store, keys, log, again: () => setup(new Map(data), secrets, log.checks) }
 }
 
 test('the key store does not grow with the epochs, and no key is on the disk in clear', async () => {
   const s = await setup()
   const before = [...s.secrets.w.data.values()]
   const all = Array.from({ length: 5 }, seed)
+  s.log.checks = await checksOf(all)
   for (let i = 0; i < all.length; i++) await s.keys.add([...Array(i).fill(null), all[i]])
   assert.deepEqual([...s.secrets.w.data.values()], before)
   assert.ok(!all.some((k) => [...s.data.values(), ...before].join().includes(k)))
@@ -30,6 +34,7 @@ test('the key store does not grow with the epochs, and no key is on the disk in 
   assert.equal(t.keys.get(6), null)
   // Thousands of them, which the key store could not hold
   const many = Array.from({ length: 5_000 }, seed)
+  s.log.checks = await checksOf(many)
   await s.keys.add(many)
   assert.deepEqual((await s.again()).keys.all().length, 5_000)
 })
@@ -66,23 +71,28 @@ test('two changes at once are both kept, a wrong one goes, and a new team starts
   const s = await setup()
   const [a, b, wrong] = [seed(), seed(), seed()]
   await Promise.all([s.keys.add([a]), s.keys.add([null, wrong])])
-  assert.deepEqual(s.keys.all(), [a, wrong])
-  await s.keys.add([], [null, wrong])
-  assert.deepEqual(s.keys.all(), [a, null])
-  await Promise.all([s.keys.add([null, b]), s.keys.add([], [null, wrong])])
-  assert.deepEqual(s.keys.all(), [a, b], 'another came in its place')
+  assert.deepEqual([s.keys.all(), s.keys.get(1), s.keys.get(2)], [[a, wrong], null, null], 'no log yet: they wait, and open nothing')
+  s.log.checks = await checksOf([a, b])
+  await s.keys.add([])
+  assert.deepEqual([s.keys.all(), toB64(s.keys.get(1)!), s.keys.get(2)], [[a], a, null])
+  await Promise.all([s.keys.add([null, wrong]), s.keys.add([null, b])])
+  assert.deepEqual(s.keys.all(), [a, b])
   const writes = s.disk.writes.length
+  await s.keys.add([wrong, wrong])
   await s.keys.add([a])
   assert.equal(s.disk.writes.length, writes, 'nothing new')
   await s.keys.replace([b])
-  assert.deepEqual([s.keys.all(), (await s.again()).keys.all()], [[b], [b]])
+  assert.deepEqual([s.keys.all(), s.keys.get(1), (await s.again()).keys.get(1)], [[b], null, null])
   await s.keys.replace([])
   assert.equal([...s.data.keys()].filter((k) => k.startsWith('keys/')).length, 0)
 })
 
 test('a key store that does not answer gives no key', async () => {
   const s = await setup()
-  await s.keys.add([seed()])
+  const one = [seed()]
+  s.log.checks = await checksOf(one)
+  await s.keys.add(one)
+  assert.ok(s.keys.get(1))
   s.secrets.w.fails = true
   await s.vault.keep((x) => x).catch(() => {})
   assert.throws(() => s.keys.get(1), StoreFailed)
@@ -90,13 +100,14 @@ test('a key store that does not answer gives no key', async () => {
 
 test('an entry that does not open is not deleted when the person dismisses what was lost', async () => {
   const s = await setup()
-  await s.keys.add([seed()])
+  const one = seed()
+  await s.keys.add([one])
   s.data.set('keys/0', '"v1.AAAA"')
   s.data.set('drafts/1', '"v1.AAAA"')
   const t = await s.again()
-  assert.deepEqual([t.store.lost(), t.keys.all()], [true, []])
+  assert.deepEqual([t.store.lost(), t.keys.all()], [true, [one]], 'its part was whole')
   await t.store.dismissLost()
-  assert.deepEqual([t.data.has('keys/0'), t.data.has('drafts/1')], [true, false])
+  assert.deepEqual([[...t.data.keys()].some((k) => k.startsWith('keys/')), t.data.has('drafts/1')], [true, false])
 })
 
 test('with the disk full of what may not leave, the keys and the log go on for many epochs', async () => {
@@ -127,4 +138,41 @@ test('a long list of keys has its room too, when nothing else has', async () => 
   await s.store.blob('log').put('l'.repeat(900_000))
   await s.keys.add([...Array(9_000).fill(null), seed()])
   assert.equal((await s.again()).keys.all().length, 9_001)
+})
+
+test('what a whole part has stays on the disk until it was written in the list in force, and then it goes', async () => {
+  const s = await setup()
+  const all = [seed(), seed()]
+  s.log.checks = await checksOf(all)
+  await s.keys.add(all)
+  s.data.set('keys/0', '"v1.AAAA"')
+  // A start whose disk takes nothing
+  const disk = fakeStorage(new Map(s.data))
+  disk.w.instead = (m) => (m === 'set' ? new HostSays('action_failed') : null)
+  const store = new Store(disk.api, s.vault, () => {})
+  await store.open()
+  const keys = new Keys({ vault: s.vault, store, checks: () => s.log.checks })
+  await assert.rejects(keys.add([]), StoreFailed)
+  await store.table('drafts').put('a', 1).catch(() => {})
+  assert.equal(keys.get(1), null)
+  disk.w.instead = () => null
+  await keys.add([])
+  assert.deepEqual(keys.all(), all)
+  await store.table('drafts').put('a', 1)
+  assert.equal([...disk.w.data.keys()].filter((k) => k.startsWith('keys/')).length, 2, 'one head and one part')
+})
+
+test('two lists that differ in an epoch the log does not have yet: neither goes before it says which is right', async () => {
+  const s = await setup()
+  const [a, b, wrong] = [seed(), seed(), seed()]
+  s.log.checks = await checksOf([a])
+  await s.keys.add([a, b])
+  const good = [...s.data].filter(([k]) => /^keys\/\d+\/1$/.test(k))
+  await s.keys.replace([a, wrong])
+  for (const [k, v] of good) s.data.set(k, v)
+  const t = await s.again()
+  assert.equal(t.keys.get(2), null)
+  t.log.checks = await checksOf([a, b])
+  await t.keys.add([])
+  assert.deepEqual(t.keys.all(), [a, b])
 })

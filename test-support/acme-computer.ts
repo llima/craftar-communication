@@ -50,6 +50,7 @@ export async function computer(g: Gate, o: { data?: Map<string, string>; secrets
     line: (l) => entering.line(l),
   })
   const team = new Team({ vault, store, ask: door.ask, clock, connected: door.online })
+  await team.load()
   const recovery = new Recovery({ team, store })
   const later: (() => void)[] = []
   entering = new Entering({ vault, store, team, recovery, clock, connection: door, post: g.post, random: P.randomBytes, after: (_, run) => void later.push(run) })

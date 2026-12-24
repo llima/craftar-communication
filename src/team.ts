@@ -66,23 +66,30 @@ export class Team {
 
   constructor(p: { vault: Vault; store: Store; ask: Connection['ask']; clock: TeamClock; connected(): boolean }) {
     this.vault = p.vault
-    this.keys = new Keys(p)
+    this.keys = new Keys({ ...p, checks: () => checksOf(this.state()) })
     this.ask = p.ask
     this.clock = p.clock
     this.connected = p.connected
     this.log = p.store.blob<Held>('log')
     this.recordsBlob = p.store.blob<KeptRecord[]>('records')
-    this.load()
+    void this.load()
   }
 
-  /** Again after the store opened, or was erased */
-  load(): void {
+  /** Again after the store opened, or was erased. Until it is done no key opens anything. */
+  load(): Promise<void> {
     this.keys.load()
     this.held = this.log.get()
     this.records = this.recordsBlob.get() ?? []
     this.stop = null
     this.unknown = this.unproved = this.whole = false
     this.own = this.vault.state() === 'ready' ? this.vault.secret().machine.id : null
+    // A disk that takes nothing now is asked again with the next reading
+    return this.keys.add([]).catch(() => {})
+  }
+
+  /** With no reading or writing of the log on its way */
+  alone<T>(work: () => Promise<T>): Promise<T> {
+    return this.queue.run(work)
   }
 
   /** Before anything is read on a connection */
@@ -118,8 +125,6 @@ export class Team {
       this.same(from)
       this.head = Math.max(this.head ?? 0, head)
       await this.read(head)
-      // It is tried again with the next reading
-      if (!this.restoring()) await this.regain(from as string).catch(() => {})
     })
   }
 
@@ -340,7 +345,9 @@ export class Team {
       if (!a.more) break
     }
     // Also one that ends before what is held here
-    if (after < Math.max(head, this.seq())) return void (this.stop = 'bad_log')
+    if (after < Math.max(head, this.seq()) || (this.held?.state.epochs.length ?? 0) < this.vault.secret().epochs) return void (this.stop = 'bad_log')
+    // Until each key is here the log is not whole, and it is read again before anything leaves
+    await this.regain(from)
     // `ready` came: this computer is served as one of the team
     if (head) this.unproved = false
     this.whole = hellos === this.hellos
@@ -398,23 +405,15 @@ export class Team {
     this.same(from)
     if (state && state.seq > this.seq()) {
       // First: a state that names a key which nobody has could not be read again
-      await this.keepKeys(epochs)
+      await this.keys.add(keysOf(epochs), checksOf(state))
+      this.same(from)
+      const n = state.epochs.length
+      if (n > secret.epochs) await this.vault.keep((s) => ({ ...s, epochs: n }))
       this.same(from)
       await this.keep({ state, incarnation: from, hashes, changes, said: this.held?.said ?? [], periods, bad, read: this.held?.read ?? [] })
     }
     await this.keepRecords(seen)
     return stop
-  }
-
-  private async keepKeys(epochs: { epoch: Epoch; key: Bytes | null }[]): Promise<void> {
-    const [found, wrong, held] = [[] as (string | null)[], [] as (string | null)[], this.keys.all()]
-    for (const { epoch, key } of epochs) {
-      const had = held[epoch.number - 1]
-      if (key) found[epoch.number - 1] = toB64(key)
-      // It may be here already, by an invitation or before a log that is read again
-      else if (had && (await keyCheck(fromB64(had), epoch.number)) !== epoch.check) wrong[epoch.number - 1] = had
-    }
-    await this.keys.add(found, wrong)
   }
 
   /** The epochs since this computer came whose key is not here, though nobody made it wrong: the disk lost it, or has an earlier list */
@@ -436,7 +435,7 @@ export class Team {
       if (missing.includes(epoch.number)) epochs.push({ epoch, key: await openEpoch(own, id, this.held.state.team, epoch) })
     }
     this.same(from)
-    await this.keepKeys(epochs)
+    await this.keys.add(keysOf(epochs))
   }
 
   /** The epochs of the log that is held, as the service shows them once more: the very ones that were verified, or it throws */
@@ -481,6 +480,14 @@ export class Team {
       if (!(e instanceof StoreFailed)) throw e
     })
   }
+}
+
+const checksOf = (s: LogState | null) => s?.epochs.map((e) => e.check) ?? []
+
+function keysOf(epochs: { epoch: Epoch; key: Bytes | null }[]): (string | null)[] {
+  const keys: (string | null)[] = []
+  for (const { epoch, key } of epochs) keys[epoch.number - 1] = key && toB64(key)
+  return Array.from(keys, (k) => k ?? null)
 }
 
 /** After the record */

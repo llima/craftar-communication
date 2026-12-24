@@ -15,7 +15,7 @@ function lateWrite() {
 }
 
 const seed = () => toB64(randomBytes(32))
-const secret = (team: string | null = null): Secret => ({ v: 1, team, machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
+const secret = (team: string | null = null): Secret => ({ v: 1, epochs: 0, team, machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
 const make = (f = fakeSecrets()) => ({ f, vault: new Vault(f.api, f.protection) })
 const FAILED = (e: unknown) => e instanceof StoreFailed && !String(e).includes('MARKER')
 
@@ -43,7 +43,7 @@ test('what the state is, for each answer of the key store: a team is never taken
 
 test('a secret with any part of it wrong is not one', async () => {
   const s = secret('t1')
-  for (const wrong of [{ v: 2 }, { team: 3 }, { machine: { ...s.machine, sign: 'AA' } }, { machine: { ...s.machine, id: '' } }, { machine: null }, { storage: null }]) {
+  for (const wrong of [{ v: 2 }, { team: 3 }, { machine: { ...s.machine, sign: 'AA' } }, { machine: { ...s.machine, id: '' } }, { machine: null }, { storage: null }, { epochs: null }, { epochs: -1 }, { epochs: 1.5 }]) {
     const { f, vault } = make()
     f.w.reads = JSON.stringify({ ...s, ...wrong })
     assert.equal(await vault.open(true), 'locked', JSON.stringify(wrong))
