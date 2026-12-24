@@ -1247,6 +1247,7 @@ function generateLogJson() {
   refuse('a recovery box with its top bit set', 'invalid@box', two, rekey(two, 'alice1', recovery2), p => { p.recoveryKeys.box = topBit(p.recoveryKeys.box) })
   refuse('a wrap whose eph has its top bit set', 'invalid@box', two, rekey(two, 'alice1'), p => { p.epoch.wraps[1].eph = topBit(p.epoch.wraps[1].eph) })
   refuse('a recovery wrap whose eph has its top bit set', 'invalid@box', two, rekey(two, 'alice1'), p => { p.epoch.recoveryWrap.eph = topBit(p.epoch.recoveryWrap.eph) })
+  refuse('a wrap whose eph is p, another spelling of zero', 'invalid@box', two, rekey(two, 'alice1'), p => { p.epoch.wraps[1].eph = toB64(Buffer.concat([Buffer.from([0xed]), Buffer.alloc(30, 0xff), Buffer.from([0x7f])])) })
   const nobody = rekey(two, 'alice1')
   nobody.payload.epoch.wraps[1].eph = zero32
   accept('a wrap whose eph gives an all zero secret opens for nobody, and the log takes it', add(two, nobody))
@@ -1395,6 +1396,11 @@ function generateLogJson() {
   const nestedEpochRecord = { payload: { $b64: { $concat: ['{"v":1,"type":"rekey","team":"', two.st.team, '","seq":3,"prev":"', two.st.hash, '","at":"2026-01-05T10:03:00Z","by":"', machine('alice1').id, '","epoch":', { $repeat: ['[', 100000] }, { $repeat: [']', 100000] }, '}'] } }, sig: toB64(Buffer.alloc(64)) }
   addCase({ name: 'readRecord rekey with epoch nested 100000', op: 'readRecord', in: { record: nestedEpochRecord }, refuse: 'invalid', where: 'depth' })
 
+  for (const [name, number] of [['0', 0], ['text', '2']]) {
+    const d = rekey(two, 'alice1')
+    d.payload.epoch.number = number
+    addCase({ name: `readRecord of an epoch whose number is ${name}`, op: 'readRecord', in: { record: signed(d) }, refuse: 'invalid', where: 'epoch.number' })
+  }
   for (const type of ['invite', 'invite-revoked', 'join', 'team-deleted']) {
     const payload = { $b64: { $concat: [`{"v":1,"type":"${type}","x":"`, { $repeat: ['a', 4096] }, '"}'] } }
     addCase({ name: `readRecord of a large ${type}`, op: 'readRecord', in: { record: { payload, sig: toB64(Buffer.alloc(64)) } }, refuse: 'too_large', where: 'payload' })

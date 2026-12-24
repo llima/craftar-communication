@@ -5962,6 +5962,24 @@
       "at": 4
     },
     {
+      "name": "a wrap whose eph is p, another spelling of zero",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdmX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fMzgiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+            "sig": "gVmJZDJTzPLU4AIs0AbU_ofiiZJfhswxWUrzwDPml8p2sOkMX_anGAnTX6rAJ33uV0pLZ8BNJt8f_9CYPdiaCA"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 4
+    },
+    {
       "name": "a wrap whose eph gives an all zero secret opens for nobody, and the log takes it",
       "op": "chain",
       "in": {
@@ -8504,6 +8522,30 @@
       },
       "refuse": "invalid",
       "where": "depth"
+    },
+    {
+      "name": "readRecord of an epoch whose number is 0",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjowLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMQ0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+          "sig": "JV3JOeldfyJ8qMR6rcnle44a9S25_bdfDD_Bldr7RYRhcR2aBFJqmXwUqDzJl-8XsXVf4GopE1h21ww54EuKBw"
+        }
+      },
+      "refuse": "invalid",
+      "where": "epoch.number"
+    },
+    {
+      "name": "readRecord of an epoch whose number is text",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoiMiIsImNoZWNrIjoiQlQwdmw5T09YYXB0Z1VYQWk2UWw4a1NoQjVQbmk2c0VFNXM2SGFxOHJlRSIsIndyYXBzIjpbeyJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImVwaCI6InRXSHBtdHpjc2U2ZmdQU0pUNnJvZEdLcGpKNEExRmtYSzlEdmtGcThrM1UiLCJub25jZSI6Ikkwdm5PdFdBSTV4aG9pNUMiLCJjdCI6IlZ6Xy1YLVhBREx6VER1dzZkRWZPVGNRcjhaUmoxaWdZbEhCdkJ1TnRGSlJwVFZKXzhBWmgyRzctRGpPSHZxZG0ifSx7Im1hY2hpbmUiOiJFMG41Y051cGowM1A5Ry0xR3RkSnJnIiwiZXBoIjoibjd0el9uLWY3cl9iZDhSUmltay05U3cwWVU4YXFGWHFjN0J2dG5yZkxDSSIsIm5vbmNlIjoiOTFGY25GcFFFRmRIMkQ0aCIsImN0IjoiQ3RXRFY5TlNlYnN6TWIway04MEZkMUJyVTNLUDB0SUVVQjJOaEZlV2dJOVQtYVUwOVQxeUxBOWhFQ0hIOW1BbiJ9XSwicmVjb3ZlcnlXcmFwIjp7ImVwaCI6Inl6WHNHanItNHB5NUJ6WUVGd2xDeHRnVGVBZ3NicW84NFRYWDZoZTAweUEiLCJub25jZSI6IlB6UzdaNVVpeFJFSDFTNDgiLCJjdCI6IkhuU3FEM2owYU1Xeko4VW8xWk9DaHlqNjJDdWdGUXJJMnhDWElzQTRqeHZpRWl4cUFHdkhJZzRWNnhhWUt5NlRnaW15WndOTVdNOXdJMnFZd3JacEc5RnM5T3VvNWNnYkJmQ0ZjNmd6M1hZIn19fQ",
+          "sig": "xK1-2ykP5CDgoG1oNPokLFwWf6JFSOe3zLhUUqZtrm0vPxfxq1NNa2uguO9E6kxcfST0j3lc-6uRQcEmhuEOCg"
+        }
+      },
+      "refuse": "invalid",
+      "where": "epoch.number"
     },
     {
       "name": "readRecord of a large invite",
