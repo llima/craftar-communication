@@ -1,7 +1,7 @@
 // Draws every frame of `frames.ts` with the panel's own code in a headless Chrome, at four widths and in two themes, and
 // says what a person would trip on: `node test-support/layout.mjs <folder for the pictures>`. The folder is outside the repository.
-// Exit 0: nothing found. 1: a sideways scroll, text cut in a button, markup, a page error or a request to a network. 2: not run.
-// PLANT=overflow, image, img or markup puts that fault in the page, which must then exit 1. ONLY=<words> keeps the frames that have them.
+// Exit 0: nothing found. 1: a sideways scroll, a text that is cut, covered or not shown, a frame that is not the one it names, markup, a page error or a request to a network. 2: not run.
+// PLANT=overflow, image, img, markup, cut, button, hidden, covered or disabled puts that fault in the page, which must then exit 1. ONLY=<words> keeps the frames that have them.
 
 import { mkdirSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
@@ -44,7 +44,7 @@ try {
     const at = `${width} ${theme}`
     if (found === null) {
       faults++
-      console.log(`${at}: a frame did not end`)
+      console.log(`${at}: a frame did not end, or there is no picture`)
     }
     for (const [frame, said] of Object.entries(found ?? {})) for (const f of said) {
       faults++

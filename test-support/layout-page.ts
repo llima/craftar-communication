@@ -40,21 +40,27 @@ const answers: Record<string, (i: any) => unknown> = {
   'cc.setup': () => (view = { ...view, ...f.then } as typeof view, { did: { ok: true }, ruleToDelete: READY.rule, kept: [] }),
 }
 let changed = () => {}
-Object.assign(window, { orca: { plugin: { on: (_: string, run: () => void) => { changed = run }, request: async (n: string, i: unknown) => structuredClone(answers[n]?.(i) ?? { ok: true }) } } })
+Object.assign(window, { orca: { plugin: { on: (_: string, run: () => void) => { changed = run }, request: async (n: string, i: unknown) => { const its = answers[n]?.(i); return structuredClone(f.answers?.[n] ?? its ?? { ok: true }) } } } })
 
 const nap = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const buttons = (at: ParentNode = document) => [...at.querySelectorAll('button')]
-async function reach(): Promise<void> {
-  await nap(200)
-  for (const words of f.press ?? []) {
+async function presses(all: string[]): Promise<true | void> {
+  for (const words of all) {
     // A press waits 700 ms on the page
     await nap(800)
     const [row, name] = words.includes('>') && !words.includes('<') ? words.split('>') : [null, words]
     const at = row === null ? document : [...document.querySelectorAll('.row')].find((r) => r.textContent?.startsWith(row))
     const b = at && buttons(at).find((x) => x.textContent === name)
     if (!b) return fault(`no button "${words}"`)
+    if (q.get('plant') === 'disabled') b.disabled = true
+    if (b.disabled) return fault(`"${words}" is off`)
     b.click()
   }
+  return true
+}
+async function reach(): Promise<void> {
+  await nap(200)
+  if (!(await presses(f.press ?? []))) return
   for (const [n, value] of (f.type ?? []).entries()) {
     await nap(150)
     const i = document.querySelectorAll<HTMLInputElement>('.c input')[n]
@@ -62,6 +68,7 @@ async function reach(): Promise<void> {
     i.value = value
     i.dispatchEvent(new Event('input'))
   }
+  if (!(await presses(f.after ?? []))) return
   if (f.then) {
     await nap(150)
     view = { ...view, ...f.then } as typeof view
@@ -92,11 +99,43 @@ function measure(): void {
   if (made.length > 0) fault(`markup made an element: ${name(made[0])}`)
 }
 
+/** Every text can be read: it has a place, no box cuts it, and nothing is over it */
+function read(): void {
+  const walk = document.createTreeWalker(document.querySelector('.p')!, NodeFilter.SHOW_TEXT)
+  const texts: Text[] = []
+  while (walk.nextNode()) if (walk.currentNode.nodeValue?.trim()) texts.push(walk.currentNode as Text)
+  const boxes = [...document.querySelectorAll('.p, .p *')].map((e) => [e, e.scrollTop] as const)
+  for (const t of texts) {
+    const e = t.parentElement!
+    if (e.closest('h1')) continue
+    const say = (s: string) => fault(`${s}: "${t.nodeValue!.slice(0, 40)}"`)
+    e.scrollIntoView({ block: 'nearest' })
+    const range = document.createRange()
+    range.selectNodeContents(t)
+    const r = range.getClientRects()[0]
+    if (!r || r.width === 0 || getComputedStyle(e).visibility !== 'visible') { say('not shown'); continue }
+    let cut = false
+    for (let up: Element | null = e; up; up = up.parentElement) {
+      const b = up.getBoundingClientRect()
+      const { overflowY } = getComputedStyle(up)
+      // Nobody can scroll that one, though this page can
+      if (overflowY === 'hidden' && up.scrollHeight > up.clientHeight + 1) cut = true
+      if (overflowY !== 'visible' && (r.top < b.top - 1 || r.bottom > b.bottom + 1)) cut = true
+    }
+    const over = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    if (cut) say('cut')
+    else if (over === null || !(e === over || e.contains(over))) say('covered')
+  }
+  for (const [e, top] of boxes) if (e.scrollTop !== top) e.scrollTop = top
+}
+
 function plant(what: string | null): void {
   const c = document.querySelector('.c')!
   if (what === 'overflow') c.appendChild(document.createElement('div')).style.width = '900px'
   if (what === 'image') c.appendChild(document.createElement('div')).style.backgroundImage = 'url(https://example.invalid/x.png)'
   if (what === 'img') c.appendChild(document.createElement('img')).src = 'https://example.invalid/x.png'
+  const css = { cut: '.card{max-height:60px;overflow:hidden}', button: '.b{height:14px;overflow:hidden}', hidden: '.c{display:none!important}', covered: '.c>*{margin-bottom:-24px;background:#fff}' }[what ?? '']
+  if (css) document.head.appendChild(document.createElement('style')).textContent = css
   if (what === 'markup') c.appendChild(document.createElement('p')).innerHTML = document.querySelector('.c')!.textContent!
 }
 
@@ -105,5 +144,9 @@ await reach()
 plant(q.get('plant'))
 await nap(200)
 measure()
+read()
+for (const words of [f.has ?? []].flat()) if (!document.querySelector('.p')!.textContent!.includes(words)) fault(`"${words}" is not there`)
+// The last press may do nothing, and only its words tell
+if (f.press && f.has === undefined) fault('the frame does not say what it must show')
 parent.postMessage({ frame: q.get('frame'), faults }, location.origin)
 export {}

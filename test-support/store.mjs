@@ -1,8 +1,9 @@
 // The pictures of the plugin's page in Orca, from the panel's own code on `acme` data: `node test-support/store.mjs`.
 // It writes `assets/cover.png` and `assets/screenshots/`, and exits 1 when a frame has a fault, 2 with no Chrome.
 
-import { mkdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { CHROME, open, ROOT } from './browser.mjs'
 
 const SHOTS = {
@@ -41,18 +42,38 @@ if (CHROME === null) {
 }
 mkdirSync(join(ROOT, 'assets/screenshots'), { recursive: true })
 const browser = await open(scripts)
+const folder = mkdtempSync(join(tmpdir(), 'craftar-store-'))
+const good = []
 let bad = false
+/** Chrome may take it before all of it is painted: the same picture twice, and then it counts */
+async function same(path, size, file) {
+  let last = null
+  for (let n = 0; n < 6; n++) {
+    const found = await browser.shot(path, size, 2, file)
+    if (found === null || Object.keys(found).length > 0) return found
+    const now = readFileSync(file)
+    if (last?.equals(now)) return found
+    last = now
+  }
+  return { picture: ['no two were the same'] }
+}
 try {
   for (const [path, size, file] of [
     ['script=/cover.js', [1600, 1000], 'assets/cover.png'],
     ...Object.keys(SHOTS).map((n) => [`script=/shot.js&name=${n}`, [1280, 800], `assets/screenshots/${n}.png`]),
   ]) {
-    const found = await browser.shot('/page?' + path, size, 2, join(ROOT, file))
-    const { size: bytes } = statSync(join(ROOT, file))
+    const made = join(folder, basename(file))
+    const found = await same('/page?' + path, size, made)
+    const bytes = found === null ? 0 : readFileSync(made).length
     if (found === null || Object.keys(found).length > 0 || bytes > 1024 * 1024) bad = true
+    good.push([made, join(ROOT, file)])
     console.log(file, bytes, found === null ? 'a frame did not end' : JSON.stringify(found))
   }
+  for (const s of browser.strange) console.log(`asked for ${s}`)
+  // All of them, or none
+  if (bad || browser.strange.size > 0) process.exitCode = 1
+  else for (const [from, to] of good) copyFileSync(from, to)
 } finally {
   await browser.close()
+  rmSync(folder, { recursive: true, force: true })
 }
-process.exitCode = bad || browser.strange.size > 0 ? 1 : 0

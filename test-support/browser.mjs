@@ -4,7 +4,7 @@
 // of the copy of `press.ts` here. The tests hold that rule.
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -13,7 +13,15 @@ import { join } from 'node:path'
 export const ROOT = realpathSync(join(import.meta.dirname, '..'))
 const chrome = process.env.CHROME ?? '/usr/bin/google-chrome'
 /** Null when there is none here */
-export const CHROME = existsSync(chrome) ? chrome : null
+export const CHROME = runs(chrome) ? chrome : null
+function runs(path) {
+  try {
+    accessSync(path, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
 const POLICY = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; frame-src 'self'; base-uri 'none'; form-action 'none'"
 
 function script(path) {
@@ -58,24 +66,48 @@ export async function open(scripts) {
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const home = mkdtempSync(join(tmpdir(), 'craftar-layout-'))
+  let child = null
+  let over = false
+  // It starts others: all of its group
+  const end = () => { try { process.kill(-child.pid, 'SIGKILL') } catch { /* it ended */ } }
+  const clean = () => rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  const cut = () => {
+    over = true
+    if (child) end()
+    // What is killed may still write for a moment
+    setTimeout(() => {
+      clean()
+      process.exit(2)
+    }, 300)
+  }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, cut)
   return {
     /** Every address asked for that is not one of these */
     strange,
-    /** What each frame that has a fault says, by its name. Null when one of them did not end. */
+    /** What each frame that has a fault says, by its name. Null when one of them did not end, or there is no picture. */
     async shot(path, [width, height], scale, file) {
-      const child = spawn(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-background-networking', `--user-data-dir=${home}`,
+      rmSync(file, { force: true })
+      child = spawn(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-background-networking',
+        // The browser itself would call its maker
+        '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', `--user-data-dir=${home}`,
         '--virtual-time-budget=20000', `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`, '--dump-dom', `--screenshot=${file}`,
-        `http://127.0.0.1:${server.address().port}${path}`], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 60_000 })
+        `http://127.0.0.1:${server.address().port}${path}`], { stdio: ['ignore', 'pipe', 'ignore'], detached: true })
+      const late = setTimeout(end, 60_000)
       let text = ''
       child.stdout.on('data', (d) => { text += d })
-      await new Promise((r) => child.on('close', r))
+      await new Promise((r) => child.on('close', r).on('error', r))
+      clearTimeout(late)
+      // Nothing else begins while it ends
+      if (over) await new Promise(() => {})
+      child = null
+      if (!existsSync(file)) return null
       const said = /<pre id="said"[^>]*>([^<]*)</.exec(text)
       return said && JSON.parse(decodeURIComponent(said[1]))
     },
     async close() {
       server.close()
       server.closeAllConnections()
-      rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      clean()
     },
   }
 }
