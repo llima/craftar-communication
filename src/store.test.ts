@@ -726,6 +726,18 @@ test('with the room full of messages the person still writes, and what moves to 
   assert.deepEqual((await s.again()).store.table<{ state: string }>('outbox').all().map((x) => x.state), Array(4).fill('sent and stored'))
 })
 
+test('when long drafts take no more, a mark still can, and the log has its room', async () => {
+  const s = await setup()
+  await s.store.blob('log').put('l'.repeat(300_000))
+  await fill(s)
+  const drafts = s.store.table<string>('drafts')
+  await assert.rejects(async () => { for (let i = 0; i < 60; i++) await drafts.put('d' + i, 'd'.repeat(33_000)) }, StoreFailed)
+  const free = TOTAL_BYTES - 64 * 1024 - s.disk.used()
+  assert.ok(free > 400_000 + 2 * 128 * 1024 - 1_000, String(free))
+  await assert.rejects(drafts.put('more', 'd'.repeat(45_000)), StoreFailed)
+  for (let i = 0; i < 20; i++) await drafts.put('mark' + i, 'm'.repeat(2_500))
+})
+
 test('many small items, or a blob that grows by what others send, leave the log its room', async () => {
   for (const how of ['items', 'ids'] as const) {
     const s = await setup()
