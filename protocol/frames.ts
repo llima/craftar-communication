@@ -5,6 +5,7 @@ import { fromB64, utf8 } from './bytes'
 import { checkTime, checkName } from './text'
 import { type SignedRecord } from './log'
 import { type Signed } from './signed'
+import { type Wrap } from './keys'
 import { FRAME_BYTES, WRAP_BYTES, RETENTION_MIN, RETENTION_MAX } from './limits'
 
 const ERROR_CODES = [
@@ -15,7 +16,7 @@ const ERROR_CODES = [
 
 export type ErrorCode = typeof ERROR_CODES[number]
 
-export type Wrap = { nonce: string; ct: string }
+export type { Wrap }
 
 export type TeamEvent = { event: number } & (
   | { kind: 'record'; record: SignedRecord }
