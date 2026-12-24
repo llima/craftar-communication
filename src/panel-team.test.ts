@@ -257,10 +257,11 @@ test('the agents\u2019 files: Remove, what stays, and the rule that is the perso
   await w.show()
   more['cc.setup'] = () => {
     w.view!.setup = { ...READY, state: 'none', hand: false, rule: null }
-    return { did: { ok: true }, ruleToDelete: null, kept: ['~/b/craftar-message'] }
+    return { did: { ok: true }, ruleToDelete: RULE, kept: ['~/b/craftar-message'] }
   }
   await w.click('Remove', w.place().all.find((e) => e.className === 'row' && e.textContent.startsWith('Skill and program'))!)
-  w.says('This file was changed by hand, so it stays:~/b/craftar-message')
+  w.says('This file was changed by hand, so it stays:~/b/craftar-messageIf you copied the permission rule, delete it from your settings too:' + RULE)
+  w.not('were removed')
 })
 
 test('agents\u2019 files that are not there', async () => {

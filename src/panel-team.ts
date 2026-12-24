@@ -209,8 +209,9 @@ function yourAgents(ui: Ui): Kid[] {
   if (removed) {
     const { rule, kept: files } = removed
     return [
-      files.length > 0 ? quiet('This file was changed by hand, so it stays:') : quiet('The skill and the program were removed. If you copied the permission rule, delete it from your settings too:'),
+      files.length > 0 && quiet('This file was changed by hand, so it stays:'),
       ...files.map((f) => h('p', { class: 'msg', key: 'kept ' + f }, f)),
+      (rule !== null || files.length === 0) && quiet(files.length === 0 && 'The skill and the program were removed. ', 'If you copied the permission rule, delete it from your settings too:'),
       rule !== null && toCopy('team rule', rule), ui.said('team rule'), rule !== null && turn('Copy rule', () => void copy(ui, 'team rule', rule)),
     ]
   }
