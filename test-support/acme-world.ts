@@ -79,11 +79,12 @@ export async function orca(o: Options = {}) {
   // What waits at the connection comes at once; what cuts it never does
   setTimersForTests({
     after: (ms, run) => {
-      const timer = setTimeout(run, ms >= 30_000 ? 60_000 : 0)
+      const timer = setTimeout(run, ms === 30_000 || ms === 60_000 ? 60_000 : 0)
       timer.unref()
       return () => clearTimeout(timer)
     },
-    random: () => 0,
+    // So that no wait between two tries is as long as one of those
+    random: () => 0.1,
   })
   const host: MockHost = mockHost({
     settings: { orcaCli: cli.bin, coordinatorNames: 'COORDINATOR', notify: true, ...o.settings },

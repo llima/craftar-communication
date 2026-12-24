@@ -29,6 +29,10 @@ Orca asks you to approve it and lists the capabilities it asks for; the Warning 
 - **Names of your coordinators**: agents whose tab name begins with one of these come first in the list. Separate them with commas. Default: `COORDINATOR, COORDENADOR`.
 - **Notify me of new messages**: the notification says who wrote, never the title or the text. Default: on.
 
+## The connection
+
+The worker uses the WebSocket client of the Node inside Orca, which has limits that the plugin cannot change: it accepts compression when a server offers it, takes a message of up to 128 MiB before the plugin sees its size, and may keep a second TCP connection open for a moment while one closes. The plugin refuses what is larger than its own limit, and dials one fixed address.
+
 ## Development
 
 Run tests:

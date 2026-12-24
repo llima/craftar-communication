@@ -10,6 +10,7 @@ import { acme, COORDINATOR, endWorlds, enter, finds, member, orca, quiet, until,
 import { AT } from '../test-support/acme-team'
 import { fakeServer } from '../test-support/fake-server'
 import { handOver } from './hand-over'
+import type { Plugin } from './plugin'
 import { setServiceForTests } from './service'
 import type { Row } from './coordinators'
 
@@ -28,6 +29,10 @@ async function sends(a: Acme, w: Orca, over: Over = {}) {
   ;(a.g.service() as any).message(m)
   a.s.flush()
   return m
+}
+const NOWHERE = { terminal: null, agent: null, session: null, tab: null, workspace: null }
+async function drafted(p: Plugin, to: string, title: string, text: string): Promise<{ id: string }> {
+  return (await p.drafts.add({ to, conversation: null, inReplyTo: null, title, text, origin: NOWHERE })) as { id: string }
 }
 async function setUp(w: Orca) {
   const look = await w.plugin.setup.install(await w.plugin.setup.look())
@@ -81,13 +86,14 @@ test('from an invitation to an answer: each step at its press, and no text in cl
     const w = await member(a)
     const p = w.plugin
     const MARK = ['MARKER-title', 'MARKER "text" \\ of acme', 'MARKER-answer', 'MARKER-refused', 'MARKER-draft']
-    const [title, text, answered, refused, drafted] = MARK
+    const [title, text, answered, refused, written] = MARK
     await sends(a, w, { content: P.utf8(JSON.stringify({ title: refused, text: refused, more: refused })) })
     await sends(a, w, { title: refused, text: refused, sign: a.t.recovery ? P.toB64(P.randomBytes(32)) : '' })
     ;(a.g.service() as any).message({ wire: { payload: P.toB64(P.utf8(JSON.stringify({ text: refused }))).slice(0, 30), sig: refused } })
     const m = await sends(a, w, { title, text })
     await until(() => p.mail.toHand().length === 1)
     assert.equal(p.mail.refusals().length, 3)
+    await until(() => w.shown().length > 0)
     assert.deepEqual(w.shown(), [{ title: 'Craftar Communication', body: 'Ana sent you a message' }])
     await until(() => w.bar()?.text === '1')
     assert.deepEqual(w.bar(), { id: 'inbox', text: '1', tone: 'accent', tooltip: 'Craftar Communication: 1 to hand over' })
@@ -106,7 +112,7 @@ test('from an invitation to an answer: each step at its press, and no text in cl
     assert.equal(reply.exit, 0, reply.err)
     const people = await program(w, ['people'])
     assert.ok(people.out.includes('Ana') && people.out.includes('--to'), people.out)
-    const send = await program(w, ['send', '--to', 'Ana', '--stdin'], `${drafted}\n\n${drafted}\n`)
+    const send = await program(w, ['send', '--to', 'Ana', '--stdin'], `${written}\n\n${written}\n`)
     assert.equal(send.exit, 0, send.err)
     await until(() => w.bar()?.text === '2')
     await quiet()
@@ -118,6 +124,8 @@ test('from an invitation to an answer: each step at its press, and no text in cl
     const stored = (a.g.service() as any).events.filter((e: any) => e.kind === 'message').at(-1).message
     assert.equal((await P.openMessage(P.readMessage(stored), a.t.keys[a.t.keys.length - 1])).text, answered)
     assert.equal(p.mail.conversation(m.conversation).length, 2)
+    // One's own is never what an agent reads as received
+    assert.equal(await (p as any).book().received(P.readMessage(stored).id), null)
 
     const files: string[] = []
     const walk = (at: string) => {
@@ -179,7 +187,7 @@ test('once connected: the log to its head, then what was missed, then what waits
   const w = await member(a)
   const p = w.plugin
   const person = a.ana.person
-  const mine = await p.drafts.add({ to: person, conversation: null, inReplyTo: null, title: 'mine', text: 'x', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } }) as { id: string }
+  const mine = await drafted(p, person, 'mine', 'x')
   await p.outbox.press(mine, 'x')
   await until(() => p.outbox.waiting().length === 0)
   // Down: a message is pressed, a deletion has no answer, and somebody enters
@@ -189,7 +197,7 @@ test('once connected: the log to its head, then what was missed, then what waits
   const pressed = p.changes.press({ act: 'delete-message', target: mine.id, seen } as any).catch(() => null)
   await pressed
   await until(() => p.connection.line().state === 'offline')
-  const other = await p.drafts.add({ to: person, conversation: null, inReplyTo: null, title: 'other', text: 'y', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } }) as { id: string }
+  const other = await drafted(p, person, 'other', 'y')
   assert.equal(await p.outbox.press(other, 'y'), true)
   assert.equal(p.outbox.waiting().length, 1)
   assert.deepEqual(p.changes.waiting(), { act: 'delete-message', target: mine.id })
@@ -357,7 +365,7 @@ test('notifications: none when they are off, for the past, for one\u2019s own or
   await until(() => w.plugin.connection.line().state === 'ready')
   await sends(a, w, { content: P.utf8('MARKER') })
   await until(() => w.plugin.mail.refusals().length === 1)
-  const d = await w.plugin.drafts.add({ to: a.ana.person, conversation: null, inReplyTo: null, title: 't', text: 'x', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } }) as { id: string }
+  const d = await drafted(w.plugin, a.ana.person, 't', 'x')
   await w.plugin.outbox.press(d, 'x')
   await until(() => a.s.count('send') === 1)
   a.s.flush()
@@ -398,6 +406,7 @@ test('the word of the service that this computer was removed, or the team delete
 test('a signed removal ends the connection for good and keeps what was received', async () => {
   const a = await acme()
   const w = await member(a)
+  await setUp(w)
   const m = await sends(a, w, { text: 'kept' })
   await until(() => w.plugin.mail.toHand().length === 1)
   const r = await a.t.remove(a.ana, { persons: [w.plugin.team.me().person as string] })
@@ -406,6 +415,7 @@ test('a signed removal ends the connection for good and keeps what was received'
   await until(() => w.plugin.connection.line().state === 'off')
   assert.equal(w.plugin.team.gone()?.how, 'removed')
   assert.equal((await w.plugin.mail.content(m.id))?.text, 'kept')
+  assert.equal((await program(w, ['people'])).err, 'Craftar Communication is not in a team yet. Ask your user to open it in Orca.\n')
   const logins = a.s.logins
   for (const ms of [MINUTE, FIVE_MINUTES, HOUR]) await w.pass(ms)
   assert.equal(w.plugin.offline(), false, 'nobody waits for a connection')
@@ -452,14 +462,14 @@ test('a change that waited belongs to its team: after the copy is erased nothing
   const a = await acme()
   const w = await member(a)
   const p = w.plugin
-  const d = await p.drafts.add({ to: a.ana.person, conversation: null, inReplyTo: null, title: 't', text: 'x', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } }) as { id: string }
+  const d = await drafted(p, a.ana.person, 't', 'x')
   await p.outbox.press(d, 'x')
   await until(() => p.outbox.waiting().length === 0)
   a.g.before = async (f) => { if (f.type === 'delete') a.s.drop() }
   a.s.instead = async (x) => (x.close(), true)
   await p.changes.press({ act: 'delete-message', target: d.id, seen: p.changes.view('delete-message', d.id) } as any).catch(() => null)
   assert.ok(p.changes.waiting())
-  const e = await p.drafts.add({ to: a.ana.person, conversation: null, inReplyTo: null, title: 't', text: 'y', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } }) as { id: string }
+  const e = await drafted(p, a.ana.person, 't', 'y')
   await p.outbox.press(e, 'y')
   await p.erase()
   assert.deepEqual([p.changes.waiting(), p.outbox.waiting(), p.vault.state(), w.host.data().storage], [null, [], 'none', {}])
@@ -578,4 +588,27 @@ test('a write of the key store that is in doubt is made again a minute later, an
   await until(() => w.plugin.vault.state() === 'ready' && w.plugin.team.state()?.hash === a.t.state.hash)
   assert.equal(w.plugin.vault.secret().epochs, 2)
   assert.ok(w.plugin.team.key(2))
+})
+
+test('stopped while it starts, or while it is about to dial: no connection is opened after that', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await w.stop()
+  const real = globalThis.WebSocket
+  let opened = 0
+  globalThis.WebSocket = class extends real { constructor(u: string | URL) { super(u); opened++ } } as typeof WebSocket
+  try {
+    for (const wait of [0, 1, 2, 4, 8]) {
+      const more = await orca({ home: w.home, storage: w.host.data().storage as any, secrets: w.host.data().secrets as any })
+      await new Promise((r) => setTimeout(r, wait))
+      await more.stop()
+      const then = opened
+      // What was on its way there when it was stopped
+      await (more.plugin.entering as any).asMachine().catch(() => {})
+      await quiet(30)
+      assert.deepEqual([opened, more.plugin.connection.line().state, more.timers], [then, 'off', []], String(wait))
+    }
+  } finally {
+    globalThis.WebSocket = real
+  }
 })
