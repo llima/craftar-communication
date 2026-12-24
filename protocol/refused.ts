@@ -20,11 +20,13 @@ export type Reason =
 
 export class Refused extends Error {
   readonly reason: Reason
+  readonly where: string
   readonly n: number | undefined
 
   constructor(reason: Reason, where: string, n?: number) {
     super(`${reason}: ${where}`)
     this.reason = reason
+    this.where = where
     this.n = n
   }
 }

@@ -1,6 +1,7 @@
 // Binary and UTF-8 encoding
 
 import { Refused } from './refused'
+import { LEVELS } from './limits'
 
 export type Bytes = Uint8Array<ArrayBuffer>
 
@@ -132,17 +133,52 @@ export function same(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0
 }
 
-export function readJson(b: Uint8Array): unknown {
-  const text = fromUtf8(b)
-  // A BOM at the start is not allowed
-  if (text.charCodeAt(0) === 0xfeff) throw new Refused('invalid', 'json')
-  let value: unknown
+// Counted in the text, before anything walks the value: each runtime gives up at a depth of its own
+function checkDepth(text: string): void {
+  let depth = 0
+  let quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quoted) {
+      if (c === '\\') i++   // what follows a backslash never ends the string
+      else if (c === '"') quoted = false
+    } else if (c === '"') {
+      quoted = true
+    } else if (c === '{' || c === '[') {
+      if (++depth > LEVELS) throw new Refused('invalid', 'depth')
+    } else if (c === '}' || c === ']') {
+      depth--
+    }
+  }
+}
+
+// The one place that parses. In any written form: a frame's, or the body of a request
+export function parseJson(text: unknown): unknown {
+  if (typeof text !== 'string') throw new Refused('invalid', 'json')
+  checkDepth(text)
   try {
-    value = JSON.parse(text)
+    return JSON.parse(text)
   } catch {
     throw new Refused('invalid', 'json')
   }
-  // A40: "one written form" - parsing and writing again must give the same text
+}
+
+export function isWhole(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value is number {
+  // -0 is written with a sign
+  return typeof value === 'number' && Number.isSafeInteger(value) && !Object.is(value, -0) && value >= min && value <= max
+}
+
+// The depth is bounded by now, so this may call itself
+function checkNumbers(value: unknown): void {
+  if (typeof value === 'number' && !isWhole(value)) throw new Refused('invalid', 'number')
+  if (value !== null && typeof value === 'object') for (const item of Object.values(value)) checkNumbers(item)
+}
+
+// In the one written form of a payload: parsing and writing again gives the same text, and every number is whole
+export function readJson(b: Uint8Array): unknown {
+  const text = fromUtf8(b)
+  const value = parseJson(text)
   if (JSON.stringify(value) !== text) throw new Refused('invalid', 'json')
+  checkNumbers(value)
   return value
 }

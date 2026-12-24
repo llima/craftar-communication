@@ -1,66 +1,962 @@
 {
   "cases": [
-    { "name": "b64 empty string round trip", "op": "b64", "in": { "text": "" }, "out": { "text": "" } },
-    { "name": "b64 AA round trip (1 byte)", "op": "b64", "in": { "text": "AA" }, "out": { "text": "AA" } },
-    { "name": "b64 AAE round trip (2 bytes)", "op": "b64", "in": { "text": "AAE" }, "out": { "text": "AAE" } },
-    { "name": "b64 32 bytes of 7 round trip", "op": "b64", "in": { "text": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc" }, "out": { "text": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc" } },
-    { "name": "b64 AB (spare bits set) invalid", "op": "b64", "in": { "text": "AB" }, "refuse": "invalid" },
-    { "name": "b64 AA== (with padding) invalid", "op": "b64", "in": { "text": "AA==" }, "refuse": "invalid" },
-    { "name": "b64 A (truncated) invalid", "op": "b64", "in": { "text": "A" }, "refuse": "invalid" },
-    { "name": "b64 A+ (standard base64 char) invalid", "op": "b64", "in": { "text": "A+" }, "refuse": "invalid" },
-    { "name": "b64 A/ (standard base64 char) invalid", "op": "b64", "in": { "text": "A/" }, "refuse": "invalid" },
-    { "name": "b64 A A (space inside) invalid", "op": "b64", "in": { "text": "A A" }, "refuse": "invalid" },
-    { "name": "b64 number invalid", "op": "b64", "in": { "text": 123 }, "refuse": "invalid" },
-    { "name": "b64 null invalid", "op": "b64", "in": { "text": null }, "refuse": "invalid" },
-    { "name": "b64 length 16 with 15 bytes invalid", "op": "b64", "in": { "text": "AAAAAAAAAAAAAAAAAAAA", "length": 16 }, "refuse": "invalid" },
-    { "name": "b64 length 16 with 17 bytes invalid", "op": "b64", "in": { "text": "AAAAAAAAAAAAAAAAAAAAAAA", "length": 16 }, "refuse": "invalid" },
-    { "name": "name 60 emoji accepted", "op": "name", "in": { "value": { "$repeat": ["\ud83d\ude00", 60] } }, "out": { "value": { "$repeat": ["\ud83d\ude00", 60] } } },
-    { "name": "name 61 letters invalid", "op": "name", "in": { "value": { "$repeat": ["a", 61] } }, "refuse": "invalid" },
-    { "name": "name empty string invalid", "op": "name", "in": { "value": "" }, "refuse": "invalid" },
-    { "name": "name with tab invalid", "op": "name", "in": { "value": "a\tb" }, "refuse": "invalid" },
-    { "name": "name with newline invalid", "op": "name", "in": { "value": "a\nb" }, "refuse": "invalid" },
-    { "name": "name with U+0085 (next line) invalid", "op": "name", "in": { "value": "a\u0085b" }, "refuse": "invalid" },
-    { "name": "name with unpaired surrogate invalid", "op": "name", "in": { "value": "a\ud800b" }, "refuse": "invalid" },
-    { "name": "title 200 emoji accepted", "op": "title", "in": { "value": { "$repeat": ["\ud83d\ude00", 200] } }, "out": { "value": { "$repeat": ["\ud83d\ude00", 200] } } },
-    { "name": "title 201 letters invalid", "op": "title", "in": { "value": { "$repeat": ["a", 201] } }, "refuse": "invalid" },
-    { "name": "text 32768 letters accepted", "op": "text", "in": { "value": { "$repeat": ["a", 32768] } }, "out": { "value": { "$repeat": ["a", 32768] } } },
-    { "name": "text with newline and tab accepted", "op": "text", "in": { "value": "a\nb\tc" }, "out": { "value": "a\nb\tc" } },
-    { "name": "text with CRLF invalid", "op": "text", "in": { "value": "a\r\nb" }, "refuse": "invalid" },
-    { "name": "text 32769 letters too_large", "op": "text", "in": { "value": { "$repeat": ["a", 32769] } }, "refuse": "too_large" },
-    { "name": "text 10923 chars of 3 bytes (32769 bytes) too_large", "op": "text", "in": { "value": { "$repeat": ["\u4e2d", 10923] } }, "refuse": "too_large" },
-    { "name": "text empty string invalid", "op": "text", "in": { "value": "" }, "refuse": "invalid" },
-    { "name": "time valid", "op": "time", "in": { "value": "2026-12-24T10:00:00Z" }, "out": { "value": "2026-12-24T10:00:00Z" } },
-    { "name": "time valid with milliseconds", "op": "time", "in": { "value": "2026-12-24T10:00:00.123Z" }, "out": { "value": "2026-12-24T10:00:00.123Z" } },
-    { "name": "time Feb 30 invalid", "op": "time", "in": { "value": "2026-02-30T10:00:00Z" }, "refuse": "invalid" },
-    { "name": "time with offset invalid", "op": "time", "in": { "value": "2026-12-24T10:00:00+00:00" }, "refuse": "invalid" },
-    { "name": "time date only invalid", "op": "time", "in": { "value": "2026-12-24" }, "refuse": "invalid" },
-    { "name": "time number invalid", "op": "time", "in": { "value": 1735034400000 }, "refuse": "invalid" },
-    { "name": "fields missing required invalid", "op": "fields", "in": { "value": { "b": 2 }, "required": ["a"], "optional": ["b"] }, "refuse": "invalid" },
-    { "name": "fields extra field unknown_field", "op": "fields", "in": { "value": { "a": 1, "c": 3 }, "required": ["a"], "optional": ["b"] }, "refuse": "unknown_field" },
-    { "name": "fields array invalid", "op": "fields", "in": { "value": [1, 2], "required": ["a"], "optional": [] }, "refuse": "invalid" },
-    { "name": "fields null invalid", "op": "fields", "in": { "value": null, "required": ["a"], "optional": [] }, "refuse": "invalid" },
-
-    { "name": "utf8 BOM then a accepted (two characters)", "op": "utf8", "in": { "bytes": "77u_YQ" }, "out": { "text": "\ufeffa" } },
-    { "name": "utf8 ff invalid", "op": "utf8", "in": { "bytes": "_w" }, "refuse": "invalid" },
-    { "name": "utf8 c0 80 (overlong NUL) invalid", "op": "utf8", "in": { "bytes": "wIA" }, "refuse": "invalid" },
-    { "name": "utf8 ed a0 80 (unpaired surrogate) invalid", "op": "utf8", "in": { "bytes": "7aCA" }, "refuse": "invalid" },
-
-    { "name": "json object accepted", "op": "json", "in": { "text": "{\"b\":1,\"a\":2}" }, "out": {} },
-    { "name": "json escaped newline accepted", "op": "json", "in": { "text": "{\"a\":\"\\n\"}" }, "out": {} },
-    { "name": "json duplicate key at top level invalid", "op": "json", "in": { "text": "{\"a\":1,\"a\":2}" }, "refuse": "invalid" },
-    { "name": "json duplicate key inside object invalid", "op": "json", "in": { "text": "{\"x\":{\"a\":1,\"a\":2}}" }, "refuse": "invalid" },
-    { "name": "json space after colon invalid", "op": "json", "in": { "text": "{\"a\": 1}" }, "refuse": "invalid" },
-    { "name": "json 1.0 invalid", "op": "json", "in": { "text": "{\"a\":1.0}" }, "refuse": "invalid" },
-    { "name": "json 1e2 invalid", "op": "json", "in": { "text": "{\"a\":1e2}" }, "refuse": "invalid" },
-    { "name": "json -0 invalid", "op": "json", "in": { "text": "{\"a\":-0}" }, "refuse": "invalid" },
-    { "name": "json unicode escape invalid", "op": "json", "in": { "text": "{\"a\":\"\\u0041\"}" }, "refuse": "invalid" },
-    { "name": "json escaped slash invalid", "op": "json", "in": { "text": "{\"a\":\"\\/\"}" }, "refuse": "invalid" },
-    { "name": "json BOM first invalid", "op": "json", "in": { "text": { "$concat": ["\ufeff", "{\"a\":1}"] } }, "refuse": "invalid" },
-    { "name": "json not valid JSON invalid", "op": "json", "in": { "text": "not json" }, "refuse": "invalid" },
-
-    { "name": "time leap year 2028-02-29 valid", "op": "time", "in": { "value": "2028-02-29T10:00:00Z" }, "out": { "value": "2028-02-29T10:00:00Z" } },
-    { "name": "time non-leap year 2026-02-29 invalid", "op": "time", "in": { "value": "2026-02-29T10:00:00Z" }, "refuse": "invalid" },
-    { "name": "time leap second 23:59:60 invalid", "op": "time", "in": { "value": "2026-12-24T23:59:60Z" }, "refuse": "invalid" },
-    { "name": "time hour 24 invalid", "op": "time", "in": { "value": "2026-12-24T24:00:00Z" }, "refuse": "invalid" }
+    {
+      "name": "b64 empty string round trip",
+      "op": "b64",
+      "in": {
+        "text": ""
+      },
+      "out": {
+        "text": ""
+      }
+    },
+    {
+      "name": "b64 AA round trip (1 byte)",
+      "op": "b64",
+      "in": {
+        "text": "AA"
+      },
+      "out": {
+        "text": "AA"
+      }
+    },
+    {
+      "name": "b64 AAE round trip (2 bytes)",
+      "op": "b64",
+      "in": {
+        "text": "AAE"
+      },
+      "out": {
+        "text": "AAE"
+      }
+    },
+    {
+      "name": "b64 32 bytes of 7 round trip",
+      "op": "b64",
+      "in": {
+        "text": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+      },
+      "out": {
+        "text": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+      }
+    },
+    {
+      "name": "b64 AB (spare bits set) invalid",
+      "op": "b64",
+      "in": {
+        "text": "AB"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 AA== (with padding) invalid",
+      "op": "b64",
+      "in": {
+        "text": "AA=="
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 A (truncated) invalid",
+      "op": "b64",
+      "in": {
+        "text": "A"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 A+ (standard base64 char) invalid",
+      "op": "b64",
+      "in": {
+        "text": "A+"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 A/ (standard base64 char) invalid",
+      "op": "b64",
+      "in": {
+        "text": "A/"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 A A (space inside) invalid",
+      "op": "b64",
+      "in": {
+        "text": "A A"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 number invalid",
+      "op": "b64",
+      "in": {
+        "text": 123
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 null invalid",
+      "op": "b64",
+      "in": {
+        "text": null
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 length 16 with 15 bytes invalid",
+      "op": "b64",
+      "in": {
+        "text": "AAAAAAAAAAAAAAAAAAAA",
+        "length": 16
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 length 16 with 17 bytes invalid",
+      "op": "b64",
+      "in": {
+        "text": "AAAAAAAAAAAAAAAAAAAAAAA",
+        "length": 16
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name 60 emoji accepted",
+      "op": "name",
+      "in": {
+        "value": {
+          "$repeat": [
+            "😀",
+            60
+          ]
+        }
+      },
+      "out": {
+        "value": {
+          "$repeat": [
+            "😀",
+            60
+          ]
+        }
+      }
+    },
+    {
+      "name": "name 61 letters invalid",
+      "op": "name",
+      "in": {
+        "value": {
+          "$repeat": [
+            "a",
+            61
+          ]
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name empty string invalid",
+      "op": "name",
+      "in": {
+        "value": ""
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with tab invalid",
+      "op": "name",
+      "in": {
+        "value": "a\tb"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with newline invalid",
+      "op": "name",
+      "in": {
+        "value": "a\nb"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with U+0085 (next line) invalid",
+      "op": "name",
+      "in": {
+        "value": "ab"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with unpaired surrogate invalid",
+      "op": "name",
+      "in": {
+        "value": "a\ud800b"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "title 200 emoji accepted",
+      "op": "title",
+      "in": {
+        "value": {
+          "$repeat": [
+            "😀",
+            200
+          ]
+        }
+      },
+      "out": {
+        "value": {
+          "$repeat": [
+            "😀",
+            200
+          ]
+        }
+      }
+    },
+    {
+      "name": "title empty invalid",
+      "op": "title",
+      "in": {
+        "value": ""
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "title 201 letters invalid",
+      "op": "title",
+      "in": {
+        "value": {
+          "$repeat": [
+            "a",
+            201
+          ]
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "text 32768 letters accepted",
+      "op": "text",
+      "in": {
+        "value": {
+          "$repeat": [
+            "a",
+            32768
+          ]
+        }
+      },
+      "out": {
+        "value": {
+          "$repeat": [
+            "a",
+            32768
+          ]
+        }
+      }
+    },
+    {
+      "name": "text with newline and tab accepted",
+      "op": "text",
+      "in": {
+        "value": "a\nb\tc"
+      },
+      "out": {
+        "value": "a\nb\tc"
+      }
+    },
+    {
+      "name": "text with CRLF invalid",
+      "op": "text",
+      "in": {
+        "value": "a\r\nb"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "text 32769 letters too_large",
+      "op": "text",
+      "in": {
+        "value": {
+          "$repeat": [
+            "a",
+            32769
+          ]
+        }
+      },
+      "refuse": "too_large"
+    },
+    {
+      "name": "text 10923 chars of 3 bytes (32769 bytes) too_large",
+      "op": "text",
+      "in": {
+        "value": {
+          "$repeat": [
+            "中",
+            10923
+          ]
+        }
+      },
+      "refuse": "too_large"
+    },
+    {
+      "name": "text empty string invalid",
+      "op": "text",
+      "in": {
+        "value": ""
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time valid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24T10:00:00Z"
+      },
+      "out": {
+        "value": "2026-12-24T10:00:00Z"
+      }
+    },
+    {
+      "name": "time valid with milliseconds",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24T10:00:00.123Z"
+      },
+      "out": {
+        "value": "2026-12-24T10:00:00.123Z"
+      }
+    },
+    {
+      "name": "time Feb 30 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-02-30T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with offset invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24T10:00:00+00:00"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time date only invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time number invalid",
+      "op": "time",
+      "in": {
+        "value": 1735034400000
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "fields missing required invalid",
+      "op": "fields",
+      "in": {
+        "value": {
+          "b": 2
+        },
+        "required": [
+          "a"
+        ],
+        "optional": [
+          "b"
+        ]
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "fields extra field unknown_field",
+      "op": "fields",
+      "in": {
+        "value": {
+          "a": 1,
+          "c": 3
+        },
+        "required": [
+          "a"
+        ],
+        "optional": [
+          "b"
+        ]
+      },
+      "refuse": "unknown_field"
+    },
+    {
+      "name": "fields array invalid",
+      "op": "fields",
+      "in": {
+        "value": [
+          1,
+          2
+        ],
+        "required": [
+          "a"
+        ],
+        "optional": []
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "fields null invalid",
+      "op": "fields",
+      "in": {
+        "value": null,
+        "required": [
+          "a"
+        ],
+        "optional": []
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "utf8 BOM then a accepted (two characters)",
+      "op": "utf8",
+      "in": {
+        "bytes": "77u_YQ"
+      },
+      "out": {
+        "text": "﻿a"
+      }
+    },
+    {
+      "name": "utf8 ff invalid",
+      "op": "utf8",
+      "in": {
+        "bytes": "_w"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "utf8 c0 80 (overlong NUL) invalid",
+      "op": "utf8",
+      "in": {
+        "bytes": "wIA"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "utf8 ed a0 80 (unpaired surrogate) invalid",
+      "op": "utf8",
+      "in": {
+        "bytes": "7aCA"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json object accepted",
+      "op": "json",
+      "in": {
+        "text": "{\"b\":1,\"a\":2}"
+      },
+      "out": {}
+    },
+    {
+      "name": "json escaped newline accepted",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":\"\\n\"}"
+      },
+      "out": {}
+    },
+    {
+      "name": "json duplicate key at top level invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":1,\"a\":2}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json duplicate key inside object invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"x\":{\"a\":1,\"a\":2}}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json space after colon invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\": 1}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json 1.0 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":1.0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json 1e2 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":1e2}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json -0 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":-0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json unicode escape invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":\"\\u0041\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json escaped slash invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":\"\\/\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json BOM first invalid",
+      "op": "json",
+      "in": {
+        "text": {
+          "$concat": [
+            "﻿",
+            "{\"a\":1}"
+          ]
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json not valid JSON invalid",
+      "op": "json",
+      "in": {
+        "text": "not json"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time leap year 2028-02-29 valid",
+      "op": "time",
+      "in": {
+        "value": "2028-02-29T10:00:00Z"
+      },
+      "out": {
+        "value": "2028-02-29T10:00:00Z"
+      }
+    },
+    {
+      "name": "time non-leap year 2026-02-29 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-02-29T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time leap second 23:59:60 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24T23:59:60Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time hour 24 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24T24:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "json 16 lists",
+      "op": "json",
+      "in": {
+        "text": "[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]"
+      },
+      "out": {}
+    },
+    {
+      "name": "json 16 objects",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}}"
+      },
+      "out": {}
+    },
+    {
+      "name": "json 17 lists invalid",
+      "op": "json",
+      "in": {
+        "text": "[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json 17 objects invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}}}"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json a list in 16 objects invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":[]}}}}}}}}}}}}}}}}"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json 17 levels after a short list invalid",
+      "op": "json",
+      "in": {
+        "text": "[[],[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json brackets in a string",
+      "op": "json",
+      "in": {
+        "text": "[\"[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{\"]"
+      },
+      "out": {}
+    },
+    {
+      "name": "json brackets after an escaped quote",
+      "op": "json",
+      "in": {
+        "text": "[\"\\\"[[[[[[[[[[[[[[[[[[[[\"]"
+      },
+      "out": {}
+    },
+    {
+      "name": "json brackets after a backslash and a quote",
+      "op": "json",
+      "in": {
+        "text": "[\"\\\\\\\"{{{{{{{{{{{{{{{{{{{{\"]"
+      },
+      "out": {}
+    },
+    {
+      "name": "json 17 levels after a string that ends in a backslash invalid",
+      "op": "json",
+      "in": {
+        "text": "[\"\\\\\",[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]"
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "json 40 lists side by side",
+      "op": "json",
+      "in": {
+        "text": "[[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]]"
+      },
+      "out": {}
+    },
+    {
+      "name": "json the number 0",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":0}"
+      },
+      "out": {}
+    },
+    {
+      "name": "json the number 9007199254740991",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":9007199254740991}"
+      },
+      "out": {}
+    },
+    {
+      "name": "json the number 1e+21 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":1e+21}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number 1e-7 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":1e-7}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number 1.5 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":1.5}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number 9007199254740992 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":9007199254740992}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number -5 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":-5}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json the number -9007199254740992 invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":-9007199254740992}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "json a number in a list in an object invalid",
+      "op": "json",
+      "in": {
+        "text": "{\"a\":[0,{\"b\":-1}]}"
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "b64 AI (one spare bit set) invalid",
+      "op": "b64",
+      "in": {
+        "text": "AI"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 AAC (one spare bit set) invalid",
+      "op": "b64",
+      "in": {
+        "text": "AAC"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "same: equal",
+      "op": "same",
+      "in": {
+        "one": "AQID",
+        "other": "AQID"
+      },
+      "out": {
+        "same": true
+      }
+    },
+    {
+      "name": "same: one byte differs",
+      "op": "same",
+      "in": {
+        "one": "AQID",
+        "other": "AQIE"
+      },
+      "out": {
+        "same": false
+      }
+    },
+    {
+      "name": "same: a shorter one",
+      "op": "same",
+      "in": {
+        "one": "AQID",
+        "other": "AQI"
+      },
+      "out": {
+        "same": false
+      }
+    },
+    {
+      "name": "same: a longer one",
+      "op": "same",
+      "in": {
+        "one": "AQI",
+        "other": "AQID"
+      },
+      "out": {
+        "same": false
+      }
+    },
+    {
+      "name": "name with a lone low surrogate invalid",
+      "op": "name",
+      "in": {
+        "value": "a\udc00"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with U+001F invalid",
+      "op": "name",
+      "in": {
+        "value": "a\u001f"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with U+007F invalid",
+      "op": "name",
+      "in": {
+        "value": "a"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with U+009F invalid",
+      "op": "name",
+      "in": {
+        "value": "a"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "title with a lone surrogate invalid",
+      "op": "title",
+      "in": {
+        "value": "a\ud800"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "text with a lone surrogate invalid",
+      "op": "text",
+      "in": {
+        "value": "a\ud800"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with minute 60 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24T10:60:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with month 00 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-00-10T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with month 13 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-13-10T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with day 00 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-00T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time on 2100-02-29 invalid",
+      "op": "time",
+      "in": {
+        "value": "2100-02-29T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with text after invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24T10:00:00Zx"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with text before invalid",
+      "op": "time",
+      "in": {
+        "value": "x2026-12-24T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time on 2000-02-29 valid",
+      "op": "time",
+      "in": {
+        "value": "2000-02-29T10:00:00Z"
+      },
+      "out": {
+        "value": "2000-02-29T10:00:00Z"
+      }
+    },
+    {
+      "name": "json 100000 nested lists invalid",
+      "op": "json",
+      "in": {
+        "text": {
+          "$concat": [
+            {
+              "$repeat": [
+                "[",
+                100000
+              ]
+            },
+            {
+              "$repeat": [
+                "]",
+                100000
+              ]
+            }
+          ]
+        }
+      },
+      "refuse": "invalid"
+    }
   ]
 }

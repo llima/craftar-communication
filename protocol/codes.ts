@@ -1,7 +1,7 @@
 // Codes for teams, invitations and recovery
 
 import { Refused } from './refused'
-import { toB64, fromB64, concat, type Bytes } from './bytes'
+import { toB64, fromB64, utf8, concat, same, type Bytes } from './bytes'
 import { sha256 } from './crypto'
 
 export type Code =
@@ -45,10 +45,7 @@ function toB32(b: Uint8Array): string {
       bits -= 5
     }
   }
-  if (bits > 0) {
-    result += B32[(value << (5 - bits)) & 31]
-  }
-  return result
+  return result   // a recovery code is 35 bytes, 56 characters exactly: no bit is left over
 }
 
 function fromB32(s: string, expectedBytes: number): Bytes {
@@ -60,22 +57,7 @@ function fromB32(s: string, expectedBytes: number): Bytes {
     }
   }
 
-  // Calculate expected length in base32 chars: ceil(bytes * 8 / 5)
-  const expectedChars = Math.ceil(expectedBytes * 8 / 5)
-  if (s.length !== expectedChars) {
-    throw new Refused('code_invalid', 'recovery')
-  }
-
-  // Check spare bits in last character
-  const totalBits = s.length * 5
-  const spareBits = totalBits - expectedBytes * 8
-  if (spareBits > 0) {
-    const lastChar = B32_TABLE[s.charCodeAt(s.length - 1)]
-    const mask = (1 << spareBits) - 1
-    if ((lastChar & mask) !== 0) {
-      throw new Refused('code_invalid', 'recovery')
-    }
-  }
+  if (s.length * 5 !== expectedBytes * 8) throw new Refused('code_invalid', 'recovery')
 
   // Decode
   const result = new Uint8Array(expectedBytes)
@@ -113,7 +95,7 @@ export async function writeCode(c: Code): Promise<string> {
   }
 
   // Compute checksum: first 4 bytes of SHA-256(prefix + body)
-  const prefixBytes = new TextEncoder().encode(prefix)
+  const prefixBytes = utf8(prefix)
   const toHash = concat(prefixBytes, body)
   const hash = await sha256(toHash)
   const checksum = hash.slice(0, 4)
@@ -121,7 +103,12 @@ export async function writeCode(c: Code): Promise<string> {
   return prefix + toB64(concat(body, checksum))
 }
 
-export async function readCode(s: string): Promise<Code> {
+export async function readCode(s: unknown): Promise<Code> {
+  // Must be a string
+  if (typeof s !== 'string') {
+    throw new Refused('code_invalid', 'code')
+  }
+
   // Trim whitespace and line breaks
   const trimmed = s.trim()
 
@@ -154,14 +141,10 @@ export async function readCode(s: string): Promise<Code> {
   const checksum = decoded.slice(-4)
 
   // Verify checksum
-  const prefixBytes = new TextEncoder().encode(prefix)
+  const prefixBytes = utf8(prefix)
   const toHash = concat(prefixBytes, body)
   const hash = await sha256(toHash)
-  for (let i = 0; i < 4; i++) {
-    if (hash[i] !== checksum[i]) {
-      throw new Refused('code_invalid', 'code')
-    }
-  }
+  if (!same(hash.slice(0, 4), checksum)) throw new Refused('code_invalid', 'code')
 
   if (kind === 'team' || kind === 'owner') {
     return { kind, secret: body as Bytes }
@@ -196,7 +179,12 @@ export function writeRecovery(first20: Uint8Array, team: string): string {
   return result
 }
 
-export function readRecovery(s: string): { first20: Bytes; teamStart: Bytes } {
+export function readRecovery(s: unknown): { first20: Bytes; teamStart: Bytes } {
+  // Must be a string
+  if (typeof s !== 'string') {
+    throw new Refused('code_invalid', 'recovery')
+  }
+
   // Remove hyphens and spaces, but do not convert case
   let clean = ''
   for (let i = 0; i < s.length; i++) {
@@ -215,14 +203,5 @@ export function readRecovery(s: string): { first20: Bytes; teamStart: Bytes } {
 }
 
 export function matchesTeam(teamStart: Uint8Array, team: string): boolean {
-  if (teamStart.length !== 15) {
-    return false
-  }
-  const teamBytes = fromB64(team, 32)
-  for (let i = 0; i < 15; i++) {
-    if (teamStart[i] !== teamBytes[i]) {
-      return false
-    }
-  }
-  return true
+  return same(teamStart, fromB64(team, 32).slice(0, 15))
 }

@@ -85,6 +85,26 @@
       "sign": "Td-ukUeuGmdMVja9s12tfIPcuYWEXhab9fYXzLBFnms",
       "box": null
     },
+    "invite bob4": {
+      "id": "7kK_c6lYtCXb89j03qCJ_w",
+      "sign": "s0G6LSGfDZaLovtSY3oQRD1A1htNc9uEtq2lpLwawqs",
+      "box": null
+    },
+    "bob4": {
+      "id": "zkTRoOSnAPvbU09Xr9R3zg",
+      "sign": "rQC3VIIAj1rHH5LjRgMTzdULp0JEWk4QTL_p8mWjHW8",
+      "box": "VFeF74_waW6Ai2qPsH7hZLkprfAWBlw4sY4f1ZtvNwg"
+    },
+    "invite bob5": {
+      "id": "zdeKLEKpmXkkqUc9QO45ww",
+      "sign": "dnVoO6WNI7kQuhc3AiSjaP33aNSQfrd8Rc8YTf1oSgg",
+      "box": null
+    },
+    "bob5": {
+      "id": "bokJbfD8mvusOHMnFB8Etw",
+      "sign": "a95Tx8O2Rfs0T-oFEKv7WOt0kAOQzJtdgQaZCmHS690",
+      "box": "Ri410N33v3BKykqYvFgUyFH9HkcRaUBcIDrAio9X2iw"
+    },
     "invite old": {
       "id": "rNBWobA9XZc5-dfvFiNH9A",
       "sign": "PvwhfZVwiq4PJDBcpYFnra1sNy7iuO0xjXY25vxiJ9g",
@@ -233,8 +253,64 @@
       "sig": "3z9Y_egy8ZH3U-oOasi9KqI2-w8UUmK76PCMrODjkEsjuzDdcu-yLeN6SscCcBQsPi92Fc7oAZC_3Wo2DV6rBQ"
     },
     {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoiaW52aXRlIiwidGVhbSI6InBoRkZrTG10bFM4Ni1Uei1NNVZDUzRoN0hULU9LR08tM0xUQmpwS3YyOXMiLCJzZXEiOjgsInByZXYiOiJZblNxeEJTcm9ySnJrNm1lQVAyZWRGak9ESm5BdU5sVHVZaDJKUFd4UkhRIiwiYXQiOiIyMDI2LTAxLTA1VDEwOjA4OjAwWiIsImJ5Ijoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImludml0ZSI6IjdrS19jNmxZdENYYjg5ajAzcUNKX3ciLCJrZXkiOiJrekZxM2VRZEIwYW1fRDlUU19BSXRRdTNlWjlraWlCRHFOcjVJMFRSc3lRIiwia2luZCI6Im1hY2hpbmUiLCJwZXJzb24iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwiZXhwaXJlc0F0IjoiMjAyNi0wMS0wNVQxMDo1OTowMFoifQ",
+      "sig": "DUS2KvO-zVDesmihz06_LZnPvJeQFwSyR68kTtoI9byUvB1oCvszxNcoqpHE1eoQUEpohRw6bqQwTg7UVQTEBQ"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjo5LCJwcmV2IjoicUJCNnpQS0lNeHRBWU9TVzNla2pzMHk5Vng0Z2RXNTdFRU02Nmw5aGxZRSIsImF0IjoiMjAyNi0wMS0wNVQxMDowOTowMFoiLCJieSI6IlpCUjZMYUhZODloUTMybEFvZkRaVGciLCJpbnZpdGUiOiJkOURBREtsZFRSalpQdVhCV2pUMTF3IiwibWFjaGluZSI6eyJpZCI6IlpCUjZMYUhZODloUTMybEFvZkRaVGciLCJzaWduIjoiQnQwbGJpNFRSbGs0ZjBaRmMtZUM1ZFlKLUhPZmV6YTBjWWhQZ1dwTTFyYyIsImJveCI6IlFQZWM2dFNHR0JTN1BvYlg0YlJLMWVRU1pacmh2YXdVcjdOWWRmYVhiRm8iLCJsYWJlbCI6IkNvbXB1dGVyIDMifX0",
+      "sig": "9HQHEkZXUwGhhVXNsRre4F9ehcEJTUjZ-_pU0jUOz-GE0hZQfSWlJfD8Ux7F4VdBz_i7SrwvrpOlZQ9-eiL6BA",
+      "machineSig": "9DOqeg1hWVCxBLVnFw01cddl_lsAK0HrHoQHcgp61uLa2pBl9sP-dg5_ffd5aUzPoKr6Qt4jZNuvAeoW-jgWBg"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoiaW52aXRlIiwidGVhbSI6InBoRkZrTG10bFM4Ni1Uei1NNVZDUzRoN0hULU9LR08tM0xUQmpwS3YyOXMiLCJzZXEiOjEwLCJwcmV2Ijoidm9qN19paVd1bzYtcDluQ2R4d0pyNUJ1Y0NXM1c5VTVHWlVpWVZpT1BBOCIsImF0IjoiMjAyNi0wMS0wNVQxMDoxMDowMFoiLCJieSI6IlpCUjZMYUhZODloUTMybEFvZkRaVGciLCJpbnZpdGUiOiJ6ZGVLTEVLcG1Ya2txVWM5UU80NXd3Iiwia2V5IjoiTVNuRmxHeHM3RHYwN0xXd0hVNWRwdXNIWkV6cUt5WktyWHJySDl6QTVObyIsImtpbmQiOiJtYWNoaW5lIiwicGVyc29uIjoidlZfWlpyX0lReHhISGV1RkxOSXZFQSIsImV4cGlyZXNBdCI6IjIwMjYtMDEtMDVUMTA6NTk6MDBaIn0",
+      "sig": "-OiKfW1JXERN6KrLGf1KZ_WFcJ9PjlT476d5dhMeCRApEShuj9UZl3tsBmk-bp1cfu_gNbKHTPGhLJfQu-tzAQ"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjoxMSwicHJldiI6IjJ4bXFyOTVtR0VPeFF5NTFyMWVxUlBUbndES2tkY19YTmg0VW03WGwzdWciLCJhdCI6IjIwMjYtMDEtMDVUMTA6MTE6MDBaIiwiYnkiOiJib2tKYmZEOG12dXNPSE1uRkI4RXR3IiwiaW52aXRlIjoiemRlS0xFS3BtWGtrcVVjOVFPNDV3dyIsIm1hY2hpbmUiOnsiaWQiOiJib2tKYmZEOG12dXNPSE1uRkI4RXR3Iiwic2lnbiI6IkhKeFI0TlIweGxfWUNqcUk2a2lIUWxiUE1WVDRRXzBSd29hR1BHMGd0SWMiLCJib3giOiJLU3hKRWJnaTNmUFA5RVA0MWQyRk1nTnhlckhZbWtYOGtGaDdpeFlvd1cwIiwibGFiZWwiOiJDb21wdXRlciA1In19",
+      "sig": "2XuN_ARfVegvzGhISUd41DghteubWzzbtNY8oBzHdNy4gFz-82X6d-SP8oOjTx7OvB3xtz3VoiLH_YQdRosMAg",
+      "machineSig": "6LzPbkavVDWgyK50Eumr4W8sBOG9dB4xaITdfMA-W0QV8zoVdPSW07xtG1SZn7-W1Ee8MJ6milsPjGLBy1vtAw"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoiaW52aXRlIiwidGVhbSI6InBoRkZrTG10bFM4Ni1Uei1NNVZDUzRoN0hULU9LR08tM0xUQmpwS3YyOXMiLCJzZXEiOjUsInByZXYiOiI3dEJRUUdSTXFfa0pjaHVpWldNdVdjUGhGa0VYT3VpQzUzU05GX19Ca05JIiwiYXQiOiIyMDI2LTAxLTA1VDEwOjA1OjAwWiIsImJ5IjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImludml0ZSI6ImQ5REFES2xkVFJqWlB1WEJXalQxMXciLCJrZXkiOiJaYjlMQXJVUFVFOHJVQ0VSZEVaZ1dvWGptS1dvR3hmNmhVZURKN3ZrWjFVIiwia2luZCI6Im1hY2hpbmUiLCJwZXJzb24iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwiZXhwaXJlc0F0IjoiMjAyNi0wMS0wNVQxMDo1OTowMFoifQ",
+      "sig": "85uTMIDIiempYKP6JwORfboGxwfHC7xFtysh7S-RgRwU1yWFQ17f2q7ir_X1XFoQ8LKfd0I1SnLPWDcsJco8Cw"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjo2LCJwcmV2IjoiUVR5UjgtYWVudk5QeFVBZE4xbEluV3M3YVNmOUVsLVFiY2xGUW1lcmltQSIsImF0IjoiMjAyNi0wMS0wNVQxMDowNjowMFoiLCJieSI6IjhnZVRZYkFlVW5nS19ua3VHOEpCRGciLCJpbnZpdGUiOiJNN3RibUN6Y29GYnFsNDJNaTJzYXh3IiwibWFjaGluZSI6eyJpZCI6IjhnZVRZYkFlVW5nS19ua3VHOEpCRGciLCJzaWduIjoiNllnN1NNR1FTaFFJdGlHQ2w2Tmt5MXh1SFVBdWNpWEt0MkNla0d3Q0ZrUSIsImJveCI6ImV3NGlfM0U1cURRMkZYbFdvWlZfVExhMWpxeFVIRGZETU5JeDM1NUp1VlEiLCJsYWJlbCI6IkNvbXB1dGVyIDIifX0",
+      "sig": "mydEWodu7rFXF0StimDynJl1KQzkiwQLqd3Pk8GcGQ0qIL35aQQr5wrZKuUWMysR-AXQ1oH4Fn6_JQoB22mPDg",
+      "machineSig": "ws9CbUMCsXywlvfhWHAqBvTq6BFTMRM1rK2BUOX631Itc2kG9a3EZCAbbjp8kKdmVutl7ZzxcMDv9xl6vD4_DQ"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjo3LCJwcmV2IjoidENHZ0lkdDVVQ2V2LVhaamM4eFZrLUUtSDZuWkVVY2o0NFlpRVM3T2pTayIsImF0IjoiMjAyNi0wMS0wNVQxMDowNzowMFoiLCJieSI6IlpCUjZMYUhZODloUTMybEFvZkRaVGciLCJpbnZpdGUiOiJkOURBREtsZFRSalpQdVhCV2pUMTF3IiwibWFjaGluZSI6eyJpZCI6IlpCUjZMYUhZODloUTMybEFvZkRaVGciLCJzaWduIjoiQnQwbGJpNFRSbGs0ZjBaRmMtZUM1ZFlKLUhPZmV6YTBjWWhQZ1dwTTFyYyIsImJveCI6IlFQZWM2dFNHR0JTN1BvYlg0YlJLMWVRU1pacmh2YXdVcjdOWWRmYVhiRm8iLCJsYWJlbCI6IkNvbXB1dGVyIDMifX0",
+      "sig": "RpXzM24E9NvVdWiE9hrQK8eDSieSOYVkXep900R1gjlP8y1aBO5gKnyJVdU1G7uVA7Hy4nIwziZo1GXvo0aKCg",
+      "machineSig": "tLLu1u235FPbioRIF-qqhB32pp5MU6Uwq0lPag6l5NLa8MXMRKKipuBt9O4opXcVUiQEReQyDczsR8yE0LVFAg"
+    },
+    {
       "payload": "eyJ2IjoxLCJ0eXBlIjoiaW52aXRlIiwidGVhbSI6InBoRkZrTG10bFM4Ni1Uei1NNVZDUzRoN0hULU9LR08tM0xUQmpwS3YyOXMiLCJzZXEiOjksInByZXYiOiJYQjVXTjFJeUlRS013Y09ualJZMWtXR3pHMDR5X0h4ajNVSUg1bDFZSmxRIiwiYXQiOiIyMDI2LTAxLTA1VDEwOjA5OjAwWiIsImJ5Ijoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImludml0ZSI6Iklad2pCc3RvdUVWOVRoMm1wbVFrbFEiLCJrZXkiOiJ2b2hybTkwU3A1YVNyUUItYkJzdVdtYjZ3QXBVVnFELWZlTXFoeEFaSHNJIiwia2luZCI6Im1lbWJlciIsImV4cGlyZXNBdCI6IjIwMjYtMDEtMDVUMTA6NTk6MDBaIn0",
       "sig": "QbR6clRnmumPsY_He0XDKZRVLm31g_n94h9LTuSdk-JKyrqF0v37p4zgp0KIbknfOhiYPpHnO-ogEv2B5IJkAA"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "FMO3ldkky2ZiBQkWylR5Q7G2Ds8Aofp-_kKIkwp7hcdA-vv7E8fKaDdPk98dYFhpvEWd15t0Q05OpRkVCqVwAg"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdQX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fMzgiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "T1fNCZkd1fDFQAh1yxh9TOeNEsrL9dEXYBN7HzaS63C3HCqSurMIvYCx1RTJX-ktY09pDjdLAWCboy45_QbVAQ"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdmX19fX19fX19fX19fX19fX19fX3ZfX19fX19fX19fX19fX19fX19fMzgiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "JE4xVnhR89erxsXw7708g5og3XJcShwhVxQtsr0KwONExMjiwVe5mkO2TPfKUMNdCyW-JGtX0QCKX5S5wjyXBQ"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdmN19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fMzgiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "EmdLrFu0_HBfNg_OQX2JW64N8qlgqVTm5GNqjRLfl_xF1Ox5agJ9eYzlhTrY5p0tWEw5V-hg6ObS_z7M1TQACw"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdmX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fbjgiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "OqRrCqU6DAmoWEmgvNy6tOngKhyDhRURC5tNpgU1wCHFmKrkPTk7LsgR0y_2847p0O_qa9N_cEgtXc_COXn1Ag"
+    },
+    {
+      "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdmX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fMzQiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+      "sig": "uwcYxShKpeEkZ1JBC4ToBAc4V1A5DU53W8cnRBhvK8NdTFRMQ1oVWRIaxdcYipG1JiRM5uwW2Gtv25ReS1I6Cw"
     }
   ],
   "cases": [
@@ -4369,6 +4445,844 @@
       "at": 4
     },
     {
+      "name": "two invitations for a person with no machine, and the first one enters",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          16,
+          17,
+          32,
+          33
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 9,
+          "hash": "voj7_iiWuo6-p9nCdxwJr5BucCW3W9U5GZUiYViOPA8",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 6,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": 6
+            },
+            {
+              "id": "8geTYbAeUngK_nkuG8JBDg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 2",
+              "sign": "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+              "box": "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+              "invite": "M7tbmCzcoFbql42Mi2saxw",
+              "from": 5,
+              "to": 6
+            },
+            {
+              "id": "ZBR6LaHY89hQ32lAofDZTg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 3",
+              "sign": "Bt0lbi4TRlk4f0ZFc-eC5dYJ-HOfeza0cYhPgWpM1rc",
+              "box": "QPec6tSGGBS7PobX4bRK1eQSZZrhvawUr7NYdfaXbFo",
+              "invite": "d9DADKldTRjZPuXBWjT11w",
+              "from": 9,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "M7tbmCzcoFbql42Mi2saxw",
+              "key": "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "d9DADKldTRjZPuXBWjT11w",
+              "key": "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "used"
+            },
+            {
+              "id": "7kK_c6lYtCXb89j03qCJ_w",
+              "key": "kzFq3eQdB0am_D9TS_AItQu3eZ9kiiBDqNr5I0TRsyQ",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "open"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+            "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+            "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+            "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+            "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+            "kzFq3eQdB0am_D9TS_AItQu3eZ9kiiBDqNr5I0TRsyQ",
+            "Bt0lbi4TRlk4f0ZFc-eC5dYJ-HOfeza0cYhPgWpM1rc",
+            "QPec6tSGGBS7PobX4bRK1eQSZZrhvawUr7NYdfaXbFo"
+          ]
+        }
+      }
+    },
+    {
+      "name": "the second one, once the person has a machine",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          16,
+          17,
+          32,
+          33,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjoxMCwicHJldiI6InZvajdfaWlXdW82LXA5bkNkeHdKcjVCdWNDVzNXOVU1R1pVaVlWaU9QQTgiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MTA6MDBaIiwiYnkiOiJ6a1RSb09TbkFQdmJVMDlYcjlSM3pnIiwiaW52aXRlIjoiN2tLX2M2bFl0Q1hiODlqMDNxQ0pfdyIsIm1hY2hpbmUiOnsiaWQiOiJ6a1RSb09TbkFQdmJVMDlYcjlSM3pnIiwic2lnbiI6IldvMmQ5SGhIT1U3Mnp5Y0EwV1kweW9xVkVUZEI1bFctUlBaME5sdVYwMk0iLCJib3giOiJzcm8tVVg0eENva0E2bkVaRFo1NmhXbG1PNkNFTVg1SnRldDVXYnlSc2pzIiwibGFiZWwiOiJDb21wdXRlciA0In19",
+            "sig": "4KQHDi2kJEewZtlwYWHEkBHqYToa_EhPYoy_TytKc_eusLIJr8EaWe_W6gyCGu2zLKsNExEZcZnePZwrJBAeCw",
+            "machineSig": "5BFLKR8UKzCSzXudgQtAQZ5CQiCiI8qiyUJ4n1EnvCOjwKuyZAft_UbR26-yq8i3q_ocE3CRkjLiCZUK1T0TCw"
+          }
+        ]
+      },
+      "refuse": "invite_closed",
+      "at": 10
+    },
+    {
+      "name": "invite-revoked of the second one, once the person has a machine",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          16,
+          17,
+          32,
+          33,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoiaW52aXRlLXJldm9rZWQiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6MTAsInByZXYiOiJ2b2o3X2lpV3VvNi1wOW5DZHh3SnI1QnVjQ1czVzlVNUdaVWlZVmlPUEE4IiwiYXQiOiIyMDI2LTAxLTA1VDEwOjEwOjAwWiIsImJ5Ijoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImludml0ZSI6IjdrS19jNmxZdENYYjg5ajAzcUNKX3cifQ",
+            "sig": "zX7AAWCmUVYdG71dck4yJ4-VwKVP8381_zwt_qYX-Al0GESfQym2MDMciT-uV-9etciN32zTYOLxGkOUPUg6Cw"
+          }
+        ]
+      },
+      "refuse": "invite_closed",
+      "at": 10
+    },
+    {
+      "name": "openInvites with two for a person with no machine",
+      "op": "openInvites",
+      "in": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 8,
+          "hash": "qBB6zPKIMxtAYOSW3ekjs0y9Vx4gdW57EEM66l9hlYE",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 6,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": 6
+            },
+            {
+              "id": "8geTYbAeUngK_nkuG8JBDg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 2",
+              "sign": "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+              "box": "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+              "invite": "M7tbmCzcoFbql42Mi2saxw",
+              "from": 5,
+              "to": 6
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "M7tbmCzcoFbql42Mi2saxw",
+              "key": "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "d9DADKldTRjZPuXBWjT11w",
+              "key": "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "open"
+            },
+            {
+              "id": "7kK_c6lYtCXb89j03qCJ_w",
+              "key": "kzFq3eQdB0am_D9TS_AItQu3eZ9kiiBDqNr5I0TRsyQ",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "open"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+            "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+            "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+            "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+            "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+            "kzFq3eQdB0am_D9TS_AItQu3eZ9kiiBDqNr5I0TRsyQ"
+          ]
+        }
+      },
+      "out": {
+        "invites": [
+          {
+            "id": "d9DADKldTRjZPuXBWjT11w",
+            "key": "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+            "kind": "machine",
+            "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+            "by": "N2A8eZ4NeIDq87TSjhAuHw",
+            "expiresAt": "2026-01-05T10:59:00Z",
+            "epoch": 2,
+            "state": "open"
+          },
+          {
+            "id": "7kK_c6lYtCXb89j03qCJ_w",
+            "key": "kzFq3eQdB0am_D9TS_AItQu3eZ9kiiBDqNr5I0TRsyQ",
+            "kind": "machine",
+            "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+            "by": "N2A8eZ4NeIDq87TSjhAuHw",
+            "expiresAt": "2026-01-05T10:59:00Z",
+            "epoch": 2,
+            "state": "open"
+          }
+        ]
+      }
+    },
+    {
+      "name": "openInvites without the second one, once the person has a machine",
+      "op": "openInvites",
+      "in": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 9,
+          "hash": "voj7_iiWuo6-p9nCdxwJr5BucCW3W9U5GZUiYViOPA8",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 6,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": 6
+            },
+            {
+              "id": "8geTYbAeUngK_nkuG8JBDg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 2",
+              "sign": "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+              "box": "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+              "invite": "M7tbmCzcoFbql42Mi2saxw",
+              "from": 5,
+              "to": 6
+            },
+            {
+              "id": "ZBR6LaHY89hQ32lAofDZTg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 3",
+              "sign": "Bt0lbi4TRlk4f0ZFc-eC5dYJ-HOfeza0cYhPgWpM1rc",
+              "box": "QPec6tSGGBS7PobX4bRK1eQSZZrhvawUr7NYdfaXbFo",
+              "invite": "d9DADKldTRjZPuXBWjT11w",
+              "from": 9,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "M7tbmCzcoFbql42Mi2saxw",
+              "key": "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "d9DADKldTRjZPuXBWjT11w",
+              "key": "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "used"
+            },
+            {
+              "id": "7kK_c6lYtCXb89j03qCJ_w",
+              "key": "kzFq3eQdB0am_D9TS_AItQu3eZ9kiiBDqNr5I0TRsyQ",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "open"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+            "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+            "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+            "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+            "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+            "kzFq3eQdB0am_D9TS_AItQu3eZ9kiiBDqNr5I0TRsyQ",
+            "Bt0lbi4TRlk4f0ZFc-eC5dYJ-HOfeza0cYhPgWpM1rc",
+            "QPec6tSGGBS7PobX4bRK1eQSZZrhvawUr7NYdfaXbFo"
+          ]
+        }
+      },
+      "out": {
+        "invites": []
+      }
+    },
+    {
+      "name": "the person who came back invites their own next machine",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          16,
+          17,
+          32,
+          33,
+          34,
+          35
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 11,
+          "hash": "pqCpI8Kr68vMmaghOL5bMKXPjZTM3UAfK71Zn5A3tw8",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 6,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": 6
+            },
+            {
+              "id": "8geTYbAeUngK_nkuG8JBDg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 2",
+              "sign": "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+              "box": "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+              "invite": "M7tbmCzcoFbql42Mi2saxw",
+              "from": 5,
+              "to": 6
+            },
+            {
+              "id": "ZBR6LaHY89hQ32lAofDZTg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 3",
+              "sign": "Bt0lbi4TRlk4f0ZFc-eC5dYJ-HOfeza0cYhPgWpM1rc",
+              "box": "QPec6tSGGBS7PobX4bRK1eQSZZrhvawUr7NYdfaXbFo",
+              "invite": "d9DADKldTRjZPuXBWjT11w",
+              "from": 9,
+              "to": null
+            },
+            {
+              "id": "bokJbfD8mvusOHMnFB8Etw",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 5",
+              "sign": "HJxR4NR0xl_YCjqI6kiHQlbPMVT4Q_0RwoaGPG0gtIc",
+              "box": "KSxJEbgi3fPP9EP41d2FMgNxerHYmkX8kFh7ixYowW0",
+              "invite": "zdeKLEKpmXkkqUc9QO45ww",
+              "from": 11,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "M7tbmCzcoFbql42Mi2saxw",
+              "key": "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "d9DADKldTRjZPuXBWjT11w",
+              "key": "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "used"
+            },
+            {
+              "id": "7kK_c6lYtCXb89j03qCJ_w",
+              "key": "kzFq3eQdB0am_D9TS_AItQu3eZ9kiiBDqNr5I0TRsyQ",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "open"
+            },
+            {
+              "id": "zdeKLEKpmXkkqUc9QO45ww",
+              "key": "MSnFlGxs7Dv07LWwHU5dpusHZEzqKyZKrXrrH9zA5No",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+            "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+            "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+            "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+            "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+            "kzFq3eQdB0am_D9TS_AItQu3eZ9kiiBDqNr5I0TRsyQ",
+            "Bt0lbi4TRlk4f0ZFc-eC5dYJ-HOfeza0cYhPgWpM1rc",
+            "QPec6tSGGBS7PobX4bRK1eQSZZrhvawUr7NYdfaXbFo",
+            "MSnFlGxs7Dv07LWwHU5dpusHZEzqKyZKrXrrH9zA5No",
+            "HJxR4NR0xl_YCjqI6kiHQlbPMVT4Q_0RwoaGPG0gtIc",
+            "KSxJEbgi3fPP9EP41d2FMgNxerHYmkX8kFh7ixYowW0"
+          ]
+        }
+      }
+    },
+    {
+      "name": "two invitations a person made for themselves, both used",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          3,
+          36,
+          37,
+          38
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 7,
+          "hash": "786Lrw4SvL1HugeiiLFzVX19mkvRKczhETDQYpj1htg",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            },
+            {
+              "id": "8geTYbAeUngK_nkuG8JBDg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 2",
+              "sign": "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+              "box": "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+              "invite": "M7tbmCzcoFbql42Mi2saxw",
+              "from": 6,
+              "to": null
+            },
+            {
+              "id": "ZBR6LaHY89hQ32lAofDZTg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 3",
+              "sign": "Bt0lbi4TRlk4f0ZFc-eC5dYJ-HOfeza0cYhPgWpM1rc",
+              "box": "QPec6tSGGBS7PobX4bRK1eQSZZrhvawUr7NYdfaXbFo",
+              "invite": "d9DADKldTRjZPuXBWjT11w",
+              "from": 7,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "M7tbmCzcoFbql42Mi2saxw",
+              "key": "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "d9DADKldTRjZPuXBWjT11w",
+              "key": "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+              "kind": "machine",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "by": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+            "Dpp_TKDI-F13cjMN65zaqa1mKIZPVzJn-5JswlXjuL8",
+            "Zb9LArUPUE8rUCERdEZgWoXjmKWoGxf6hUeDJ7vkZ1U",
+            "6Yg7SMGQShQItiGCl6Nky1xuHUAuciXKt2CekGwCFkQ",
+            "ew4i_3E5qDQ2FXlWoZV_TLa1jqxUHDfDMNIx355JuVQ",
+            "Bt0lbi4TRlk4f0ZFc-eC5dYJ-HOfeza0cYhPgWpM1rc",
+            "QPec6tSGGBS7PobX4bRK1eQSZZrhvawUr7NYdfaXbFo"
+          ]
+        }
+      }
+    },
+    {
       "name": "machineSig on settings",
       "op": "chain",
       "in": {
@@ -4517,7 +5431,7 @@
           5,
           6,
           12,
-          32,
+          39,
           {
             "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjoxMCwicHJldiI6InBiNS1WdVpmcEc4RnVsODZnRFlKckNHMTA1d0VmSzhWLUxqcmZSS2N3TEEiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MTA6MDBaIiwiYnkiOiI5ZFlXdVBPclJUWF9TVEluNFNyRFNBIiwiaW52aXRlIjoiSVp3akJzdG91RVY5VGgybXBtUWtsUSIsIm1hY2hpbmUiOnsiaWQiOiI5ZFlXdVBPclJUWF9TVEluNFNyRFNBIiwic2lnbiI6IjNZU0xZZy1IUkRoUDJYcmRCY1hJRlFZYkR0VW5zcjFxYWtVLWdKQmdDMVUiLCJib3giOiJKYjB0aHhoZ2JHYnc5TjFqVWhNVmU0c1BXTXdsZ2xYa3ZfTlR2ZmVkVXh3IiwibGFiZWwiOiJDb21wdXRlciAxIn0sInBlcnNvbiI6eyJpZCI6IkxFU2lDR1Nob3ctdXozelNPOEpXOUEiLCJuYW1lIjoiTWFsbG9yeSBBY21lIn19",
             "sig": "ooviTJ75pIJxAgj4ePFhuTV2OZWxiGT5Q6PykMudg7lAdPY5TlW_uOCMl1MscKoyMDsEjQg74nY1cCjoxghDAg",
@@ -4541,7 +5455,7 @@
           5,
           6,
           12,
-          32,
+          39,
           {
             "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjoxMCwicHJldiI6InBiNS1WdVpmcEc4RnVsODZnRFlKckNHMTA1d0VmSzhWLUxqcmZSS2N3TEEiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MTA6MDBaIiwiYnkiOiJmWmlETkVnbTNjbmY5RUN5QzZjNkJ3IiwiaW52aXRlIjoiSVp3akJzdG91RVY5VGgybXBtUWtsUSIsIm1hY2hpbmUiOnsiaWQiOiJmWmlETkVnbTNjbmY5RUN5QzZjNkJ3Iiwic2lnbiI6IjNZU0xZZy1IUkRoUDJYcmRCY1hJRlFZYkR0VW5zcjFxYWtVLWdKQmdDMVUiLCJib3giOiJKYjB0aHhoZ2JHYnc5TjFqVWhNVmU0c1BXTXdsZ2xYa3ZfTlR2ZmVkVXh3IiwibGFiZWwiOiJDb21wdXRlciAxIn0sInBlcnNvbiI6eyJpZCI6InduNWZ6LTRIa2hPY19jYl92d0NSdEEiLCJuYW1lIjoiTWFsbG9yeSBBY21lIn19",
             "sig": "M9ByRU_KWB84c9zVSCWTXTEQ1wiZCkuzdTbzNOLzCxOoav41sCtC-ARi2yU1L4nZudGrcArXBABqGCPTRiBiDQ",
@@ -4767,7 +5681,7 @@
           5,
           6,
           12,
-          32,
+          39,
           {
             "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjoxMCwicHJldiI6InBiNS1WdVpmcEc4RnVsODZnRFlKckNHMTA1d0VmSzhWLUxqcmZSS2N3TEEiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MTA6MDBaIiwiYnkiOiJmWmlETkVnbTNjbmY5RUN5QzZjNkJ3IiwiaW52aXRlIjoiSVp3akJzdG91RVY5VGgybXBtUWtsUSIsIm1hY2hpbmUiOnsiaWQiOiJmWmlETkVnbTNjbmY5RUN5QzZjNkJ3Iiwic2lnbiI6IkhXREpzM3QzTzRuNU1GQWZzb0NveEVjUUkyS0JSV2wtazhERWdfc2RYNGMiLCJib3giOiJKYjB0aHhoZ2JHYnc5TjFqVWhNVmU0c1BXTXdsZ2xYa3ZfTlR2ZmVkVXh3IiwibGFiZWwiOiJDb21wdXRlciAxIn0sInBlcnNvbiI6eyJpZCI6IkxFU2lDR1Nob3ctdXozelNPOEpXOUEiLCJuYW1lIjoiTWFsbG9yeSBBY21lIn19",
             "sig": "rW8l0btAEKXlsscKIKk7gzlTQPX04yUTB0sXOOi5G9DSEevKGfNkoYQdm4G_AIC4uMU6YB8kVjHNIwGUDbHVCQ",
@@ -4813,6 +5727,24 @@
       "at": 4
     },
     {
+      "name": "a recovery box used before, beside a new sign key",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMQ0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJEWlAyMzBFVnJucFdmQjR4MXh3cG5SLUVWMGtXMG1HamloV2ZFRWl3YmRvLVhyVjFOdnE4TU5Sb3I3eVVoUmdMTXpkb0JSWk54N3hXYzdacW12UUQteUJpNWFpVDRWSzhneDJMUWUxeXRxbyJ9fSwicmVjb3ZlcnlLZXlzIjp7InNpZ24iOiIyRjYzZFV6aFdfbjI1YWVieEhhdjMwMFNJQ2FscmlhcTBiejRRNDVpcERrIiwiYm94IjoiQkRWSlZweGxWNGlBbEs3TkFhNmF1WldMM2hQcldxZXZoWjJrRmxUaDl4cyJ9fQ",
+            "sig": "F1NCRvz0PGjAbtF4flhNXdn9tfN-_nWh1bi2deJZi835TrxII1CNV5KUApuyriKmS77g4MEjynxYxp1DlvjwBA"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "key",
+      "at": 4
+    },
+    {
       "name": "recovery keys used before",
       "op": "chain",
       "in": {
@@ -4841,6 +5773,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 1
     },
     {
@@ -4858,6 +5791,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 4
     },
     {
@@ -4880,6 +5814,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 9
     },
     {
@@ -4902,6 +5837,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 9
     },
     {
@@ -4920,6 +5856,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 4
     },
     {
@@ -4937,6 +5874,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 3
     },
     {
@@ -4988,6 +5926,678 @@
       },
       "refuse": "invalid",
       "at": 1
+    },
+    {
+      "name": "a box key seen before, with its top bit set",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoiam9pbiIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjozLCJwcmV2IjoiRlNFQy1hbE1Bckg0SUJBZmFsTmJhcjdHdVY4Z3g5N0NHVW0xRDZJd25YMCIsImF0IjoiMjAyNi0wMS0wNVQxMDowMzowMFoiLCJieSI6IkUwbjVjTnVwajAzUDlHLTFHdGRKcmciLCJpbnZpdGUiOiJRU0dndVBzSmxnUVNIdU94Vkk2ZDlRIiwibWFjaGluZSI6eyJpZCI6IkUwbjVjTnVwajAzUDlHLTFHdGRKcmciLCJzaWduIjoiRkZVV1A0RU1GX2M5Z0VWU2tIVDNrMkRncnBEWlhCR3Q2WUh5ZFpfOFdvUSIsImJveCI6ImZDQjRRdGZ3NFFIcEhYTmVxOVFZaGhPbkdFOXY3SHMxemN3ZWgyLTluTTAiLCJsYWJlbCI6IkNvbXB1dGVyIDEifSwicGVyc29uIjp7ImlkIjoidlZfWlpyX0lReHhISGV1RkxOSXZFQSIsIm5hbWUiOiJCb2IgQWNtZSJ9fQ",
+            "sig": "q2PT5OIfsqs5ypwEgMwnALmWBUx_cTQwP_BDTUFDyLxIa5pDg3hkKwplSAn0lf6uhWwAyfgWooVPbTenT1lUAA",
+            "machineSig": "L1igyUVa24RaXoCP3txvU3CfNlWzwpF0Ien5I407mYWe3IGgNgBSFsbPbXuXZ5BVLPF1AztkErHucithSdFcAg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 3
+    },
+    {
+      "name": "a recovery box with its top bit set",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMQ0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJEWlAyMzBFVnJucFdmQjR4MXh3cG5SLUVWMGtXMG1HamloV2ZFRWl3YmRvLVhyVjFOdnE4TU5Sb3I3eVVoUmdMTXpkb0JSWk54N3hXYzdacW12UUQteUJpNWFpVDRWSzhneDJMUWUxeXRxbyJ9fSwicmVjb3ZlcnlLZXlzIjp7InNpZ24iOiIyRjYzZFV6aFdfbjI1YWVieEhhdjMwMFNJQ2FscmlhcTBiejRRNDVpcERrIiwiYm94IjoiVk8zWXBxUVNVOFBWU0w3NjRQM2pZMGRWaGI4R3h5STVUX2hoYy1HOFdaYyJ9fQ",
+            "sig": "OBowayj-_KxE6Z6mH9aZxmZTt73d_spnVApYLnzrdHvcq-MRxQPn2vI746BXXC3Ggi-J_4HiFauSH9KNMPjUDg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 4
+    },
+    {
+      "name": "a wrap whose eph has its top bit set",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMS0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+            "sig": "4MIdQ81OAxfpV_dBK2vK26gUO3LLiC1BWS5GLeFnMUe0lBkI_pMkire00Him11F0qvH76PsXrY8wjJJN9_VtDA"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 4
+    },
+    {
+      "name": "a recovery wrap whose eph has its top bit set",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMQ0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMDZBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+            "sig": "MzU8zZWDzKy-5vUOlw2_nqjYtfn8Y3wAPG3BsTx_0uyc5oOZuelBh2sxGLVy9Sq_rLD9Hx3fbP_OIo-moQZuCg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 4
+    },
+    {
+      "name": "a wrap whose eph is p, another spelling of zero",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6IjdmX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fX19fMzgiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+            "sig": "gVmJZDJTzPLU4AIs0AbU_ofiiZJfhswxWUrzwDPml8p2sOkMX_anGAnTX6rAJ33uV0pLZ8BNJt8f_9CYPdiaCA"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "box",
+      "at": 4
+    },
+    {
+      "name": "a wrap whose eph gives an all zero secret opens for nobody, and the log takes it",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          40
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "TnSUCErJI1jFKBS69JgtBERChz4O-d2lSYr9w6JxzH0",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a wrap whose eph is p less 1",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          41
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "hvXB2XuyGtDFuHHg4V_bZORK48eMQ5RZPQgj8Z9u8Gc",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a wrap whose eph is p with one byte of the middle lower",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          42
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "t2F63xhPMRveP7xJDTplv7fqgVNvS16WwzM36uPeuM4",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a wrap whose eph is p with its second byte lower",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          43
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "fp2iRsyTB4TQcXD78NZxo0hrr3I4kY7bOstgJpKs2Wo",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a wrap whose eph is p with its last but one lower",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          44
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "stGoobjJu6W7KU9WiA6R44dlfw4iLSXTGoGrk7_mROY",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a wrap whose eph is p with the last byte lower",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          45
+        ]
+      },
+      "out": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 4,
+          "hash": "ozyQb9pIB3jS_1_E_i3bFTuNjslvLAXbtFwsYXJavmg",
+          "retentionDays": 365,
+          "deleted": false,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 4,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+          ]
+        }
+      }
     },
     {
       "name": "small order sign key in a machine",
@@ -5851,6 +7461,93 @@
       "at": 4
     },
     {
+      "name": "a genesis whose wrap is for another machine",
+      "op": "chain",
+      "in": {
+        "records": [
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoiZ2VuZXNpcyIsInNlcSI6MSwiYXQiOiIyMDI2LTAxLTA1VDEwOjAxOjAwWiIsImJ5Ijoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsInRlYW1OYW1lIjoiQWNtZSIsInBlcnNvbiI6eyJpZCI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJuYW1lIjoiQWxpY2UgQWNtZSJ9LCJtYWNoaW5lIjp7ImlkIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsInNpZ24iOiJUT2RXUUNEaEpobUlyMVA0Z1pibm9ENEdyQTl1M2lBdjhLalZaQWd4U2dBIiwiYm94IjoiZkNCNFF0Znc0UUhwSFhOZXE5UVloaE9uR0U5djdIczF6Y3dlaDItOW5FMCIsImxhYmVsIjoiQ29tcHV0ZXIgMSJ9LCJyZXRlbnRpb25EYXlzIjozNjUsInJlY292ZXJ5S2V5cyI6eyJzaWduIjoidjJXVFBIb0pDUVpsVFQwSExJTFRUREd3WlQ1NTVVT0tjUU9JYktyakJKOCIsImJveCI6IkJEVkpWcHhsVjRpQWxLN05BYTZhdVpXTDNoUHJXcWV2aFoya0ZsVGg5eHMifSwiZXBvY2giOnsibnVtYmVyIjoxLCJjaGVjayI6Imp6WUc3c21OZ0F3dEhXYVpZRVNsUjlrLXo5YS1URl95OGhBNVVPS0tvcjQiLCJ3cmFwcyI6W3sibWFjaGluZSI6IkUwbjVjTnVwajAzUDlHLTFHdGRKcmciLCJlcGgiOiIyWmpmNU1Gc01LdURPR1BxdGtMTFc2SzhsX3A3U0cxTlF2ZFEtblAwLTEwIiwibm9uY2UiOiJiczl6VmZXaExYZlBaLVlrIiwiY3QiOiJGT0dtUWRRSm9sSU9PclVjekRkVHJ4X2pjOU9Ld0d2YUNVNExqa3ZrQnNaYzk3aGszTnFPVnJ0cjlZT0J0Zm5rIn1dLCJyZWNvdmVyeVdyYXAiOnsiZXBoIjoibG5KM3RuV2RpSkhDcjRtLW9aWGpyZVZ3cHlRZ3pRWE9DdzVEcm9xMDUxSSIsIm5vbmNlIjoiYjJOSy1PVVNyUVBVQTNjUiIsImN0IjoiYlN1U0VhOXFXWWt3ZXdDMU10M2JiYTJ5RzRMcDBTYjRGTTZmYnMyRjJNR1BSeUVtUUJ0bVNYUDBUODNEMVBVeiJ9fX0",
+            "sig": "DVH82DBatIgAzlScNV3oFiZ8JGkrXULFEHQ_IdZuez4OD2CS_9pbY3s2vk2GFxSzL9yAfFHfb7o9shb5O0XoAg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "epoch.wraps",
+      "at": 1
+    },
+    {
+      "name": "a wrap whose eph has 31 bytes",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4a3ciLCJub25jZSI6Ikkwdm5PdFdBSTV4aG9pNUMiLCJjdCI6IlZ6Xy1YLVhBREx6VER1dzZkRWZPVGNRcjhaUmoxaWdZbEhCdkJ1TnRGSlJwVFZKXzhBWmgyRzctRGpPSHZxZG0ifSx7Im1hY2hpbmUiOiJFMG41Y051cGowM1A5Ry0xR3RkSnJnIiwiZXBoIjoibjd0el9uLWY3cl9iZDhSUmltay05U3cwWVU4YXFGWHFjN0J2dG5yZkxDSSIsIm5vbmNlIjoiOTFGY25GcFFFRmRIMkQ0aCIsImN0IjoiQ3RXRFY5TlNlYnN6TWIway04MEZkMUJyVTNLUDB0SUVVQjJOaEZlV2dJOVQtYVUwOVQxeUxBOWhFQ0hIOW1BbiJ9XSwicmVjb3ZlcnlXcmFwIjp7ImVwaCI6Inl6WHNHanItNHB5NUJ6WUVGd2xDeHRnVGVBZ3NicW84NFRYWDZoZTAweUEiLCJub25jZSI6IlB6UzdaNVVpeFJFSDFTNDgiLCJjdCI6IkhuU3FEM2owYU1Xeko4VW8xWk9DaHlqNjJDdWdGUXJJMnhDWElzQTRqeHZpRWl4cUFHdkhJZzRWNnhhWUt5NlRnaW15WndOTVdNOXdJMnFZd3JacEc5RnM5T3VvNWNnYkJmQ0ZjNmd6M1hZIn19fQ",
+            "sig": "L0gJ6NWEkHuoT5gRGkKOCATjEOyJkHYbB1bfHHcufJOYdXMZej41Hu9nXFNO1alT_E0hQvzzweNLVtOYCdz5AQ"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "b64",
+      "at": 4
+    },
+    {
+      "name": "a wrap whose ct is not base64url",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJBQiJ9LHsibWFjaGluZSI6IkUwbjVjTnVwajAzUDlHLTFHdGRKcmciLCJlcGgiOiJuN3R6X24tZjdyX2JkOFJSaW1rLTlTdzBZVThhcUZYcWM3QnZ0bnJmTENJIiwibm9uY2UiOiI5MUZjbkZwUUVGZEgyRDRoIiwiY3QiOiJDdFdEVjlOU2Vic3pNYjBrLTgwRmQxQnJVM0tQMHRJRVVCMk5oRmVXZ0k5VC1hVTA5VDF5TEE5aEVDSEg5bUFuIn1dLCJyZWNvdmVyeVdyYXAiOnsiZXBoIjoieXpYc0dqci00cHk1QnpZRUZ3bEN4dGdUZUFnc2Jxbzg0VFhYNmhlMDB5QSIsIm5vbmNlIjoiUHpTN1o1VWl4UkVIMVM0OCIsImN0IjoiSG5TcUQzajBhTVd6SjhVbzFaT0NoeWo2MkN1Z0ZRckkyeENYSXNBNGp4dmlFaXhxQUd2SElnNFY2eGFZS3k2VGdpbXlad05NV005d0kycVl3clpwRzlGczlPdW81Y2diQmZDRmM2Z3ozWFkifX19",
+            "sig": "VUrR724HGbB04BpZlc8ZJ9WjI-jXyoN03gRl9ted-YaIC_fH2XO7ZhGxea8KQSRB_3NZH66SenhTjNe-WFl5Ag"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "b64",
+      "at": 4
+    },
+    {
+      "name": "a wrap for a machine that is not an id",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6IngiLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMQ0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+            "sig": "TNX8m0sUM151o2cGt7ZG_CPbEsyDcBsa5VjJf5wD2nWhyN6UBAr7awILx5z1jyAxXJa0mIWgR6xxeV5swRayDQ"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "b64",
+      "at": 4
+    },
+    {
+      "name": "a check of 31 bytes",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyUSIsIndyYXBzIjpbeyJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImVwaCI6InRXSHBtdHpjc2U2ZmdQU0pUNnJvZEdLcGpKNEExRmtYSzlEdmtGcThrM1UiLCJub25jZSI6Ikkwdm5PdFdBSTV4aG9pNUMiLCJjdCI6IlZ6Xy1YLVhBREx6VER1dzZkRWZPVGNRcjhaUmoxaWdZbEhCdkJ1TnRGSlJwVFZKXzhBWmgyRzctRGpPSHZxZG0ifSx7Im1hY2hpbmUiOiJFMG41Y051cGowM1A5Ry0xR3RkSnJnIiwiZXBoIjoibjd0el9uLWY3cl9iZDhSUmltay05U3cwWVU4YXFGWHFjN0J2dG5yZkxDSSIsIm5vbmNlIjoiOTFGY25GcFFFRmRIMkQ0aCIsImN0IjoiQ3RXRFY5TlNlYnN6TWIway04MEZkMUJyVTNLUDB0SUVVQjJOaEZlV2dJOVQtYVUwOVQxeUxBOWhFQ0hIOW1BbiJ9XSwicmVjb3ZlcnlXcmFwIjp7ImVwaCI6Inl6WHNHanItNHB5NUJ6WUVGd2xDeHRnVGVBZ3NicW84NFRYWDZoZTAweUEiLCJub25jZSI6IlB6UzdaNVVpeFJFSDFTNDgiLCJjdCI6IkhuU3FEM2owYU1Xeko4VW8xWk9DaHlqNjJDdWdGUXJJMnhDWElzQTRqeHZpRWl4cUFHdkhJZzRWNnhhWUt5NlRnaW15WndOTVdNOXdJMnFZd3JacEc5RnM5T3VvNWNnYkJmQ0ZjNmd6M1hZIn19fQ",
+            "sig": "_NT2KS3G-qaVzCc43w1SyGV0fWD7_terlJBUGYBQuPf-k2U8w_xPR4utY7Y70V5mlQ2S4i17ttofSXEe8otnBg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "b64",
+      "at": 4
+    },
+    {
       "name": "a genesis that keeps 30 days",
       "op": "chain",
       "in": {
@@ -6144,6 +7841,28 @@
       },
       "refuse": "invalid",
       "at": 8
+    },
+    {
+      "name": "a demotion with neither an epoch nor recovery keys",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicm9sZSIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjo5LCJwcmV2IjoiNnFVanJjRDlnWW1GdUJaMEJmdjdlN1BDUXJSajR2b1F1alpDMlF0U3NuZyIsImF0IjoiMjAyNi0wMS0wNVQxMDowOTowMFoiLCJieSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJwZXJzb24iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwicm9sZSI6Im1lbWJlciJ9",
+            "sig": "MJd6r1mTJ11scunljrmBysHRu1xs75dZyVCzu6WUdYR4o8wzvPIPrJGJrr6iqFCN_50iK7ddhxOEQpdOhML2Ag"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "at": 9
     },
     {
       "name": "a demotion with no epoch",
@@ -6610,6 +8329,25 @@
       "at": 9
     },
     {
+      "name": "recover that misses a machine and wraps for it",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVjb3ZlciIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjo0LCJwcmV2IjoibG1FdmJCb05RVnhXbWxKTFlmd3d0dURoaFY0bFNRbmtmdU5YeFhfeVRGWSIsImF0IjoiMjAyNi0wMS0wNVQxMDowNDowMFoiLCJieSI6ImZIb3VsTTB0dVFEeWhiSWpJQ1FKWWciLCJwZXJzb24iOiJOMkE4ZVo0TmVJRHE4N1RTamhBdUh3IiwibWFjaGluZSI6eyJpZCI6ImZIb3VsTTB0dVFEeWhiSWpJQ1FKWWciLCJzaWduIjoibWMwaXhDdVB0ckR0cE92YWhfQmZvaHFqcV9ZMHZ1b2UtV2hXWUprYzBDSSIsImJveCI6Im5wTHoyaXdJTzVBY014czFFVlhfTnNfcllSNHlnaVpkX2JnNTJqM25DVXciLCJsYWJlbCI6IkNvbXB1dGVyIDIifSwibWFjaGluZXMiOltdLCJyZWNvdmVyeUtleXMiOnsic2lnbiI6IjJGNjNkVXpoV19uMjVhZWJ4SGF2MzAwU0lDYWxyaWFxMGJ6NFE0NWlwRGsiLCJib3giOiJWTzNZcHFRU1U4UFZTTDc2NFAzalkwZFZoYjhHeHlJNVRfaGhjLUc4V1JjIn0sImVwb2NoIjp7Im51bWJlciI6MiwiY2hlY2siOiJCVDB2bDlPT1hhcHRnVVhBaTZRbDhrU2hCNVBuaTZzRUU1czZIYXE4cmVFIiwid3JhcHMiOlt7Im1hY2hpbmUiOiJFMG41Y051cGowM1A5Ry0xR3RkSnJnIiwiZXBoIjoidFdIcG10emNzZTZmZ1BTSlQ2cm9kR0twako0QTFGa1hLOUR2a0ZxOGszVSIsIm5vbmNlIjoiSTB2bk90V0FJNXhob2k1QyIsImN0IjoiMWhfdG5FRXpXamxGN05QY1FVWm9fYi1lbS1NeTRaNWFDXzYyWk9DazFVYkZ0dUJZcm0tODhrV1VleTdYY2dabCJ9LHsibWFjaGluZSI6ImZIb3VsTTB0dVFEeWhiSWpJQ1FKWWciLCJlcGgiOiJuN3R6X24tZjdyX2JkOFJSaW1rLTlTdzBZVThhcUZYcWM3QnZ0bnJmTENJIiwibm9uY2UiOiI5MUZjbkZwUUVGZEgyRDRoIiwiY3QiOiJocWJFeDNPR092TzNzdVJSVGlKa0JDUG5zaGtqSkhNdHU4MHdZNlZpYk5rQXhlZjJ4SDVOOTU0TGJjT2hoRGFxIn0seyJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImVwaCI6InRXSHBtdHpjc2U2ZmdQU0pUNnJvZEdLcGpKNEExRmtYSzlEdmtGcThrM1UiLCJub25jZSI6Ikkwdm5PdFdBSTV4aG9pNUMiLCJjdCI6IjFoX3RuRUV6V2psRjdOUGNRVVpvX2ItZW0tTXk0WjVhQ182MlpPQ2sxVWJGdHVCWXJtLTg4a1dVZXk3WGNnWmwifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJEWlAyMzBFVnJucFdmQjR4MXh3cG5SLUVWMGtXMG1HamloV2ZFRWl3YmRvLVhyVjFOdnE4TU5Sb3I3eVVoUmdMTXpkb0JSWk54N3hXYzdacW12UUQteUJpNWFpVDRWSzhneDJMUWUxeXRxbyJ9fX0",
+            "sig": "GJNvMr7BV3-4Iwpi9mb4S2Uk2ugTdWi9fxRlQm77F8uzASr2KywvkPXw70GTNOeunemYSiYnaomc1uIegr_NBg",
+            "machineSig": "zYu7--3LxxliFxiObGuGiUiBIIpYd7zCEcy_2Z0D3gZ1Wku_4q_rQ6f4ndhrw13GMLnIh5dGPW1qjIjNX2VDAg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "machines",
+      "at": 4
+    },
+    {
       "name": "recover that lists a machine twice",
       "op": "chain",
       "in": {
@@ -6855,6 +8593,77 @@
         ]
       },
       "refuse": "unknown_version",
+      "at": 4
+    },
+    {
+      "name": "v 0",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjowLCJ0eXBlIjoic2V0dGluZ3MiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwicmV0ZW50aW9uRGF5cyI6MzB9",
+            "sig": "e-mTWQaeTutXMSJmCHQorgtDp-nzwG9LhUygLexXsrq4VM09bilNpS3azvoesbblQzQRj6-o24Ngy6mXvXdzDg"
+          }
+        ]
+      },
+      "refuse": "unknown_version",
+      "at": 4
+    },
+    {
+      "name": "v 1.5",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLjUsInR5cGUiOiJzZXR0aW5ncyIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjo0LCJwcmV2IjoibG1FdmJCb05RVnhXbWxKTFlmd3d0dURoaFY0bFNRbmtmdU5YeFhfeVRGWSIsImF0IjoiMjAyNi0wMS0wNVQxMDowNDowMFoiLCJieSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJyZXRlbnRpb25EYXlzIjozMH0",
+            "sig": "03W6PXdksUsjxQ6BLszRbzsQdFwArtnII2a41fcpdKzu0Cb-OXQX9qtrMMOCh3y-q-SDuLZ7ivRl3dDDjQ5tBw"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "number",
+      "at": 4
+    },
+    {
+      "name": "a seq of 1e+21",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoic2V0dGluZ3MiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6MWUrMjEsInByZXYiOiJsbUV2YkJvTlFWeFdtbEpMWWZ3d3R1RGhoVjRsU1Fua2Z1Tlh4WF95VEZZIiwiYXQiOiIyMDI2LTAxLTA1VDEwOjA0OjAwWiIsImJ5Ijoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsInJldGVudGlvbkRheXMiOjMwfQ",
+            "sig": "rh2mBmq4ZMByOZzCBGrX2Yi3J6EvOucGuzUjPQS7YFFQi_f3U39VWtITB9PfLPSvvD72pCOggj0M0tRhIj2cDw"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "number",
+      "at": 4
+    },
+    {
+      "name": "a seq of 0",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoic2V0dGluZ3MiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6MCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwicmV0ZW50aW9uRGF5cyI6MzB9",
+            "sig": "_XAcRe05nzCTeEXOQvNOq4f6gc_6nMemvJ0VLSi6Qj4LknPeQxSmkru0NSUvRRDXcKxSJUo57VoBbu1b7ymuCA"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "seq",
       "at": 4
     },
     {
@@ -7201,6 +9010,192 @@
       "refuse": "unknown_field"
     },
     {
+      "name": "readRecord rekey with epoch nested 100000",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"rekey\",\"team\":\"",
+                "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+                "\",\"seq\":3,\"prev\":\"",
+                "lmEvbBoNQVxWmlJLYfwwtuDhhV4lSQnkfuNXxX_yTFY",
+                "\",\"at\":\"2026-01-05T10:03:00Z\",\"by\":\"",
+                "noM8T8L1ezDssHaUXMMWVg",
+                "\",\"epoch\":",
+                {
+                  "$repeat": [
+                    "[",
+                    100000
+                  ]
+                },
+                {
+                  "$repeat": [
+                    "]",
+                    100000
+                  ]
+                },
+                "}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "invalid",
+      "where": "depth"
+    },
+    {
+      "name": "readRecord of an epoch whose number is 0",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjowLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMQ0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+          "sig": "JV3JOeldfyJ8qMR6rcnle44a9S25_bdfDD_Bldr7RYRhcR2aBFJqmXwUqDzJl-8XsXVf4GopE1h21ww54EuKBw"
+        }
+      },
+      "refuse": "invalid",
+      "where": "epoch.number"
+    },
+    {
+      "name": "readRecord of an epoch whose number is text",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoiMiIsImNoZWNrIjoiQlQwdmw5T09YYXB0Z1VYQWk2UWw4a1NoQjVQbmk2c0VFNXM2SGFxOHJlRSIsIndyYXBzIjpbeyJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImVwaCI6InRXSHBtdHpjc2U2ZmdQU0pUNnJvZEdLcGpKNEExRmtYSzlEdmtGcThrM1UiLCJub25jZSI6Ikkwdm5PdFdBSTV4aG9pNUMiLCJjdCI6IlZ6Xy1YLVhBREx6VER1dzZkRWZPVGNRcjhaUmoxaWdZbEhCdkJ1TnRGSlJwVFZKXzhBWmgyRzctRGpPSHZxZG0ifSx7Im1hY2hpbmUiOiJFMG41Y051cGowM1A5Ry0xR3RkSnJnIiwiZXBoIjoibjd0el9uLWY3cl9iZDhSUmltay05U3cwWVU4YXFGWHFjN0J2dG5yZkxDSSIsIm5vbmNlIjoiOTFGY25GcFFFRmRIMkQ0aCIsImN0IjoiQ3RXRFY5TlNlYnN6TWIway04MEZkMUJyVTNLUDB0SUVVQjJOaEZlV2dJOVQtYVUwOVQxeUxBOWhFQ0hIOW1BbiJ9XSwicmVjb3ZlcnlXcmFwIjp7ImVwaCI6Inl6WHNHanItNHB5NUJ6WUVGd2xDeHRnVGVBZ3NicW84NFRYWDZoZTAweUEiLCJub25jZSI6IlB6UzdaNVVpeFJFSDFTNDgiLCJjdCI6IkhuU3FEM2owYU1Xeko4VW8xWk9DaHlqNjJDdWdGUXJJMnhDWElzQTRqeHZpRWl4cUFHdkhJZzRWNnhhWUt5NlRnaW15WndOTVdNOXdJMnFZd3JacEc5RnM5T3VvNWNnYkJmQ0ZjNmd6M1hZIn19fQ",
+          "sig": "xK1-2ykP5CDgoG1oNPokLFwWf6JFSOe3zLhUUqZtrm0vPxfxq1NNa2uguO9E6kxcfST0j3lc-6uRQcEmhuEOCg"
+        }
+      },
+      "refuse": "invalid",
+      "where": "epoch.number"
+    },
+    {
+      "name": "readRecord of a large invite of a later version",
+      "op": "readRecord",
+      "refuse": "unknown_version",
+      "where": "v",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":2,\"type\":\"invite\",\"x\":\"",
+                {
+                  "$repeat": [
+                    "a",
+                    4096
+                  ]
+                },
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      }
+    },
+    {
+      "name": "readRecord of a large invite",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"invite\",\"x\":\"",
+                {
+                  "$repeat": [
+                    "a",
+                    4096
+                  ]
+                },
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "too_large",
+      "where": "payload"
+    },
+    {
+      "name": "readRecord of a large invite-revoked",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"invite-revoked\",\"x\":\"",
+                {
+                  "$repeat": [
+                    "a",
+                    4096
+                  ]
+                },
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "too_large",
+      "where": "payload"
+    },
+    {
+      "name": "readRecord of a large join",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"join\",\"x\":\"",
+                {
+                  "$repeat": [
+                    "a",
+                    4096
+                  ]
+                },
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "too_large",
+      "where": "payload"
+    },
+    {
+      "name": "readRecord of a large team-deleted",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"team-deleted\",\"x\":\"",
+                {
+                  "$repeat": [
+                    "a",
+                    4096
+                  ]
+                },
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "too_large",
+      "where": "payload"
+    },
+    {
       "name": "makeEpoch 3, with epoch 2 not held: the new key is added as the last",
       "op": "makeEpoch",
       "in": {
@@ -7288,6 +9283,201 @@
       }
     },
     {
+      "name": "makeEpoch 3 for a team with no id yet",
+      "op": "makeEpoch",
+      "in": {
+        "team": "genesis",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+          null
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "team"
+    },
+    {
+      "name": "makeEpoch 0",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 0,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "makeEpoch -1",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": -1,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "makeEpoch 1.5",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 1.5,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "number"
+    },
+    {
+      "name": "makeEpoch 3 with one key",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4"
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "keys"
+    },
+    {
+      "name": "makeEpoch 3 with three keys",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+          null,
+          null
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "keys"
+    },
+    {
+      "name": "makeEpoch 3 with no key",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "keys"
+    },
+    {
+      "name": "makeEpoch with a new key of 31 bytes",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfA",
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+          null
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "key"
+    },
+    {
+      "name": "makeEpoch with an older key of 31 bytes",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwQ",
+          null
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "key"
+    },
+    {
       "name": "openEpoch, the first machine",
       "op": "openEpoch",
       "in": {
@@ -7364,6 +9554,35 @@
         "box": "zSvtMIpyf-3gMemN8joQ1poPzNDgq8Hgp8cTrgPBas4",
         "machine": "noM8T8L1ezDssHaUXMMWVg",
         "team": "genesis",
+        "epoch": {
+          "number": 1,
+          "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4",
+          "wraps": [
+            {
+              "machine": "noM8T8L1ezDssHaUXMMWVg",
+              "eph": "2Zjf5MFsMKuDOGPqtkLLW6K8l_p7SG1NQvdQ-nP0-10",
+              "nonce": "bs9zVfWhLXfPZ-Yk",
+              "ct": "FOGmQdQJolIOOrUczDdTrx_jc9OKwGvaCU4LjkvkBsZc97hk3NqOVrtr9YOBtfnk"
+            }
+          ],
+          "recoveryWrap": {
+            "eph": "lnJ3tnWdiJHCr4m-oZXjreVwpyQgzQXOCw5Droq051I",
+            "nonce": "b2NK-OUSrQPUA3cR",
+            "ct": "bSuSEa9qWYkwewC1Mt3bba2yG4Lp0Sb4FM6fbs2F2MGPRyEmQBtmSXP0T83D1PUz"
+          }
+        }
+      },
+      "out": {
+        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4"
+      }
+    },
+    {
+      "name": "openEpoch of the first epoch, by the team id",
+      "op": "openEpoch",
+      "in": {
+        "box": "zSvtMIpyf-3gMemN8joQ1poPzNDgq8Hgp8cTrgPBas4",
+        "machine": "noM8T8L1ezDssHaUXMMWVg",
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
         "epoch": {
           "number": 1,
           "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4",
@@ -7521,6 +9740,35 @@
       }
     },
     {
+      "name": "openEpoch of a wrap that holds 31 bytes, and the check is theirs",
+      "op": "openEpoch",
+      "in": {
+        "box": "zSvtMIpyf-3gMemN8joQ1poPzNDgq8Hgp8cTrgPBas4",
+        "machine": "noM8T8L1ezDssHaUXMMWVg",
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "epoch": {
+          "number": 3,
+          "check": "wC-F_xNgn4tmy3CkURIqV_az-tNyBf_j4_-3OMttV6g",
+          "wraps": [
+            {
+              "machine": "noM8T8L1ezDssHaUXMMWVg",
+              "eph": "UqjCEsiRaGjh-WU9FNRBJeJMaDaBtgBuFjjmFulz7BM",
+              "nonce": "0iLHD2GspwlYjm8v",
+              "ct": "Cvq-pjCYuxHeP9hNwE4ZLTJH_1Bsw9OsOME6MUoaVlbufY81G4eQJgenktxfvmI"
+            }
+          ],
+          "recoveryWrap": {
+            "eph": "j15vFNVtphwGDVFFFR8mGPcMGfaSvEIJNTrMYb_sH34",
+            "nonce": "YpQ5uF45QgzyY7oS",
+            "ct": "VeLYtnA8uk_Q32kQb4zNi8p3j34mW24JVf25g1XFb_94mEqNpAqbI7zQSX6fmyrLouXZRNzxtc5PN_ke9qwdhtBfVt991zsMNw43U9Jvx2SVVdwo655k-X8_AgPNClvNPY7E2Go2pHaFWozneOg-Rg"
+          }
+        }
+      },
+      "out": {
+        "key": null
+      }
+    },
+    {
       "name": "openEpoch of a wrap of random bytes",
       "op": "openEpoch",
       "in": {
@@ -7653,6 +9901,41 @@
           "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
           null,
           "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI"
+        ]
+      }
+    },
+    {
+      "name": "openRecovery of the first epoch, by the team id and with every check of the log",
+      "op": "openRecovery",
+      "in": {
+        "first20": "GfXMpm_d18XvTeLeTbOsUVz-Dvs",
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "epoch": {
+          "number": 1,
+          "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4",
+          "wraps": [
+            {
+              "machine": "noM8T8L1ezDssHaUXMMWVg",
+              "eph": "2Zjf5MFsMKuDOGPqtkLLW6K8l_p7SG1NQvdQ-nP0-10",
+              "nonce": "bs9zVfWhLXfPZ-Yk",
+              "ct": "FOGmQdQJolIOOrUczDdTrx_jc9OKwGvaCU4LjkvkBsZc97hk3NqOVrtr9YOBtfnk"
+            }
+          ],
+          "recoveryWrap": {
+            "eph": "lnJ3tnWdiJHCr4m-oZXjreVwpyQgzQXOCw5Droq051I",
+            "nonce": "b2NK-OUSrQPUA3cR",
+            "ct": "bSuSEa9qWYkwewC1Mt3bba2yG4Lp0Sb4FM6fbs2F2MGPRyEmQBtmSXP0T83D1PUz"
+          }
+        },
+        "checks": [
+          "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4",
+          "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE",
+          "JsGHkywlmLv2n9FEu6_e9YCGE9hOVbJhlPXnyrz2xqg"
+        ]
+      },
+      "out": {
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4"
         ]
       }
     },
@@ -7919,6 +10202,131 @@
             "state": "open"
           }
         ]
+      }
+    },
+    {
+      "name": "openInvites of a deleted team",
+      "op": "openInvites",
+      "in": {
+        "state": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "teamName": "Acme",
+          "seq": 9,
+          "hash": "LrTGRt-X-AuLYF8bnxnp_f4NJdwgylgqMrMmJnUVFaU",
+          "retentionDays": 365,
+          "deleted": true,
+          "recoveryKeys": {
+            "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+          },
+          "epochs": [
+            {
+              "number": 1,
+              "seq": 1,
+              "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+            },
+            {
+              "number": 2,
+              "seq": 5,
+              "check": "BT0vl9OOXaptgUXAi6Ql8kShB5Pni6sEE5s6Haq8reE"
+            }
+          ],
+          "persons": [
+            {
+              "id": "N2A8eZ4NeIDq87TSjhAuHw",
+              "name": "Alice Acme",
+              "role": "owner",
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "name": "Bob Acme",
+              "role": "member",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "person": "N2A8eZ4NeIDq87TSjhAuHw",
+              "label": "Computer 1",
+              "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+              "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+              "invite": null,
+              "from": 1,
+              "to": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+              "label": "Computer 1",
+              "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+              "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+              "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+              "from": 3,
+              "to": null
+            }
+          ],
+          "invites": [
+            {
+              "id": "QSGguPsJlgQSHuOxVI6d9Q",
+              "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "used"
+            },
+            {
+              "id": "rNBWobA9XZc5-dfvFiNH9A",
+              "key": "_ZFNTeCJZ_KXtz2Non-LiqQv1tWGminW9AxFeJLCaCc",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 1,
+              "state": "open"
+            },
+            {
+              "id": "qMZO-BrCj1SlrbEu_pniWA",
+              "key": "KcbcoNLhFlzuqV7f-H-Wm9rVnObulcCCyXOQY4Keu6I",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "revoked"
+            },
+            {
+              "id": "GjQdwvRHTCs5_JT819RRpg",
+              "key": "1B3GoMWXjfkMC_MlfqUQFe7OHrAnpg31TiHXfEBhyeE",
+              "kind": "member",
+              "person": null,
+              "by": "N2A8eZ4NeIDq87TSjhAuHw",
+              "expiresAt": "2026-01-05T10:59:00Z",
+              "epoch": 2,
+              "state": "open"
+            }
+          ],
+          "usedKeys": [
+            "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+            "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+            "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+            "_ZFNTeCJZ_KXtz2Non-LiqQv1tWGminW9AxFeJLCaCc",
+            "KcbcoNLhFlzuqV7f-H-Wm9rVnObulcCCyXOQY4Keu6I",
+            "1B3GoMWXjfkMC_MlfqUQFe7OHrAnpg31TiHXfEBhyeE"
+          ]
+        }
+      },
+      "out": {
+        "invites": []
       }
     },
     {

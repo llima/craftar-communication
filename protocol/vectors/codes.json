@@ -152,6 +152,17 @@
       }
     },
     {
+      "name": "readRecovery with spaces and a line break",
+      "op": "readRecovery",
+      "in": {
+        "code": " ZNJK-NTNS-Y2FY-QOB5-JWBK-6CC7-X2I2\r\n\t-22KC-G7H2-52YL-YFWO-Q3SY-OGEP-FPK7"
+      },
+      "out": {
+        "first20": "y1KmzbLGi4g4PU2CrwhfvpGtaUI",
+        "teamStart": "N8-u6wvBbOhuWHGI8r1f"
+      }
+    },
+    {
       "name": "readRecovery lowercase no hyphens",
       "op": "readRecovery",
       "in": {
@@ -204,6 +215,14 @@
       "refuse": "code_invalid"
     },
     {
+      "name": "readCode with only the last checksum byte changed",
+      "op": "readCode",
+      "in": {
+        "code": "ccm1-team.ML5oSaTFia5cfMBPKcSp-3conwgHfIY3d2nKtpNm11ouQzNH"
+      },
+      "refuse": "code_invalid"
+    },
+    {
       "name": "readCode wrong prefix",
       "op": "readCode",
       "in": {
@@ -232,6 +251,14 @@
       "op": "readRecovery",
       "in": {
         "code": "ZNJKNTNSY2FYQOB5JWBK6CC7X2I222KCG7H252YLYFWOQ3SYOGEPFPK"
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "readRecovery 57 chars",
+      "op": "readRecovery",
+      "in": {
+        "code": "ZNJKNTNSY2FYQOB5JWBK6CC7X2I222KCG7H252YLYFWOQ3SYOGEPFPK7A"
       },
       "refuse": "code_invalid"
     },
@@ -290,6 +317,17 @@
       }
     },
     {
+      "name": "matchesTeam 16 bytes false",
+      "op": "matchesTeam",
+      "in": {
+        "teamStart": "N8-u6wvBbOhuWHGI8r1fpg",
+        "team": "N8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI"
+      },
+      "out": {
+        "matches": false
+      }
+    },
+    {
       "name": "readRecovery with long s code_invalid",
       "op": "readRecovery",
       "in": {
@@ -315,6 +353,18 @@
       "refuse": "invalid"
     },
     {
+      "name": "writeCode invite 31 byte secret invalid",
+      "op": "writeCode",
+      "in": {
+        "kind": "invite",
+        "team": "N8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI",
+        "invite": "xKPpHNJHK2Zaq-CL1M4y1Q",
+        "secret": "ML5oSaTFia5cfMBPKcSp-3conwgHfIY3d2nKtpNm1w"
+      },
+      "refuse": "invalid",
+      "where": "secret"
+    },
+    {
       "name": "writeRecovery 19 bytes invalid",
       "op": "writeRecovery",
       "in": {
@@ -322,6 +372,38 @@
         "team": "N8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI"
       },
       "refuse": "invalid"
+    },
+    {
+      "name": "readCode number code_invalid",
+      "op": "readCode",
+      "in": {
+        "code": 123
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "readCode null code_invalid",
+      "op": "readCode",
+      "in": {
+        "code": null
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "readRecovery number code_invalid",
+      "op": "readRecovery",
+      "in": {
+        "code": 123
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "readRecovery null code_invalid",
+      "op": "readRecovery",
+      "in": {
+        "code": null
+      },
+      "refuse": "code_invalid"
     }
   ]
 }

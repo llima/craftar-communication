@@ -1,7 +1,7 @@
 // Text validation
 
 import { Refused } from './refused'
-import { utf8 } from './bytes'
+import { utf8, isWhole } from './bytes'
 import { TEXT_BYTES, TITLE_CHARS, NAME_CHARS } from './limits'
 
 export function countCharacters(s: string): number {
@@ -46,24 +46,22 @@ function hasControlChar(s: string, allowNewlineTab: boolean): boolean {
   return false
 }
 
-export function checkName(s: unknown): string {
-  if (typeof s !== 'string') throw new Refused('invalid', 'name')
-  if (s.length === 0) throw new Refused('invalid', 'name')
-  if (hasUnpairedSurrogate(s)) throw new Refused('invalid', 'name')
-  if (hasControlChar(s, false)) throw new Refused('invalid', 'name')
-  const chars = countCharacters(s)
-  if (chars > NAME_CHARS) throw new Refused('invalid', 'name')
+// One line of text of any length: a host, or a code
+export function checkLine(s: unknown, where: string): string {
+  if (typeof s !== 'string' || s === '' || hasUnpairedSurrogate(s) || hasControlChar(s, false)) throw new Refused('invalid', where)
   return s
 }
 
+export function checkName(s: unknown): string {
+  const line = checkLine(s, 'name')
+  if (countCharacters(line) > NAME_CHARS) throw new Refused('invalid', 'name')
+  return line
+}
+
 export function checkTitle(s: unknown): string {
-  if (typeof s !== 'string') throw new Refused('invalid', 'title')
-  if (s.length === 0) throw new Refused('invalid', 'title')
-  if (hasUnpairedSurrogate(s)) throw new Refused('invalid', 'title')
-  if (hasControlChar(s, false)) throw new Refused('invalid', 'title')
-  const chars = countCharacters(s)
-  if (chars > TITLE_CHARS) throw new Refused('invalid', 'title')
-  return s
+  const line = checkLine(s, 'title')
+  if (countCharacters(line) > TITLE_CHARS) throw new Refused('invalid', 'title')
+  return line
 }
 
 export function checkText(s: unknown): string {
@@ -110,6 +108,12 @@ export function checkTime(s: unknown): string {
   return s
 }
 
+// Any other whole number is a version of its own, which this code does not know
+export function checkVersion(v: unknown): void {
+  if (!isWhole(v)) throw new Refused('invalid', 'v')
+  if (v !== 1) throw new Refused('unknown_version', 'v')
+}
+
 export function checkFields(
   o: unknown,
   required: string[],
@@ -122,8 +126,7 @@ export function checkFields(
   const obj = o as Record<string, unknown>
   const allowed = new Set([...required, ...optional])
 
-  // Check for unknown fields first (spec says unknown_field for extra fields)
-  // Use Object.hasOwn and never put the unknown key in where (it is hostile input)
+  // Unknown fields first. Never put the unknown key in where (it is hostile input)
   for (const key of Object.keys(obj)) {
     if (!allowed.has(key)) throw new Refused('unknown_field', 'field')
   }
