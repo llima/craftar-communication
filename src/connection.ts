@@ -102,6 +102,12 @@ export class Connection {
     if (this.who && this.now.state === 'off') this.say('offline', this.wait.why)
   }
 
+  /** In place of a connection that the service keeps open for the log only, too */
+  redial(): void {
+    if (this.now.state === 'offline') this.leave()
+    this.start()
+  }
+
   /** Also from inside a handler. A wait still holds for whoever starts it again. */
   stop(): void {
     if (this.wait) this.wait.dial = false
@@ -249,12 +255,16 @@ class Socket {
   private signedIn = () => {}
 
   async ask(frame: Ask, answer: ServerFrame['type']): Promise<ServerFrame> {
-    for (;;) {
+    for (let waited = 0; ; ) {
       try {
         return await this.once(frame, answer)
       } catch (e) {
         if (!READS.includes(frame.type) || !(e instanceof ServiceError) || e.code !== 'rate_limited') throw e
-        await this.pause(Math.min(Math.max(e.retryAfter ?? 1, 1) * 1_000, MINUTE))
+        const ms = Math.max(e.retryAfter ?? 1, 1) * 1_000
+        // Its volume is counted by the minute: one that never gives way holds the press, and what waits behind it
+        waited += ms
+        if (waited > 2 * MINUTE) throw e
+        await this.pause(ms)
       }
     }
   }

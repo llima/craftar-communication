@@ -807,3 +807,34 @@ test('cut while a reading waits: it is told at once', async () => {
   assert.equal(await read, 'lost')
   assert.ok(!time.w.set.some((t) => t.ms === 7_000))
 })
+
+test('a reading that is told to wait again and again ends, and one told to wait long is not asked before', async () => {
+  const time = handTimers()
+  let retryAfter = 50
+  let asked = 0
+  const { c } = await setup([async (p) => {
+    await welcome(p)
+    for (;;) {
+      const f = await p.next()
+      asked++
+      p.send({ type: 'error', n: f.n, code: 'rate_limited', retryAfter })
+    }
+  }])
+  await until(() => c.line().state === 'ready')
+  for (const [wait, times] of [[50, 3], [110, 2], [121, 1]]) {
+    retryAfter = wait
+    asked = 0
+    let end: any = null
+    void c.ask({ type: 'log', after: 0 }, 'records').catch((e) => (end = e))
+    for (let n = 1; n < times; n++) {
+      const its = () => time.w.set.find((t) => t.ms === wait * 1_000)
+      await until(() => asked === n && its())
+      // Its wait only: the pings of these minutes are another test's
+      const t = its()!
+      time.w.set = time.w.set.filter((x) => x !== t)
+      t.run()
+    }
+    await until(() => end)
+    assert.deepEqual([end.code, end.retryAfter, asked], ['rate_limited', wait, times])
+  }
+})
