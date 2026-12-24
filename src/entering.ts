@@ -239,12 +239,7 @@ export class Entering {
     this.passed = false
     this.patient = null
     if (!this.byMachine() && this.team.restoring()) {
-      // One that names this computer is its own to compare
-      if (this.team.me().person) {
-        await this.asMachine()
-        return false
-      }
-      // It was read to enter, by somebody who was never in it: the log of now is read in its place
+      // It was read to enter, and the entry did not end: the log of now is read in its place, and says whether it landed
       await this.team.begins()
       this.had = this.readSoFar()
     }
@@ -280,8 +275,10 @@ export class Entering {
     if (why === 'removed' || why === 'team_deleted') return this.wentOut(why)
     // The record is not in the log: the code is tried again, and when that was refused too, this is the end
     // The log that was verified here names this computer: the service lost it, or lies, and nobody signed that it left. Another
-    // reason says nothing of the record.
-    if ((why !== 'unauthenticated' && why !== 'not_found') || this.team.me().person) {
+    // reason says nothing of the record. After a restore the service may have lost it: its code is tried again.
+    const named = this.team.me().person !== null
+    const lost = named && why === 'unauthenticated' && this.team.restoring() && (p.kind === 'join' || (p.kind === 'recover' && !this.refusal))
+    if ((why !== 'unauthenticated' && why !== 'not_found') || (named && !lost)) {
       this.press?.resolve('waiting')
       return this.after(Math.min(1_000 * 2 ** this.failures++, MINUTE), () => void this.asMachine().catch(() => {}))
     }

@@ -1267,3 +1267,24 @@ test('the service is restored while an entry waits: its code goes on with the lo
     assert.ok(c.team.me().person)
   }
 })
+
+test('a restore loses an entry that was read here and had not ended: its code enters once more', async () => {
+  const ana = await newMachine()
+  const t = await AcmeTeam.create(ana)
+  const g = gate({ service: service(t), make: (m) => service(m) })
+  const { code } = await invitation(g, ana)
+  const wraps = new Map(g.wraps)
+  const seq = t.state.seq
+  const c = await computer(g)
+  // Its keys are not taken yet
+  g.before = async (f) => { if (f.type === 'keys-stored') throw new ServiceError('internal') }
+  void c.entering.join({ code, name: 'Ben', label: 'Computer 1' })
+  await c.run(6)
+  assert.deepEqual([c.entering.waiting(), !!c.team.me().person], ['join', true])
+  await t.back(seq)
+  for (const [id, w] of wraps) g.wraps.set(id, w)
+  g.incarnation = P.toB64(P.randomBytes(16))
+  g.before = async () => {}
+  await c.run(30)
+  assert.deepEqual([c.entering.waiting(), c.team.restoring(), c.team.following(), t.state.persons.length], [null, false, true, 2])
+})

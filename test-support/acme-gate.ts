@@ -88,13 +88,14 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
         await end(why, ['lost', 'internal', 'restoring', 'rate_limited'].includes(why), (e as ServiceError).retryAfter)
         return true
       }
+      // Before it says who may enter, as the service does
+      if (team()) on.hello()
       const t = team()
       const no = t ? serve(t, who) : 'not_found'
       if (no) {
         await end(no as Line['why'], false)
         return true
       }
-      on.hello()
       d.open = true
       const wrap = who.role === 'machine' ? (g.wraps.get(t!.state.machines.find((m) => m.id === who.id)!.invite ?? '') ?? null) : null
       try {
