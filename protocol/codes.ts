@@ -121,7 +121,12 @@ export async function writeCode(c: Code): Promise<string> {
   return prefix + toB64(concat(body, checksum))
 }
 
-export async function readCode(s: string): Promise<Code> {
+export async function readCode(s: unknown): Promise<Code> {
+  // Must be a string
+  if (typeof s !== 'string') {
+    throw new Refused('code_invalid', 'code')
+  }
+
   // Trim whitespace and line breaks
   const trimmed = s.trim()
 
@@ -196,7 +201,12 @@ export function writeRecovery(first20: Uint8Array, team: string): string {
   return result
 }
 
-export function readRecovery(s: string): { first20: Bytes; teamStart: Bytes } {
+export function readRecovery(s: unknown): { first20: Bytes; teamStart: Bytes } {
+  // Must be a string
+  if (typeof s !== 'string') {
+    throw new Refused('code_invalid', 'recovery')
+  }
+
   // Remove hyphens and spaces, but do not convert case
   let clean = ''
   for (let i = 0; i < s.length; i++) {

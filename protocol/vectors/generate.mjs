@@ -788,6 +788,12 @@ function generateCodesJson() {
   const short19 = recoveryFirst20.slice(0, 19)
   cases.push({ name: 'writeRecovery 19 bytes invalid', op: 'writeRecovery', in: { first20: toB64(short19), team: teamId }, refuse: 'invalid' })
 
+  // readCode and readRecovery must be given strings
+  cases.push({ name: 'readCode number code_invalid', op: 'readCode', in: { code: 123 }, refuse: 'code_invalid' })
+  cases.push({ name: 'readCode null code_invalid', op: 'readCode', in: { code: null }, refuse: 'code_invalid' })
+  cases.push({ name: 'readRecovery number code_invalid', op: 'readRecovery', in: { code: 123 }, refuse: 'code_invalid' })
+  cases.push({ name: 'readRecovery null code_invalid', op: 'readRecovery', in: { code: null }, refuse: 'code_invalid' })
+
   return { actors: {}, cases }
 }
 
@@ -1308,6 +1314,10 @@ function generateLogJson() {
     out: { record: settings(two, 'alice1', 30).payload, hash: toB64(sha256(fromB64(wire.payload))), bytes: wire.payload } })
   addCase({ name: 'readRecord of an unknown field', op: 'readRecord', in: { record: signed({ seed: actors.alice1.sign, payload: { ...settings(two, 'alice1', 30).payload, extra: 1 } }) }, refuse: 'unknown_field' })
 
+  // deeply nested epoch in a rekey record
+  const nestedEpochRecord = { payload: { $b64: { $concat: ['{"v":1,"type":"rekey","team":"', two.st.team, '","seq":3,"prev":"', two.st.hash, '","at":"2026-01-05T10:03:00Z","by":"', machine('alice1').id, '","epoch":', { $repeat: ['[', 100000] }, { $repeat: [']', 100000] }, '}'] } }, sig: toB64(Buffer.alloc(64)) }
+  addCase({ name: 'readRecord rekey with epoch nested 100000', op: 'readRecord', in: { record: nestedEpochRecord }, refuse: 'invalid' })
+
   // ---- epochs
   const team = two.st.team
   const [a, b] = [machine('alice1'), machine('bob1')]
@@ -1540,6 +1550,11 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   }
   for (const [name, [h, text]] of Object.entries(bad)) opens(name, sealed(h, text), { refuse: 'invalid' })
 
+  // deeply nested text field in a message: 5000 levels fits in CT_BYTES
+  // The content is raw JSON with nested arrays, not a string of brackets
+  const nestedText = '{"title":"a","text":' + '['.repeat(5000) + ']'.repeat(5000) + '}'
+  opens('nested text 5000 levels', sealed(h1, nestedText), { refuse: 'invalid' })
+
   add({ name: 'the largest contents fit', op: 'largestMessage', in: { header: h1, key: toB64(teamKey(1)), seed: actors.alice1.sign, nonce: toB64(nonce),
     contents: [{ title: { $repeat: ['"', 200] }, text: { $repeat: ['\n', 32768] } }, { title: { $repeat: ['😀', 200] }, text: { $repeat: ['"', 32768] } }] },
     out: { ct: [65974, 66374], opened: [true, true] } })
@@ -1710,6 +1725,10 @@ function generateFramesJson({ actors, machine, four }) {
   badAuth('an empty host', 'machine', a => { a.host = '' })
   cases.push({ name: 'readAuth: an extra field beside payload and sig', op: 'readAuth', in: { signed: { ...signAuth(...auths.machine), extra: 1 } }, refuse: 'unknown_field', where: 'field' })
 
+  // deeply nested host: 100,000 levels of arrays in the host field
+  const nestedHostPayload = { $b64: { $concat: ['{"v":1,"nonce":"', hello.nonce, '","team":"', four.st.team, '","host":', { $repeat: ['[', 100000] }, { $repeat: [']', 100000] }, ',"role":"machine","id":"', machine('alice1').id, '"}'] } }
+  cases.push({ name: 'readAuth: host nested 100000 levels', op: 'readAuth', in: { signed: { payload: nestedHostPayload, sig: toB64(Buffer.alloc(64)) } }, refuse: 'invalid' })
+
   for (const [url, host] of [['wss://Chat.Acme.Example:443/v1', 'chat.acme.example'], ['ws://127.0.0.1:8787/', '127.0.0.1:8787'], ['wss://[::1]:8787/', '[::1]:8787'],
     ['ws://acme.example:443/', 'acme.example:443'], ['https://acme.example/v1/teams/x', 'acme.example'], ['http://acme.example:80', 'acme.example']]) {
     cases.push({ name: `hostOf: ${url}`, op: 'hostOf', in: { url }, out: { host } })
@@ -1854,6 +1873,9 @@ function generateEncodingJson() {
   cases.push({ name: 'time non-leap year 2026-02-29 invalid', op: 'time', in: { value: '2026-02-29T10:00:00Z' }, refuse: 'invalid' })
   cases.push({ name: 'time leap second 23:59:60 invalid', op: 'time', in: { value: '2026-12-24T23:59:60Z' }, refuse: 'invalid' })
   cases.push({ name: 'time hour 24 invalid', op: 'time', in: { value: '2026-12-24T24:00:00Z' }, refuse: 'invalid' })
+
+  // deeply nested JSON: JSON.stringify may throw on deep nesting
+  cases.push({ name: 'json 100000 nested lists invalid', op: 'json', in: { text: { $concat: [{ $repeat: ['[', 100000] }, { $repeat: [']', 100000] }] } }, refuse: 'invalid' })
 
   return { cases }
 }

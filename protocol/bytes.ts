@@ -139,10 +139,11 @@ export function readJson(b: Uint8Array): unknown {
   let value: unknown
   try {
     value = JSON.parse(text)
-  } catch {
+    // "one written form": parsing and writing again must give the same text
+    if (JSON.stringify(value) !== text) throw new Refused('invalid', 'json')
+  } catch (e) {
+    if (e instanceof Refused) throw e
     throw new Refused('invalid', 'json')
   }
-  // A40: "one written form" - parsing and writing again must give the same text
-  if (JSON.stringify(value) !== text) throw new Refused('invalid', 'json')
   return value
 }

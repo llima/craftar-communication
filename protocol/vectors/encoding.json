@@ -580,6 +580,29 @@
         "value": "2026-12-24T24:00:00Z"
       },
       "refuse": "invalid"
+    },
+    {
+      "name": "json 100000 nested lists invalid",
+      "op": "json",
+      "in": {
+        "text": {
+          "$concat": [
+            {
+              "$repeat": [
+                "[",
+                100000
+              ]
+            },
+            {
+              "$repeat": [
+                "]",
+                100000
+              ]
+            }
+          ]
+        }
+      },
+      "refuse": "invalid"
     }
   ]
 }

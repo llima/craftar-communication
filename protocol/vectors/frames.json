@@ -2156,6 +2156,42 @@
       "where": "field"
     },
     {
+      "name": "readAuth: host nested 100000 levels",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"nonce\":\"",
+                "6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM",
+                "\",\"team\":\"",
+                "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+                "\",\"host\":",
+                {
+                  "$repeat": [
+                    "[",
+                    100000
+                  ]
+                },
+                {
+                  "$repeat": [
+                    "]",
+                    100000
+                  ]
+                },
+                ",\"role\":\"machine\",\"id\":\"",
+                "noM8T8L1ezDssHaUXMMWVg",
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
       "name": "hostOf: wss://Chat.Acme.Example:443/v1",
       "op": "hostOf",
       "in": {

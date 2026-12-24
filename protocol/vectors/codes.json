@@ -322,6 +322,38 @@
         "team": "N8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI"
       },
       "refuse": "invalid"
+    },
+    {
+      "name": "readCode number code_invalid",
+      "op": "readCode",
+      "in": {
+        "code": 123
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "readCode null code_invalid",
+      "op": "readCode",
+      "in": {
+        "code": null
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "readRecovery number code_invalid",
+      "op": "readRecovery",
+      "in": {
+        "code": 123
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "readRecovery null code_invalid",
+      "op": "readRecovery",
+      "in": {
+        "code": null
+      },
+      "refuse": "code_invalid"
     }
   ]
 }

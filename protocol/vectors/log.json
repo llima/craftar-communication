@@ -7201,6 +7201,42 @@
       "refuse": "unknown_field"
     },
     {
+      "name": "readRecord rekey with epoch nested 100000",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"rekey\",\"team\":\"",
+                "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+                "\",\"seq\":3,\"prev\":\"",
+                "lmEvbBoNQVxWmlJLYfwwtuDhhV4lSQnkfuNXxX_yTFY",
+                "\",\"at\":\"2026-01-05T10:03:00Z\",\"by\":\"",
+                "noM8T8L1ezDssHaUXMMWVg",
+                "\",\"epoch\":",
+                {
+                  "$repeat": [
+                    "[",
+                    100000
+                  ]
+                },
+                {
+                  "$repeat": [
+                    "]",
+                    100000
+                  ]
+                },
+                "}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
       "name": "makeEpoch 3, with epoch 2 not held: the new key is added as the last",
       "op": "makeEpoch",
       "in": {
