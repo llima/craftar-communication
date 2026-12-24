@@ -793,3 +793,15 @@ test('a head that failed and is still there holds back every other write', async
   await s.store.table('drafts').put('a', 1)
   assert.deepEqual([s.store.blob('notices').get(), (await s.again()).store.blob('notices').get()], [null, null])
 })
+
+test('a storage with no room for the team\u2019s log or keys says so, until they fit', async () => {
+  const { store } = await setup()
+  const big = 'x'.repeat(3_300_000)
+  await store.blob<string>('log').put(big)
+  assert.equal(store.size().full, false)
+  await assert.rejects(store.keys.put(['y'.repeat(1_600_000)]))
+  assert.equal(store.size().full, true, 'not a disk that fails')
+  await store.blob<string>('log').put('x')
+  await store.keys.put(['y'.repeat(1_600_000)])
+  assert.equal(store.size().full, false)
+})

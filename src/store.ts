@@ -151,7 +151,7 @@ export class Store {
 
   /** In bytes, as they are stored: the messages, and everything else that is ours */
   size(): { log: number; messages: number; full: boolean } {
-    return { log: this.disk.used('messages', false), messages: this.disk.used('messages', true), full: this.kept.full }
+    return { log: this.disk.used('messages', false), messages: this.disk.used('messages', true), full: this.kept.full || this.disk.short.size > 0 }
   }
 
   /** Every sealed entry, then `key`, which erases the vault: a stop between the two would bring an empty team back.
@@ -166,6 +166,7 @@ export class Store {
 
   private clear(): void {
     this.disk.ready = false
+    this.disk.short.clear()
     for (const t of this.tables.values()) t.load([])
     for (const b of this.blobs.values()) b.load([])
     this.kept.load([])
@@ -188,8 +189,10 @@ class Disk {
   readonly truth = new Map<string, (entry: string) => string | null>()
   readonly log: (event: LogEvent) => void
   ready = false
-  /** Lets messages leave until this many bytes fit, or throws and lets none leave */
-  room: (bytes: number) => Promise<void> = async () => {}
+  /** Lets messages leave until this many bytes fit, or lets none leave and says `false` */
+  room: (bytes: number) => Promise<boolean> = async () => true
+  /** What the team is known by, and found no room: it is no failure of the disk */
+  readonly short = new Set<string>()
   private readonly storage: StorageApi
   private readonly vault: Vault
   private readonly sizes = new Map<string, number>()
@@ -213,6 +216,12 @@ class Disk {
         throw new StoreFailed()
       }
     })
+  }
+
+  async fit(name: string, bytes: number): Promise<void> {
+    if (await this.room(bytes)) return void this.short.delete(name)
+    if (name === 'log' || name === 'keys') this.short.add(name)
+    throw new StoreFailed()
   }
 
   async names(): Promise<string[]> {
@@ -259,7 +268,7 @@ class Disk {
 
   async set(entry: string, plain: string): Promise<void> {
     const value = await this.vault.seal(entry, plain)
-    if (!entry.startsWith('messages/')) await this.room(weight(entry, value) - (this.sizes.get(entry) ?? 0))
+    if (!entry.startsWith('messages/')) await this.fit(entry.split('/')[0], weight(entry, value) - (this.sizes.get(entry) ?? 0))
     this.doubtful.add(entry)
     // Counted even when it fails: it may be there
     this.sizes.set(entry, Math.max(weight(entry, value), this.sizes.get(entry) ?? 0))
@@ -375,7 +384,7 @@ class Pages implements Table<unknown> {
       const had = olds.length ? (this.pages.get(olds.at(-1) as number)?.get(id) as Cell).text : ''
       // Of the item, not of its page: one that moves takes no more room in the end
       const grows = Math.ceil(((utf8(text).length - utf8(had).length) * 4) / 3)
-      if (grows > 0) await this.disk.room(grows + this.disk.forLog(grows <= SMALL))
+      if (grows > 0) await this.disk.fit(this.name, grows + this.disk.forLog(grows <= SMALL))
       await this.write(at, new Map(this.pages.get(at)).set(id, cell))
       // It is kept from here on: an older one that stays loses to it, and goes with the next change
       for (const old of olds) if (old !== at) await this.without(old, id).catch(() => {})
@@ -541,7 +550,7 @@ export class Whole<T = unknown> implements Blob<T> {
           const parts = cut(text)
           const next = { text, generation: ++this.generation, parts: parts.length }
           const entry = (i: number) => `${this.name}/${next.generation}/${i + 1}`
-          await this.disk.room(parts.reduce((n, part, i) => n + sealed(entry(i), utf8(part).length), sealed(head, 40)) + (this.name === 'log' || this.name === 'keys' ? 0 : this.disk.forLog(this.name !== 'records')))
+          await this.disk.fit(this.name, parts.reduce((n, part, i) => n + sealed(entry(i), utf8(part).length), sealed(head, 40)) + (this.name === 'log' || this.name === 'keys' ? 0 : this.disk.forLog(this.name !== 'records')))
           try {
             for (const [i, part] of parts.entries()) await this.disk.set(entry(i), part)
             await this.disk.set(head, headText(next))
@@ -603,8 +612,8 @@ class Messages implements MessageStore {
     })
     disk.room = async (bytes) => {
       const leaving = this.leaving(ALL - bytes - disk.used('messages', false))
-      if (!leaving) throw new StoreFailed()
-      for (const id of leaving) await this.drop(id)
+      for (const id of leaving ?? []) await this.drop(id)
+      return leaving !== null
     }
   }
 
