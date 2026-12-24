@@ -270,4 +270,6 @@ function confirm(ui: Ui, o: Open, talk: Talk, i: Talk['items'][number]): Node_ {
     }), turn('Keep it', () => { o.deleting = null; ui.say(at, null) })))
 }
 
-export const history = (ui: Ui): Kid[] => [...notices(ui, changesOnly(ui.view.notices)), ...(open === null ? drawList(ui) : drawTalk(ui, open))]
+/** With no notice over it: a page that draws its own puts each once */
+export const book = (ui: Ui): Kid[] => (open === null ? drawList(ui) : drawTalk(ui, open))
+export const history = (ui: Ui): Kid[] => [...notices(ui, changesOnly(ui.view.notices)), ...book(ui)]

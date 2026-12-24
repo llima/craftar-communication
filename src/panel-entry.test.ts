@@ -31,6 +31,7 @@ beforeEach(async () => {
     if (name === 'cc.code') { await slow[i.code]; return { kind: known[i.code] ?? null, label: 'Computer 1' } satisfies Known }
     if (name === 'cc.enter') return did(i)
     if (name === 'cc.changes') return { items: [], before: null }
+    if (name === 'cc.conversation') return { title: 'one', person: null, state: 'answered', more: false, say: null, items: [{ id: 'm1', mine: true, from: { id: 'Ana', name: 'Ana', short: null }, at: '2020-12-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'd' }] }
     return name === 'cc.history' ? { items: [sent()], before: null, say: null } : { ok: true }
   }
   await import('./panel')
@@ -148,6 +149,13 @@ test('a code that is not right, or was refused, says so and what was typed stays
   await w.click('Join')
   w.says('This code is not right.')
   w.not('This code no longer works.')
+  // The next code is not answered by what was said of the ones before
+  await write(CODE, 'c1')
+  w.not('This code is not right.', 'This code no longer works.')
+  // It waited, and stopped later: that is news
+  await enter({ waiting: 'join', text: 'waits' })
+  await enter({ stopped: 'This code no longer works. Ask for a new one.' })
+  w.says('This code no longer works.')
 })
 
 test('while it waits, nothing is pressed or typed again, a restart of the page included', async () => {
@@ -300,6 +308,16 @@ test('a recovery code that was not saved is over the copy that goes, and over it
   w.says('Delete the copy on this computer?', 'R-1')
   await w.click('Copy code')
   assert.equal(w.copied.at(-1), 'R-1')
+  // Also over the history, once, with a conversation open or not
+  await w.click('Keep it')
+  await w.click('Keep it')
+  const once = () => assert.equal(w.words().split('R-1').length, 2, w.words())
+  once()
+  w.says('acme no longer exists on the server', 'Search')
+  await w.click('one')
+  await settle(20)
+  once()
+  w.says('Back to History')
   await w.click('I saved it')
   assert.deepEqual(w.of('cc.saved'), [{ code: 'R-1' }])
 })

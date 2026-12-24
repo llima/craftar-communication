@@ -3,7 +3,7 @@
 
 import { h, type Kid, type Node_ } from './dom'
 import { asks, notices } from './panel-cards'
-import { history, historyPlace } from './panel-history'
+import { book, historyPlace } from './panel-history'
 import type { Did } from './requests'
 import { day, hour, line, note, quiet, sec, turn, type Ui } from './ui'
 import type { GoneView, View } from './view'
@@ -15,6 +15,8 @@ const NOTHING: Typed = { code: '', teamName: '', name: '', label: '', recovery: 
 let typed = { ...NOTHING }
 /** What the last code that was answered about is for. Until the next answer its fields stay, and nothing leaves. */
 let known: { code: string; kind: Kind | null; label: string } = { code: '', kind: null, label: '' }
+/** Why an entry stopped, as it stood when another code was typed: it is no answer to this one */
+let old: string | null = null
 /** The history of a team that is gone is read, and whether its copy is to be deleted is asked */
 let [reading, deleting] = [false, false]
 
@@ -27,6 +29,7 @@ export function entryLeft(screen: View['screen']): void {
   if (screen !== 'team' && screen !== 'gone') return
   typed = { ...NOTHING }
   known = { code: '', kind: null, label: '' }
+  old = null
 }
 
 const again = (ui: Ui): Node_ => asks(ui, 'Try again', { at: 'try', name: 'cc.try', input: {}, target: 'try', kind: 'b go' })
@@ -60,6 +63,8 @@ const WORDS: Record<Kind, Words> = {
 const WAITS = { create: 'team', join: 'invite', recover: 'owner' } as const
 
 function write(ui: Ui, code: string): void {
+  // What was said is of another code
+  old = ui.view.enter?.stopped ?? null
   typed.code = code
   ui.say('enter', null)
   void look(ui)
@@ -79,6 +84,7 @@ async function look(ui: Ui): Promise<void> {
 
 export function entry(ui: Ui): Kid[] {
   const { waiting = null, text = null, stopped = null } = ui.view.enter ?? {}
+  if (waiting !== null) old = null
   const kind = waiting === null || (waiting === 'join' && known.kind === 'machine') ? known.kind : WAITS[waiting]
   const words = kind === null ? JOIN : WORDS[kind]
   // One that waits goes on without what was typed, which is here only until the page closes
@@ -93,7 +99,7 @@ export function entry(ui: Ui): Kid[] {
     shown && field('code', words.code, (v) => write(ui, v), kind === 'owner' ? undefined : 'Paste the code you received'),
     ...(shown ? words.fields : []).map((f) => field(f, LABELS[f], (v) => { typed[f] = v; ui.redraw() }, f === 'recovery' ? 'The code you saved' : undefined)),
     // The newest reason, and one
-    waiting === null && (told ?? (stopped !== null && note(stopped, true, 'stopped'))),
+    waiting === null && (told ?? (stopped !== null && stopped !== old && note(stopped, true, 'stopped'))),
     asks(ui, words.press, {
       at: 'enter', name: 'cc.enter', target: `enter ${kind}`, kind: 'b go', off: waiting !== null || lacks || known.code !== typed.code,
       // Only what is on the page: a name of the computer that is not there is the one it had
@@ -142,6 +148,6 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
     quiet(why, why && ' ', left ? 'What it had received stays here.' : 'Your copy is still on this computer.', left && g.by !== null && ` To come back, ask ${g.by} for a code.`),
     ...code,
     line(left && read('Read the history', 'b go'), turn('Delete this copy', turnTo(true), left ? 'b' : 'b go'), !left && read('Keep it')),
-    ...(reading ? history(ui) : []),
+    ...(reading ? book(ui) : []),
   ]
 }
