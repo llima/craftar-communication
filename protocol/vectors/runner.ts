@@ -16,6 +16,14 @@ import {
   unpackKeys
 } from '../keys'
 import { signPayload, verifyPayload, readPayload } from '../signed'
+import {
+  writeCode,
+  readCode,
+  codeHash,
+  writeRecovery,
+  readRecovery,
+  matchesTeam
+} from '../codes'
 
 export type Case = { file: string; name: string; run(): Promise<void> }
 
@@ -222,6 +230,47 @@ function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
       const pub = input['pub'] as string
       return checkBoxPub(pub).then(() => ({}))
     }
+    case 'writeCode': {
+      const kind = input['kind'] as 'team' | 'owner' | 'invite' | 'machine'
+      const secret = fromB64(input['secret'] as string)
+      if (kind === 'team' || kind === 'owner') {
+        return writeCode({ kind, secret }).then(code => ({ code }))
+      } else {
+        const team = input['team'] as string
+        const invite = input['invite'] as string
+        return writeCode({ kind, team, invite, secret }).then(code => ({ code }))
+      }
+    }
+    case 'readCode': {
+      const code = input['code'] as string
+      return readCode(code).then(c => {
+        if (c.kind === 'team' || c.kind === 'owner') {
+          return { kind: c.kind, secret: toB64(c.secret) }
+        } else {
+          const cc = c as { kind: 'invite' | 'machine'; team: string; invite: string; secret: import('../bytes').Bytes }
+          return { kind: cc.kind, team: cc.team, invite: cc.invite, secret: toB64(cc.secret) }
+        }
+      })
+    }
+    case 'codeHash': {
+      const secret = fromB64(input['secret'] as string)
+      return codeHash(secret).then(hash => ({ hash }))
+    }
+    case 'writeRecovery': {
+      const first20 = fromB64(input['first20'] as string)
+      const team = input['team'] as string
+      return Promise.resolve({ code: writeRecovery(first20, team) })
+    }
+    case 'readRecovery': {
+      const code = input['code'] as string
+      const result = readRecovery(code)
+      return Promise.resolve({ first20: toB64(result.first20), teamStart: toB64(result.teamStart) })
+    }
+    case 'matchesTeam': {
+      const teamStart = fromB64(input['teamStart'] as string)
+      const team = input['team'] as string
+      return Promise.resolve({ matches: matchesTeam(teamStart, team) })
+    }
     default:
       throw new Error(`unknown op: ${op}`)
   }
@@ -230,7 +279,7 @@ function runOp(op: string, input: Record<string, unknown>): Promise<unknown> {
 export function cases(load: (file: string) => unknown): Case[] {
   const result: Case[] = []
 
-  const files = ['encoding.json', 'keys.json']
+  const files = ['encoding.json', 'keys.json', 'codes.json']
   for (const file of files) {
     const data = load(file) as VectorFile
     for (const c of data.cases) {
