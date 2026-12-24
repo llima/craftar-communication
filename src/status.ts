@@ -5,13 +5,13 @@ import { addresses, type Named } from './shown-text'
 export type Item = { text: string; tone: 'neutral' | 'accent' | 'warning'; tooltip: string }
 
 /** Counts only: no name and no title */
-export function item(p: { toSend: number; toHand: number; offline: boolean }): Item {
+export function item(p: { toSend: number; toHand: number; offline: boolean; trying?: boolean }): Item {
   const n = p.toSend + p.toHand
   const waits = [p.toSend && `${p.toSend} to send`, p.toHand && `${p.toHand} to hand over`].filter(Boolean).join(', ')
   return {
     text: n ? String(n) : 'Messages',
     tone: p.offline ? 'warning' : n ? 'accent' : 'neutral',
-    tooltip: `Craftar Communication${waits && `: ${waits}`}${p.offline ? '. Offline. Trying again on its own.' : ''}`,
+    tooltip: `Craftar Communication${waits && `: ${waits}`}${p.offline ? `. Offline.${p.trying === false ? '' : ' Trying again on its own.'}` : ''}`,
   }
 }
 

@@ -12,6 +12,8 @@ type On = { hello(): void; ready(r: Ready): Promise<void>; line(l: Line): Promis
 export function gate(w: { service: Service | null; make(t: AcmeTeam): Service }) {
   const g = {
     codes: new Map<string, string | null>(), wraps: new Map<string, P.Wrap>(), posts: [] as unknown[], logins: [] as string[],
+    /** It serves a computer that was removed as if it were not */
+    blind: false,
     /** Before each question or call; it may throw */
     before: async (_: { type: string }): Promise<void> => {},
     /** After it took effect, before its answer */
@@ -67,7 +69,7 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
         return !i || i.key !== who.key.pub ? 'unauthenticated' : P.openInvites(t.state).includes(i) ? null : 'invite_closed'
       }
       const m = t.state.machines.find((x) => x.id === who.id)
-      return !m || m.sign !== who.key.pub ? 'unauthenticated' : m.to !== null ? 'removed' : null
+      return !m || m.sign !== who.key.pub ? 'unauthenticated' : m.to !== null && !g.blind ? 'removed' : null
     }
     /** One connection, to its end or until it is ready. `false`: nobody dials. */
     const turn = async (): Promise<boolean> => {

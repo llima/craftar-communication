@@ -59,7 +59,7 @@ export async function acmeServer(g: Gate) {
     const d = g.door({
       hello: () => {},
       ready: async (r) => {
-        const word = w.says ?? (serves === 'open' ? null : serves)
+        const word = w.says ?? (serves === 'open' || g.blind ? null : serves)
         if (word) return p.send({ type: 'error', code: word })
         p.send(r)
         if (who.role === 'machine') live.set(p, { sent: r.event })

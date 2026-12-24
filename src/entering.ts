@@ -58,6 +58,7 @@ export class Entering {
   private readonly blob: Blob<Pending>
   /** While the panel waits for what the person pressed */
   private press: Press | null = null
+  private pressed = 0
   /** Why the code's own connection was refused, after its record may have left: this computer's key is tried once more */
   private refusal: ErrorCode | null = null
   /** Why an entry ended while nobody waited for its press */
@@ -135,12 +136,35 @@ export class Entering {
     return this.why
   }
 
+  /** Somebody pressed, and it did not end */
+  busy(): boolean {
+    return this.pressed > 0
+  }
+
+  /** The copy is erased, or the plugin stops: nobody waits for what cannot come */
+  close(): void {
+    this.press?.reject(new ServiceError('lost'))
+  }
+
+  private async pressing(work: () => Promise<Entry>): Promise<Entry> {
+    this.pressed++
+    try {
+      return await work()
+    } finally {
+      this.pressed--
+    }
+  }
+
   /** What a pasted code is for. It asks nobody. */
   async whatIs(code: string): Promise<Code['kind'] | null> {
     return readCode(code).then((c) => c.kind, () => null)
   }
 
-  async create(p: { code: string; teamName: string; name: string; label: string }): Promise<Entry> {
+  create(p: { code: string; teamName: string; name: string; label: string }): Promise<Entry> {
+    return this.pressing(() => this.creates(p))
+  }
+
+  private async creates(p: { code: string; teamName: string; name: string; label: string }): Promise<Entry> {
     await this.codeOf(p.code, ['team'])
     for (const s of [p.teamName, p.name, p.label]) checkName(s)
     const m = await this.newMachine()
@@ -158,7 +182,11 @@ export class Entering {
     return this.begin(m, state.team, [key], pending, async () => this.postTeam(pending), async () => this.recovery.keep(await newRecovery(first20, state.team), 1))
   }
 
-  async join(p: { code: string; name: string | null; label: string }): Promise<Entry> {
+  join(p: { code: string; name: string | null; label: string }): Promise<Entry> {
+    return this.pressing(() => this.joins(p))
+  }
+
+  private async joins(p: { code: string; name: string | null; label: string }): Promise<Entry> {
     const c = (await this.codeOf(p.code, ['invite', 'machine'])) as Extract<Code, { team: string }>
     checkName(p.label)
     if ((c.kind === 'invite') !== (p.name !== null)) throw new Refused('invalid', 'name')
@@ -169,7 +197,11 @@ export class Entering {
   }
 
   /** `person`: after `WhichOwner` */
-  async recover(p: { code: string; recovery: string; label: string; person?: string }): Promise<Entry> {
+  recover(p: { code: string; recovery: string; label: string; person?: string }): Promise<Entry> {
+    return this.pressing(() => this.recovers(p))
+  }
+
+  private async recovers(p: { code: string; recovery: string; label: string; person?: string }): Promise<Entry> {
     await this.codeOf(p.code, ['owner'])
     checkName(p.label)
     const { teamStart } = readRecovery(p.recovery)
@@ -560,6 +592,11 @@ export class Entering {
     const me = state?.machines.find((m) => m.id === machine.id)
     // The log is not whole, or does not have this computer: nothing is over
     if (!state || !me) return void this.press?.resolve('waiting')
+    // Out of the team already, by a signed record: its keys are of no use, and nobody has to hear that they were stored
+    if (state.deleted || me.to !== null) {
+      if (p) await this.blob.put(null)
+      return void this.press?.resolve('in')
+    }
     const invite = state.invites.find((i) => i.id === me.invite)
     if (wrap && invite && p?.kind === 'join') {
       const c = (await readCode(p.code)) as Extract<Code, { team: string }>

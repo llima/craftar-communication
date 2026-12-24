@@ -1,5 +1,6 @@
 // The whole plugin as Orca starts it, over a throwaway home, a stub of Orca's CLI, a service on loopback and time in a test's hand.
 
+import { spawn } from 'node:child_process'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -7,6 +8,8 @@ import { mockHost, mountWorker, type MockHost } from 'orca/testing'
 import * as P from '../protocol/index'
 import * as main from '../src/worker'
 import { setTimersForTests } from '../src/connection'
+import type { Row } from '../src/coordinators'
+import { handOver } from '../src/hand-over'
 import type { Plugin, World } from '../src/plugin'
 import { setServiceForTests } from '../src/service'
 import { service, invitation } from './acme-computer'
@@ -61,7 +64,9 @@ export async function orca(o: Options = {}) {
   const home = o.home ?? join(realpathSync(tempDir('acme-')), 'h')
   mkdirSync(join(home, '.claude'), { recursive: true, mode: 0o700 })
   const cli = stubOrcaCli(o.cli)
-  const w = { agents: [COORDINATOR] as Agent[], count: 0, timers: [] as { ms: number; run: () => void }[], unhandled: [] as unknown[] }
+  const w = { agents: [COORDINATOR] as Agent[], count: 0, timers: [] as { ms: number; run: () => void }[], unhandled: [] as unknown[],
+    /** Before Orca names its agents */
+    slow: null as (() => Promise<void>) | null }
   const bad = (e: unknown) => void w.unhandled.push(e)
   process.on('unhandledRejection', bad)
   const node = { path: realpathSync(process.execPath), asOrca: true }
@@ -93,7 +98,7 @@ export async function orca(o: Options = {}) {
     results: {
       'workspace.list': { workspaces: [{ id: 'w1', kind: 'folder', name: 'acme-shop', path: home, branch: null, hostId: 'local' }], truncated: false },
       'terminal.list': () => ({ terminals: w.agents.map((a) => ({ id: a.terminal, title: a.title })), truncated: false }),
-      'agents.list': () => ({ agents: w.agents.map((a) => ({ terminalId: a.terminal, title: a.title, agent: a.agent, state: a.state, stateStartedAt: 1, sessionId: a.session })) }),
+      'agents.list': async () => (await w.slow?.(), { agents: w.agents.map((a) => ({ terminalId: a.terminal, title: a.title, agent: a.agent, state: a.state, stateStartedAt: 1, sessionId: a.session })) }),
       ...o.results,
     },
   })
@@ -149,4 +154,35 @@ export function finds(where: string, marker: string): boolean {
   const forms = [marker, JSON.stringify(marker).slice(1, -1), bytes.toString('hex'), ...base64, ...base64.map((s) => s.replace(/\+/g, '-').replace(/\//g, '_'))]
   return forms.some((f) => f.length > 5 && where.includes(f))
 }
+
+export const BASE = '.local/share/craftar/communication'
+const NOWHERE = { terminal: null, agent: null, session: null, tab: null, workspace: null }
+export async function drafted(p: Plugin, to: string, title: string, text: string): Promise<{ id: string }> {
+  return (await p.drafts.add({ to, conversation: null, inReplyTo: null, title, text, origin: NOWHERE })) as { id: string }
+}
+export async function setUp(w: Orca) {
+  const look = await w.plugin.setup.install(await w.plugin.setup.look())
+  assert.equal(look.state, 'ready', JSON.stringify(look.notes))
+  await w.plugin.openChannel()
+  assert.equal(w.plugin.channel()?.state, 'ours')
+}
+export async function hands(w: Orca, message: string, row?: Row) {
+  const p = w.plugin
+  return handOver({ message, row: row ?? (await p.rows()).rows[0], deliveries: p.deliveries, program: p.setup.program(), there: () => p.mail.item(message) !== null, send: (f) => p.run(f) })
+}
+/** The program as an agent runs it */
+export function program(w: Orca, args: string[], input = '', terminal = COORDINATOR.terminal): Promise<{ exit: number | null; out: string; err: string }> {
+  return new Promise((done) => {
+    const child = spawn(join(w.home, BASE, 'craftar-message'), args, { env: { PATH: '/usr/bin:/bin', ORCA_TERMINAL_HANDLE: terminal } })
+    let [out, err] = ['', '']
+    child.stdout.on('data', (c) => (out += c))
+    child.stderr.on('data', (c) => (err += c))
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
+    child.on('close', (exit) => done({ exit, out, err }))
+  })
+}
+export const sentTo = (w: Orca) => w.cli.calls().filter((c) => c[1] === 'send')
+export const deliveryOf = (w: Orca) => /[0-9a-f]{32}/.exec(sentTo(w).at(-1)!.join(' '))![0]
+
 export { P }

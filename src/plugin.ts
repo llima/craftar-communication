@@ -14,6 +14,7 @@ import { Connection, post, type Line, type Ready } from './connection'
 import { coordinatorNames, listRows, look, origin } from './coordinators'
 import { Deliveries, type Book, type Delivery } from './deliveries'
 import { Drafts, type Draft } from './drafts'
+import { Ending } from './ending'
 import { Entering } from './entering'
 import { Queue } from './host'
 import type { makeLog } from './log'
@@ -53,6 +54,7 @@ const OUT: readonly Line['why'][] = ['removed', 'team_deleted', 'not_found']
 /** What belongs to one team. All of it is made again when the storage is opened again: nothing of an earlier team stays in memory. */
 type Its = {
   team: Team; drafts: Drafts; deliveries: Deliveries; mail: Mail; outbox: Outbox; recovery: Recovery; changes: Changes; entering: Entering
+  notices: Notices; ending: Ending
 }
 
 export class Plugin {
@@ -64,7 +66,6 @@ export class Plugin {
   private readonly world: World
   private readonly log: Log
   private readonly clock: TeamClock
-  private readonly notices: Notices
   private its: Its
 
   /** Opening, erasing and opening again, one at a time */
@@ -74,6 +75,10 @@ export class Plugin {
   private stopped = false
   /** The storage or the key store did not open, and a minute later they are tried again */
   private failed = false
+  /** The erase that is on its way: the same signed record may be seen again before it ends */
+  private erasing: Promise<void> | null = null
+  /** What the settings said last. Without an answer nothing is shown. */
+  private notify = false
   private down = false
   private told: 'connected' | 'offline' | null = null
   private due = false
@@ -87,7 +92,7 @@ export class Plugin {
     this.orca = orca
     this.world = world
     this.log = log
-    this.vault = new Vault(orca.secrets, async () => (await orca.host.call('secrets.protection')).status)
+    this.vault = new Vault(this.watchedSecrets(orca), async () => (await orca.host.call('secrets.protection')).status)
     this.store = new Store(this.watched(orca), this.vault, log)
     this.clock = new TeamClock(this.store.blob<string>('clock'), world.count)
     this.connection = new Connection(null, {
@@ -103,7 +108,6 @@ export class Plugin {
       home: world.home, plugin: folder, version: versionOf(folder), groups: systemGroups, load: this.store.setup.load, save: this.store.setup.save,
       candidates: () => this.nodes(), passes, still: (node) => still(node, systemGroups(), process.getuid?.() ?? -1), ...world.nodes,
     })
-    this.notices = new Notices((n) => void this.quietly(() => orca.host.call('notifications.show', n)), (ms, run) => this.once('notice', ms, run))
     this.its = this.made()
   }
 
@@ -141,6 +145,7 @@ export class Plugin {
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([this.connection.idle(), new Promise<void>((r) => { timer = setTimeout(r, 1_000) })])
     clearTimeout(timer)
+    this.end()
   }
 
   /** Opens what did not open. Also the person's *Try again*. */
@@ -149,8 +154,9 @@ export class Plugin {
       try {
         // Its last write is in doubt, and everything else is as it was
         if (this.store.isOpen() && this.vault.state() === 'locked') await this.vault.open(true)
-        else if (!this.store.isOpen()) await this.reopen()
-        else this.connection.start()
+        // Whoever enters opens it, and what enters is not replaced under it
+        if (!this.store.isOpen() && !this.its.entering.busy()) await this.reopen()
+        else if (this.vault.state() === 'ready' && !this.settle()) this.connection.start()
         this.failed = false
       } catch {
         this.failed = true
@@ -162,31 +168,51 @@ export class Plugin {
 
   /** The storage, then the key store, then every part again. Only after the person's press, or the signed record that the team was deleted. */
   erase(): Promise<void> {
-    return this.turn.run(async () => {
-      try {
-        this.connection.as(null)
-        await this.connection.idle()
-        await this.store.erase(() => this.vault.erase())
-        await this.reopen()
-        this.failed = false
-      } catch {
-        this.failed = true
-        this.mend()
-        throw new Error('store_failed')
-      } finally {
-        this.watch()
-      }
-    })
+    return (this.erasing ??= this.turn.run(() => this.erased()).finally(() => { this.erasing = null }))
+  }
+
+  private async erased(): Promise<void> {
+    try {
+      this.connection.as(null)
+      await this.connection.idle()
+      // Whatever fails after this, nobody is served what was erased
+      this.end()
+      this.store.close()
+      this.its = this.made()
+      await this.store.erase(() => this.vault.erase())
+      await this.reopen()
+      this.failed = false
+    } catch {
+      this.failed = true
+      this.mend()
+      throw new Error('store_failed')
+    } finally {
+      this.watch()
+    }
+  }
+
+  /** Its timers, its presses and its reach */
+  private end(): void {
+    for (const cancel of this.theirs) cancel()
+    this.theirs.clear()
+    this.its.entering.close()
+    this.its.ending.end()
   }
 
   private async reopen(): Promise<void> {
     const there = await this.store.look()
-    if (there === 'erasing') await this.store.erase(() => this.vault.erase())
-    const state = await this.vault.open(there === 'sealed')
+    let state = await this.vault.open(there === 'sealed')
+    if (there === 'erasing') {
+      // It did not answer: nothing says that the key is gone
+      if (state === 'missing') state = await this.vault.open(true)
+      await this.store.endErase(state, () => this.vault.erase())
+      state = await this.vault.open((await this.store.look()) === 'sealed')
+    }
     if (state === 'ready') await this.store.open()
     if (this.stopped) return
-    for (const cancel of this.theirs) cancel()
-    this.theirs.clear()
+    // Somebody entered at once, and there was nothing to read
+    if (state === 'none' && this.its.entering.busy()) return
+    this.end()
     const its = (this.its = this.made())
     await its.team.load()
     if (!this.store.isOpen()) return
@@ -197,12 +223,14 @@ export class Plugin {
   }
 
   private made(): Its {
-    const { vault, store, clock, connection } = this
-    const ask: Connection['ask'] = (frame, answer) => connection.ask(frame, answer)
+    const ending = new Ending()
+    const { clock } = this
+    const [vault, store, connection] = [ending.within(this.vault), ending.within(this.store, ['table', 'blob', 'keys', 'messages']), ending.within(this.connection)]
+    const ask: Connection['ask'] = (frame, answer) => ending.race(connection.ask(frame, answer))
     const connected = () => ['reading', 'ready'].includes(connection.line().state)
     const now = () => Date.parse(clock.atLeast() ?? new Date().toISOString())
     const after = (ms: number, run: () => void) => {
-      if (this.stopped) return
+      if (this.stopped || ending.isOver()) return
       const cancel = this.world.after(ms, () => {
         this.theirs.delete(cancel)
         run()
@@ -216,8 +244,9 @@ export class Plugin {
     const outbox = new Outbox({ team, mail, vault, store, drafts, ask, clock, connected, after })
     const recovery = new Recovery({ team, store })
     const changes = new Changes({ team, mail, vault, store, recovery, ask, clock, connected, random: randomBytes, after })
-    const entering = new Entering({ vault, store, team, recovery, clock, connection, post, random: randomBytes, after })
-    return { team, drafts, deliveries, mail, outbox, recovery, changes, entering }
+    const entering = new Entering({ vault, store, team, recovery, clock, connection, post: (path, body) => ending.race(post(path, body)), random: randomBytes, after })
+    const notices = new Notices((n) => void this.quietly(() => this.orca.host.call('notifications.show', n)), after)
+    return { team, drafts, deliveries, mail, outbox, recovery, changes, entering, notices, ending }
   }
 
   // The connection
@@ -263,7 +292,7 @@ export class Plugin {
 
   /** Some answers wait for the person, or for the service to know this computer again. It keeps asking. */
   private redial(): void {
-    if (this.entering.inTeam() && this.entering.waiting() === null && !this.settle()) this.connection.start()
+    if (this.entering.inTeam() && this.entering.waiting() === null && !this.settle()) this.connection.redial()
   }
 
   /** Whether the log says that this computer is out. A removal ends the connection; the team's end erases what was here. */
@@ -287,10 +316,15 @@ export class Plugin {
     return this.down
   }
 
-  private watch(): void {
-    const { state } = this.connection.line()
+  private lacks(): boolean {
     const wanted = !this.out() && (this.entering.inTeam() || this.failed || this.vault.state() === 'locked')
-    if (this.stopped || (state !== 'ready' && wanted)) {
+    return this.connection.line().state !== 'ready' && wanted
+  }
+
+  private watch(): void {
+    if (this.stopped) return
+    const { state } = this.connection.line()
+    if (this.lacks()) {
       if (!this.down) this.once('down', MINUTE, () => { this.down = true; this.touch() })
     } else {
       this.cancel('down')
@@ -383,8 +417,12 @@ export class Plugin {
   }
 
   private async arrived(i: Item): Promise<void> {
-    if (i.mine || (await this.settings()).notify === false) return
-    this.notices.came(i.from, this.team.state()?.persons ?? [])
+    if (i.mine) return
+    const { notices, ending } = this.its
+    const set = await this.orca.settings.get().catch(() => null)
+    if (set) this.notify = set.notify !== false
+    if (!this.notify || ending.isOver()) return
+    notices.came(i.from, this.team.state()?.persons ?? [])
   }
 
   private touch(): void {
@@ -399,12 +437,17 @@ export class Plugin {
   }
 
   private refresh(): void {
+    this.watch()
+    this.mend()
     const unsure = this.outbox.back().filter((b) => b.why === 'unconfirmed').length
-    const now = item({ toSend: this.drafts.all().length + unsure, toHand: this.mail.toHand().length, offline: this.down })
+    const now = item({ toSend: this.drafts.all().length + unsure, toHand: this.mail.toHand().length, offline: this.down, trying: this.vault.state() !== 'locked' || this.timers.has('mend') })
     const text = JSON.stringify(now)
     if (text !== this.bar) {
       this.bar = text
-      this.orca.host.call('statusBar.update', { id: 'inbox', ...now }).catch(() => { this.bar = '' })
+      this.orca.host.call('statusBar.update', { id: 'inbox', ...now }).catch(() => {
+        this.bar = ''
+        this.once('bar', MINUTE, () => this.touch())
+      })
     }
     const unread = this.store.table<Delivery>('deliveries').all().some((d) => d.readAt === null && d.cancelled === null)
     if (unread) this.once('sweep', SWEEP, () => void this.quietly(() => this.deliveries.sweep()).then(() => this.touch()))
@@ -420,10 +463,18 @@ export class Plugin {
     }
   }
 
+  /** So does the key store */
+  private watchedSecrets({ secrets: s }: OrcaWorkerApi): OrcaWorkerApi['secrets'] {
+    const told = <T>(p: Promise<T>) => p.finally(() => this.touch())
+    return { ...s, get: (k) => told(s.get(k)), set: (k, v) => told(s.set(k, v)), delete: (k) => told(s.delete(k)) }
+  }
+
   // Time
 
   private async hourly(): Promise<void> {
     this.once('hour', HOUR, () => void this.hourly())
+    // Another Orca may have ended since
+    if (this.served && !this.served.ours()) await this.quietly(() => this.openChannel(), 'setup_failed')
     // A deletion that is over is forgotten before the retention forgets the event that says so
     await this.quietly(() => this.changes.run())
     await this.quietly(() => this.mail.sweep())

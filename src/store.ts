@@ -4,12 +4,12 @@
 // A write that failed may have taken effect: its entry is made again as it should be, or deleted, before anything else is written.
 
 import type { StorageApi } from 'orca'
-import { fromUtf8, utf8, type Signed } from '../protocol/index'
+import { fromUtf8, sha256, toB64, utf8, type Signed } from '../protocol/index'
 import type { Table } from './deliveries'
 import { HostStore, Queue, StoreFailed } from './host'
 import type { LogEvent } from './log'
 import type { Recorded } from './setup'
-import type { Vault } from './vault'
+import type { Vault, VaultState } from './vault'
 
 const TABLES = ['drafts', 'deliveries', 'outbox', 'aside', 'origins', 'returned'] as const
 const BLOBS = ['log', 'keys', 'records', 'cursor', 'ids', 'refusals', 'clock', 'pending', 'change', 'recovery', 'notices', 'cards'] as const
@@ -154,6 +154,11 @@ export class Store {
     return { log: this.disk.used('messages', false), messages: this.disk.used('messages', true), full: this.kept.full || this.disk.short.size > 0 }
   }
 
+  /** Nothing of it is read or written from now on, until it is opened again */
+  close(): void {
+    this.clear()
+  }
+
   /** Every sealed entry, then `key`, which erases the vault: a stop between the two would bring an empty team back.
    * `setup` stays, or our own files would look like somebody else's. */
   erase(key: () => Promise<void>): Promise<void> {
@@ -161,6 +166,16 @@ export class Store {
       this.clear()
       this.dismissed = { setup: false, rule: false, update: null }
       await this.disk.empty(key)
+    })
+  }
+
+  /** The end of one that a stop cut, once the key store was read. Its mark names the key that it was erasing: with another one
+   * there the mark came back with an old copy of the disk, and only the mark goes. */
+  endErase(vault: VaultState, key: () => Promise<void>): Promise<void> {
+    return this.disk.queue.run(async () => {
+      if (vault !== 'none' && vault !== 'ready') throw new StoreFailed()
+      if (vault === 'none' || (await this.disk.marked())) await this.disk.empty(key)
+      else await this.disk.unmark()
     })
   }
 
@@ -240,8 +255,11 @@ class Disk {
 
   /** The mark first and last: a stop in between is ended by the next start */
   async empty(key: () => Promise<void>): Promise<void> {
-    const all = (await this.names()).filter((e) => e !== ERASING)
-    await this.host.write(() => this.storage.set(ERASING, true))
+    const names = await this.names()
+    const all = names.filter((e) => e !== ERASING)
+    // One that failed after the key store closed keeps the name it had
+    const mark = await this.mark()
+    if (mark !== null || !names.includes(ERASING)) await this.host.write(() => this.storage.set(ERASING, mark ?? true))
     for (const entry of all) await this.host.write(() => this.storage.delete(entry)).catch(() => {})
     if ((await this.names()).some((e) => e !== ERASING)) throw new StoreFailed()
     await key()
@@ -249,6 +267,18 @@ class Disk {
     this.sizes.clear()
     this.broken.clear()
     this.doubtful.clear()
+  }
+
+  private async mark(): Promise<string | null> {
+    return this.vault.state() === 'ready' ? toB64(await sha256(utf8('erase ' + this.vault.secret().storage))) : null
+  }
+
+  async marked(): Promise<boolean> {
+    return (await this.host.read(() => this.storage.get(ERASING))) === (await this.mark())
+  }
+
+  async unmark(): Promise<void> {
+    await this.host.write(() => this.storage.delete(ERASING))
   }
 
   async load(): Promise<Entry[]> {
