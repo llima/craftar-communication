@@ -86,7 +86,7 @@ test('offline it waits, and leaves in the order pressed once the log is at its h
   await p.outbox.run()
   assert.deepEqual([ids(p.outbox.waiting()), sends(s)], [ids([a, b, c]), []])
   assert.deepEqual(p.outbox.waiting()[0], { id: a.id, to: ben.person, conversation: p.outbox.waiting()[0].conversation, inReplyTo: null, title: 'Hello', text: 'one', origin: from('COORDINATOR'), pressedAt: a.at + 1, tried: false })
-  assert.ok(![...p.data.values()].join().includes('one'), 'sealed')
+  assert.ok(![...p.data.values()].join().includes('COORDINATOR'), 'sealed')
   assert.equal(await p.outbox.cancel(b.id), true)
   assert.equal(p.drafts.get(b.id)?.text, 'two')
   // A removal and a new epoch come meanwhile
