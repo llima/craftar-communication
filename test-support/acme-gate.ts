@@ -51,14 +51,14 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
       if (who && d.repeat && d.why) void on.line({ state: 'offline', why: d.why })
     }
     const line = (): Line => ({ state: !d.who || !d.address ? 'off' : d.open ? 'ready' : 'offline', why: d.why })
-    const end = async (why: Line['why'], again: boolean) => {
+    const end = async (why: Line['why'], again: boolean, wait: number | null = null) => {
       const { who } = d
       d.open = false
       d.redial = again
       d.why = why
       // The log is still served to a computer that was removed
       if (why === 'removed') d.open = true
-      await on.line({ state: 'offline', why })
+      await on.line({ state: 'offline', why, ...(wait !== null && { until: Date.now() + wait * 1_000 }) })
       void who
     }
     const serve = (t: AcmeTeam, who: Login) => {
@@ -81,7 +81,7 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
         await g.before({ type: 'auth' })
       } catch (e) {
         const why = (e as ServiceError).code
-        await end(why, ['lost', 'internal', 'restoring', 'rate_limited'].includes(why))
+        await end(why, ['lost', 'internal', 'restoring', 'rate_limited'].includes(why), (e as ServiceError).retryAfter)
         return true
       }
       const t = team()

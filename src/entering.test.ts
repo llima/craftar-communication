@@ -473,8 +473,8 @@ async function shownIsInForce(c: Computer, g: Gate, name: string) {
   assert.equal((await P.recoveryKeys(P.readRecovery(code).first20)).sign.pub, g.team()!.state.recoveryKeys.sign, name)
 }
 const ended = (p: Promise<unknown>) => {
-  const s = { how: 'open' as unknown }
-  p.then((x) => { s.how = x }, (e) => { s.how = e.code ?? e.reason ?? 'failed' })
+  const s = { how: 'open' as unknown, wait: null as number | null }
+  p.then((x) => { s.how = x }, (e) => { s.how = e.code ?? e.reason ?? 'failed'; s.wait = e.retryAfter ?? null })
   return s
 }
 
@@ -1122,6 +1122,29 @@ test('a creation told to wait: a sign in that finds no team does not post it ear
   assert.deepEqual([made.how, posts, c.later.length], ['waiting', 1, 1])
 })
 
+test('one post of a creation at a time: a sign in that finds no team while it is on its way sends no other', async () => {
+  const { g, code } = await empty()
+  const c = await computer(g)
+  let posts = 0
+  let answer = () => {}
+  g.before = async (f) => {
+    if (f.type !== '/v1/teams') return
+    if (++posts === 1) throw new ServiceError('internal')
+    if (posts === 2) await new Promise<void>((r) => { answer = r })
+  }
+  const made = ended(c.entering.create({ code, ...NEW }))
+  for (let n = 0; n < 200 && !c.later.length; n++) await new Promise((r) => setTimeout(r, 2))
+  c.later.shift()!()
+  for (let n = 0; n < 200 && posts < 2; n++) await new Promise((r) => setTimeout(r, 2))
+  for (let n = 0; n < 3; n++) await c.entering.line({ state: 'offline', why: 'not_found' })
+  await new Promise((r) => setTimeout(r, 20))
+  assert.deepEqual([made.how, posts, c.later.length], ['waiting', 2, 0])
+  answer()
+  await c.run()
+  assert.equal(posts, 2)
+  isIn(c, g.team())
+})
+
 test('a creation told to wait keeps its time through a restart', async () => {
   const { g, code } = await empty()
   const c = await computer(g)
@@ -1129,6 +1152,7 @@ test('a creation told to wait keeps its time through a restart', async () => {
   g.before = async (f) => { if (f.type === '/v1/teams') throw new ServiceError(++posts === 1 ? 'internal' : 'rate_limited', posts === 1 ? null : 600) }
   void c.entering.create({ code, ...NEW }).catch(() => {})
   await c.run(1)
+  for (let n = 0; n < 400 && !c.store.blob<any>('pending').get()?.wait; n++) await new Promise((r) => setTimeout(r, 2))
   assert.equal(posts, 2)
   const d = await c.again()
   await d.entering.resume()
@@ -1146,6 +1170,32 @@ test('a creation told to wait keeps its time through a restart', async () => {
   assert.equal(e.entering.inTeam(), true)
 })
 
+test('each time that a long entry is told to wait has its own two minutes', async () => {
+  const { t, ana, g, c } = await acme(2)
+  for (let i = 0; i < 14; i++) await t.rekey(ana)
+  const { code } = await invitation(g, ana)
+  let left = 0
+  g.before = async (f) => {
+    if (f.type === 'auth') {
+      left = 3
+      if ([2, 5].includes(g.logins.length)) throw new ServiceError('rate_limited', 5)
+    }
+    if (f.type === 'log' && left-- <= 0) throw new ServiceError('rate_limited', 5)
+  }
+  const joined = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  for (let n = 0; n < 200 && c.waits.length < 2; n++) if (!(await c.door.turn())) await new Promise((r) => setTimeout(r, 2))
+  assert.deepEqual([joined.how, c.waits], ['open', [120_000, 120_000]])
+  // Those of the first one end nothing
+  c.later.shift()!()
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(joined.how, 'open')
+  for (let n = 0; n < 400 && joined.how === 'open'; n++) if (!(await c.door.turn())) await new Promise((r) => setTimeout(r, 2))
+  assert.equal(joined.how, 'in')
+  c.later.splice(0)
+  await c.run(8)
+  isIn(c, t)
+})
+
 test('a long entry that is told to wait before it goes on keeps what it read, for two minutes', async () => {
   for (const ends of [false, true]) {
     const { t, ana, g, c } = await acme(2)
@@ -1155,7 +1205,7 @@ test('a long entry that is told to wait before it goes on keeps what it read, fo
     g.before = async (f) => {
       if (f.type === 'auth') {
         left = 3
-        if (g.logins.length === 2 || (ends && g.logins.length > 2)) throw new ServiceError('rate_limited', 5)
+        if (g.logins.length === 2 || (ends && g.logins.length > 2)) throw new ServiceError('rate_limited', 300)
       }
       if (f.type === 'log' && left-- <= 0) throw new ServiceError('rate_limited', 5)
     }
@@ -1174,6 +1224,8 @@ test('a long entry that is told to wait before it goes on keeps what it read, fo
     c.later.shift()!()
     await c.run(40)
     assert.equal(joined.how, ends ? 'rate_limited' : 'in')
+    // The person is told the time that the service asked for
+    if (ends) assert.ok(joined.wait !== null && joined.wait > 290 && joined.wait <= 300, String(joined.wait))
     if (!ends) isIn(c, t)
   }
 })

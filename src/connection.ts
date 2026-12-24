@@ -10,7 +10,8 @@ import { service } from './service'
 
 export type Login = { team: string; role: 'machine' | 'invite' | 'recovery'; id?: string; code?: string; key: SignKey }
 /** `off`: nobody to connect as, or no address. `reading`: signed in, the log not read yet. `why` is the last end's. */
-export type Line = { state: 'off' | 'connecting' | 'reading' | 'ready' | 'offline'; why: ErrorCode | 'lost' | 'garbage' | null }
+/** `until`: the time that the service asked for, by this computer's clock */
+export type Line = { until?: number; state: 'off' | 'connecting' | 'reading' | 'ready' | 'offline'; why: ErrorCode | 'lost' | 'garbage' | null }
 export type Hello = Extract<ServerFrame, { type: 'hello' }>
 export type Ready = Extract<ServerFrame, { type: 'ready' }>
 type WithoutN<F> = F extends { n: number } ? Omit<F, 'n'> : never
@@ -145,9 +146,9 @@ export class Connection {
   }
 
   /** The last thing that whoever calls it does: the owner may stop, or change, in its callback */
-  private say(state: Line['state'], why: Line['why']): void {
-    if (this.now.state === state && this.now.why === why) return
-    this.now = { state, why }
+  private say(state: Line['state'], why: Line['why'], retryAfter: number | null = null): void {
+    if (this.now.state === state && this.now.why === why && retryAfter === null) return
+    this.now = { state, why, ...(retryAfter !== null && { until: Date.now() + retryAfter * 1_000 }) }
     try {
       this.on.line(this.now)
     } catch {
@@ -182,7 +183,7 @@ export class Connection {
   private ended(why: Line['why'], retryAfter: number | null): void {
     this.socket = null
     if (why !== null) this.hold(why, retryAfter)
-    this.say('offline', why)
+    this.say('offline', why, retryAfter)
   }
 
   private hold(why: NonNullable<Line['why']>, retryAfter: number | null): void {

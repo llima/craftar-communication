@@ -312,7 +312,9 @@ test('which errors are tried again, and which wait for the owner', async () => {
     await until(() => time.w.set.length === 1, code)
     if (again) assert.equal(time.w.set[0].ms, code === 'rate_limited' ? 90_000 : 1_000)
     await new Promise((r) => setTimeout(r, 10))
-    assert.deepEqual(s.c.line(), { state: 'offline', why: code })
+    const { until: at, ...said } = s.c.line()
+    assert.deepEqual(said, { state: 'offline', why: code })
+    assert.ok(code === 'rate_limited' ? Math.abs(at! - Date.now() - 90_000) < 2_000 : at === undefined, 'the time it asked for')
     if (!again) {
       time.pass(MINUTE)
       assert.deepEqual([s.c.line().state, time.w.set.length], ['offline', 0], 'by itself never')

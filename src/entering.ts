@@ -78,7 +78,7 @@ export class Entering {
   private had = 0
   private passed = false
   /** The press that the service made wait before it went on */
-  private patient: Press | null = null
+  private patient: { press: Press; until: number | null } | null = null
   /** The epochs of the log, as read for a recovery code, with no wraps */
   private read: Epoch[] = []
   /** The last record that was read for them */
@@ -252,7 +252,7 @@ export class Entering {
         return
       }
       // Before the next one brings anything it is told to wait: what was read stays, for a while
-      if (!p.tried && why === 'rate_limited' && this.passed && this.press) return this.bear(this.press)
+      if (!p.tried && why === 'rate_limited' && this.passed && this.press) return this.bear(this.press, l.until ?? null)
       // Nothing left: the press ends here, and is made again
       if (!p.tried && this.press) await this.undo(new ServiceError(why === 'garbage' ? 'lost' : (why as ErrorCode)))
       else this.press?.resolve('waiting')
@@ -273,11 +273,17 @@ export class Entering {
     else await this.byCode(p)
   }
 
-  private bear(press: Press): void {
-    if (this.patient === press) return
-    this.patient = press
+  private bear(press: Press, until: number | null): void {
+    if (this.patient?.press === press) {
+      this.patient.until = until
+      return
+    }
+    // Each time has its own two minutes
+    const mine = (this.patient = { press, until })
     this.after(2 * MINUTE, () => {
-      if (this.patient === press && this.press === press) void this.undo(new ServiceError('rate_limited')).catch(() => {})
+      if (this.patient !== mine || this.press !== press) return
+      const left = mine.until === null ? null : Math.max(1, Math.ceil((mine.until - Date.now()) / 1_000))
+      void this.undo(new ServiceError('rate_limited', left)).catch(() => {})
     })
   }
 
@@ -418,6 +424,8 @@ export class Entering {
   private async posted(p: Extract<Pending, { kind: 'create' }>): Promise<void> {
     const first = !p.tried
     const tried: Pending = { ...p, tried: true, wait: null }
+    // Until its answer it is the only one
+    this.due = p.record.payload
     try {
       await this.blob.put(tried)
     } catch (e) {
@@ -437,10 +445,14 @@ export class Entering {
       // An earlier try may have made it
       this.refusal = code as ErrorCode
     }
+    this.due = null
     await this.asMachine()
   }
 
   private later(p: Extract<Pending, { kind: 'create' }>, retryAfter: number | null = null): void {
+    const now = this.kept()
+    // It ended meanwhile, and nothing brings it back
+    if (now?.kind !== 'create' || now.record.payload !== p.record.payload) return
     const asked = Math.min((retryAfter ?? 0) * 1_000, 24 * 60 * MINUTE)
     // A restart waits as long
     if (asked > 0) void this.blob.put({ ...p, wait: { until: Date.now() + asked, ms: asked } }).catch(() => {})
