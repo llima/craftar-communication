@@ -1338,6 +1338,42 @@ function generateLogJson() {
     in: { team: 'genesis', number: 1, key: toB64(teamKey(1)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: drawn.all() },
     out: { epoch: first }
   })
+  // makeEpoch validation: before random is drawn
+  addCase({
+    name: 'makeEpoch refuses when number is 0', op: 'makeEpoch',
+    in: { team, number: 0, key: toB64(teamKey(1)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
+    refuse: 'invalid'
+  })
+  addCase({
+    name: 'makeEpoch refuses when number is negative', op: 'makeEpoch',
+    in: { team, number: -1, key: toB64(teamKey(1)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
+    refuse: 'invalid'
+  })
+  addCase({
+    name: 'makeEpoch refuses when number is not whole', op: 'makeEpoch',
+    in: { team, number: 1.5, key: toB64(teamKey(1)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
+    refuse: 'invalid'
+  })
+  addCase({
+    name: 'makeEpoch refuses when keys.length !== number - 1 (too few)', op: 'makeEpoch',
+    in: { team, number: 3, key: toB64(teamKey(3)), keys: [toB64(teamKey(1))], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
+    refuse: 'invalid'
+  })
+  addCase({
+    name: 'makeEpoch refuses when keys.length !== number - 1 (too many)', op: 'makeEpoch',
+    in: { team, number: 2, key: toB64(teamKey(2)), keys: [toB64(teamKey(1)), null], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
+    refuse: 'invalid'
+  })
+  addCase({
+    name: 'makeEpoch refuses when key is not 32 bytes', op: 'makeEpoch',
+    in: { team, number: 1, key: toB64(teamKey(1).slice(0, 31)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
+    refuse: 'invalid'
+  })
+  addCase({
+    name: 'makeEpoch refuses when a previous key is not 32 bytes', op: 'makeEpoch',
+    in: { team, number: 2, key: toB64(teamKey(2)), keys: [toB64(teamKey(1).slice(0, 31))], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
+    refuse: 'invalid'
+  })
   const opens = (name, label, epoch, key, forTeam = team) =>
     addCase({ name, op: 'openEpoch', in: { box: actors[label].box, machine: machine(label).id, team: forTeam, epoch }, out: { key: key && toB64(key) } })
   opens('openEpoch, the first machine', 'alice1', epoch3, teamKey(3))

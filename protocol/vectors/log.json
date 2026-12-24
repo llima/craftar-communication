@@ -7324,6 +7324,146 @@
       }
     },
     {
+      "name": "makeEpoch refuses when number is 0",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 0,
+        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+        "keys": [],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": []
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "makeEpoch refuses when number is negative",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": -1,
+        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+        "keys": [],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": []
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "makeEpoch refuses when number is not whole",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 1.5,
+        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+        "keys": [],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": []
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "makeEpoch refuses when keys.length !== number - 1 (too few)",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4"
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": []
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "makeEpoch refuses when keys.length !== number - 1 (too many)",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 2,
+        "key": "-0J_F0gGIa7V3ZR26g4DxIvwKIXga_gRc0iTwIYsH0o",
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+          null
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": []
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "makeEpoch refuses when key is not 32 bytes",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 1,
+        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwQ",
+        "keys": [],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": []
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "makeEpoch refuses when a previous key is not 32 bytes",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 2,
+        "key": "-0J_F0gGIa7V3ZR26g4DxIvwKIXga_gRc0iTwIYsH0o",
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwQ"
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": []
+      },
+      "refuse": "invalid"
+    },
+    {
       "name": "openEpoch, the first machine",
       "op": "openEpoch",
       "in": {
