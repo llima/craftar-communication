@@ -566,6 +566,15 @@
       "n": 7
     },
     {
+      "name": "readClientFrame: append of a record with no payload",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"append\",\"record\":{\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
       "name": "readClientFrame: append of a record with no sig",
       "op": "readClientFrame",
       "in": {
@@ -1795,6 +1804,24 @@
       "n": 7
     },
     {
+      "name": "readServerFrame: machines with an id of 15 bytes",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"machines\",\"machines\":[{\"id\":\"AAAAAAAAAAAAAAAAAAAA\",\"label\":\"Computer 1\",\"lastSeen\":null}]}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readServerFrame: messages with one at 0",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"messages\",\"messages\":[{\"event\":0,\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"receivedAt\":\"2026-01-05T10:00:00Z\",\"deliveredAt\":null}],\"more\":false}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
       "name": "readServerFrame: machines with a bad lastSeen",
       "op": "readServerFrame",
       "in": {
@@ -2075,6 +2102,41 @@
         }
       },
       "refuse": "unknown_version"
+    },
+    {
+      "name": "readAuth: v 0",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjowLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIn0",
+          "sig": "GGXPqoposlorSVx4Ie3nuXIlTs8akBRvlqQgbi2Z_erqxdW9Cj_bPVTS6snR2nnklp-JEZOYAu6kbZOubZO2Dg"
+        }
+      },
+      "refuse": "unknown_version"
+    },
+    {
+      "name": "readAuth: a team of 31 bytes",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjJ3IiwiaG9zdCI6ImNoYXQuYWNtZS5leGFtcGxlIiwicm9sZSI6Im1hY2hpbmUiLCJpZCI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifQ",
+          "sig": "RdMEosEoF1T0z2OrJFmXNg65oltY6_rE1X6Okt_o1q6vk2R8Ly4z3Ke86Q-5a0pfA1UauEOvHCHiYMBfvs0xDg"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "readAuth: an id of 15 bytes",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NVyJ9",
+          "sig": "rt1fPcSIf3FsyzXyLntDakrw_ESCc4KsQedu6RPwzPWf2I1Wd7YKCXYL8WNZw7BkSLbufnhOSz_-UtQTfI9KBQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
     },
     {
       "name": "readAuth: a v that is text",

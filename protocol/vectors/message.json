@@ -952,6 +952,38 @@
       "refuse": "invalid"
     },
     {
+      "name": "checkSent: a head that is the record of the sending machine's own join",
+      "op": "checkSent",
+      "in": {
+        "state": "four",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6InZWX1pacl9JUXh4SEhldUZMTkl2RUEiLCJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyJ9LCJ0byI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJlcG9jaCI6MSwiaGVhZCI6eyJzZXEiOjMsImhhc2giOiJsbUV2YkJvTlFWeFdtbEpMWWZ3d3R1RGhoVjRsU1Fua2Z1Tlh4WF95VEZZIn0sImF0IjoiMjAyNi0wMS0wNVQxMTowMDowMFoiLCJub25jZSI6IkstV3VXZlUzaC15WlVpeHEiLCJjdCI6InFqVjVEeV9RZ3M4cUd2OTBKMk9OZlFuNHN4NU4wSzJBOVhIdFB0ektiOW1oN2JWNkpLakhvZGpORXdxbVpNVmY5OXJxIn0",
+          "sig": "5M0QQ3xky5DMJVthk6noo6c0GMjRF1fnIDtm6LlYSj-0yeZfatWVq70pUgv9OHDunjDKuNWOd0Fy2NT0pWYHDg"
+        }
+      },
+      "out": {
+        "message": {
+          "v": 1,
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "id": "wa-vxz6_Q5nHDXy5RnRMlw",
+          "conversation": "NUqAllpPZNL_LSGrEzlD6g",
+          "from": {
+            "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+            "machine": "E0n5cNupj03P9G-1GtdJrg"
+          },
+          "to": "N2A8eZ4NeIDq87TSjhAuHw",
+          "epoch": 1,
+          "head": {
+            "seq": 3,
+            "hash": "lmEvbBoNQVxWmlJLYfwwtuDhhV4lSQnkfuNXxX_yTFY"
+          },
+          "at": "2026-01-05T11:00:00Z",
+          "nonce": "K-WuWfU3h-yZUixq",
+          "ct": "qjV5Dy_Qgs8qGv90J2ONfQn4sx5N0K2A9XHtPtzKb9mh7bV6JKjHodjNEwqmZMVf99rq"
+        }
+      }
+    },
+    {
       "name": "checkSent: a machine of another person in from",
       "op": "checkSent",
       "in": {
@@ -1213,6 +1245,39 @@
         }
       },
       "refuse": "unauthenticated"
+    },
+    {
+      "name": "checkReceived: a machine at the record of its own join",
+      "op": "checkReceived",
+      "in": {
+        "state": "four",
+        "me": "N2A8eZ4NeIDq87TSjhAuHw",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6InZWX1pacl9JUXh4SEhldUZMTkl2RUEiLCJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyJ9LCJ0byI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJlcG9jaCI6MSwiaGVhZCI6eyJzZXEiOjMsImhhc2giOiJsbUV2YkJvTlFWeFdtbEpMWWZ3d3R1RGhoVjRsU1Fua2Z1Tlh4WF95VEZZIn0sImF0IjoiMjAyNi0wMS0wNVQxMTowMDowMFoiLCJub25jZSI6IkstV3VXZlUzaC15WlVpeHEiLCJjdCI6InFqVjVEeV9RZ3M4cUd2OTBKMk9OZlFuNHN4NU4wSzJBOVhIdFB0ektiOW1oN2JWNkpLakhvZGpORXdxbVpNVmY5OXJxIn0",
+          "sig": "5M0QQ3xky5DMJVthk6noo6c0GMjRF1fnIDtm6LlYSj-0yeZfatWVq70pUgv9OHDunjDKuNWOd0Fy2NT0pWYHDg"
+        }
+      },
+      "out": {
+        "message": {
+          "v": 1,
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "id": "wa-vxz6_Q5nHDXy5RnRMlw",
+          "conversation": "NUqAllpPZNL_LSGrEzlD6g",
+          "from": {
+            "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+            "machine": "E0n5cNupj03P9G-1GtdJrg"
+          },
+          "to": "N2A8eZ4NeIDq87TSjhAuHw",
+          "epoch": 1,
+          "head": {
+            "seq": 3,
+            "hash": "lmEvbBoNQVxWmlJLYfwwtuDhhV4lSQnkfuNXxX_yTFY"
+          },
+          "at": "2026-01-05T11:00:00Z",
+          "nonce": "K-WuWfU3h-yZUixq",
+          "ct": "qjV5Dy_Qgs8qGv90J2ONfQn4sx5N0K2A9XHtPtzKb9mh7bV6JKjHodjNEwqmZMVf99rq"
+        }
+      }
     },
     {
       "name": "checkReceived: a machine before it entered",
@@ -1725,6 +1790,195 @@
       "refuse": "invalid"
     },
     {
+      "name": "checkSent: team one byte short",
+      "op": "checkSent",
+      "in": {
+        "state": "four",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjJ3IiwiaWQiOiJ3YS12eHo2X1E1bkhEWHk1Um5STWx3IiwiY29udmVyc2F0aW9uIjoiTlVxQWxscFBaTkxfTFNHckV6bEQ2ZyIsImZyb20iOnsicGVyc29uIjoiTjJBOGVaNE5lSURxODdUU2poQXVIdyIsIm1hY2hpbmUiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIn0sInRvIjoidlZfWlpyX0lReHhISGV1RkxOSXZFQSIsImVwb2NoIjoxLCJoZWFkIjp7InNlcSI6NywiaGFzaCI6InJWd3RmeXpPVGQwX0hNTWZDN2RHV1pkNk16bkhfN0V2NTVsLUpabkVKNDAifSwiYXQiOiIyMDI2LTAxLTA1VDExOjAwOjAwWiIsIm5vbmNlIjoiSy1XdVdmVTNoLXlaVWl4cSIsImN0IjoicWpWNUR5X1FnczhxR3Y5MEoyT05mUW40c3g1TjBLMkE5WEh0UHR6S2I5bWg3YlgzYnVWRjNVbVBON0Q1QTRUUXRyaFcifQ",
+          "sig": "XB4goUl5KiIHPjSjml94q4VOhCmFBWkUn5HuaEEbf8iOTObT5KXfTQwdVJ9lK8aKuw6iYQjHk9WQZuOQHEepBQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkReceived: team one byte short",
+      "op": "checkReceived",
+      "in": {
+        "state": "four",
+        "me": "vV_ZZr_IQxxHHeuFLNIvEA",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjJ3IiwiaWQiOiJ3YS12eHo2X1E1bkhEWHk1Um5STWx3IiwiY29udmVyc2F0aW9uIjoiTlVxQWxscFBaTkxfTFNHckV6bEQ2ZyIsImZyb20iOnsicGVyc29uIjoiTjJBOGVaNE5lSURxODdUU2poQXVIdyIsIm1hY2hpbmUiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIn0sInRvIjoidlZfWlpyX0lReHhISGV1RkxOSXZFQSIsImVwb2NoIjoxLCJoZWFkIjp7InNlcSI6NywiaGFzaCI6InJWd3RmeXpPVGQwX0hNTWZDN2RHV1pkNk16bkhfN0V2NTVsLUpabkVKNDAifSwiYXQiOiIyMDI2LTAxLTA1VDExOjAwOjAwWiIsIm5vbmNlIjoiSy1XdVdmVTNoLXlaVWl4cSIsImN0IjoicWpWNUR5X1FnczhxR3Y5MEoyT05mUW40c3g1TjBLMkE5WEh0UHR6S2I5bWg3YlgzYnVWRjNVbVBON0Q1QTRUUXRyaFcifQ",
+          "sig": "XB4goUl5KiIHPjSjml94q4VOhCmFBWkUn5HuaEEbf8iOTObT5KXfTQwdVJ9lK8aKuw6iYQjHk9WQZuOQHEepBQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkSent: conversation one byte short",
+      "op": "checkSent",
+      "in": {
+        "state": "four",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxEIiwiZnJvbSI6eyJwZXJzb24iOiJOMkE4ZVo0TmVJRHE4N1RTamhBdUh3IiwibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifSwidG8iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwiZXBvY2giOjEsImhlYWQiOnsic2VxIjo3LCJoYXNoIjoiclZ3dGZ5ek9UZDBfSE1NZkM3ZEdXWmQ2TXpuSF83RXY1NWwtSlpuRUo0MCJ9LCJhdCI6IjIwMjYtMDEtMDVUMTE6MDA6MDBaIiwibm9uY2UiOiJLLVd1V2ZVM2gteVpVaXhxIiwiY3QiOiJxalY1RHlfUWdzOHFHdjkwSjJPTmZRbjRzeDVOMEsyQTlYSHRQdHpLYjltaDdiWDNidVZGM1VtUE43RDVBNFRRdHJoVyJ9",
+          "sig": "9w_TALbfiJbtFN4M-GNePeXrdcr4AbQqVP_mZQYN4C9hvFee2FZ2u6TpeNd1nPb5tWYC_lYlv8CNevrDMwUFDQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkReceived: conversation one byte short",
+      "op": "checkReceived",
+      "in": {
+        "state": "four",
+        "me": "vV_ZZr_IQxxHHeuFLNIvEA",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxEIiwiZnJvbSI6eyJwZXJzb24iOiJOMkE4ZVo0TmVJRHE4N1RTamhBdUh3IiwibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifSwidG8iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwiZXBvY2giOjEsImhlYWQiOnsic2VxIjo3LCJoYXNoIjoiclZ3dGZ5ek9UZDBfSE1NZkM3ZEdXWmQ2TXpuSF83RXY1NWwtSlpuRUo0MCJ9LCJhdCI6IjIwMjYtMDEtMDVUMTE6MDA6MDBaIiwibm9uY2UiOiJLLVd1V2ZVM2gteVpVaXhxIiwiY3QiOiJxalY1RHlfUWdzOHFHdjkwSjJPTmZRbjRzeDVOMEsyQTlYSHRQdHpLYjltaDdiWDNidVZGM1VtUE43RDVBNFRRdHJoVyJ9",
+          "sig": "9w_TALbfiJbtFN4M-GNePeXrdcr4AbQqVP_mZQYN4C9hvFee2FZ2u6TpeNd1nPb5tWYC_lYlv8CNevrDMwUFDQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkSent: inReplyTo one byte short",
+      "op": "checkSent",
+      "in": {
+        "state": "four",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9LCJ0byI6InZWX1pacl9JUXh4SEhldUZMTkl2RUEiLCJlcG9jaCI6MSwiaGVhZCI6eyJzZXEiOjcsImhhc2giOiJyVnd0Znl6T1RkMF9ITU1mQzdkR1daZDZNem5IXzdFdjU1bC1KWm5FSjQwIn0sImF0IjoiMjAyNi0wMS0wNVQxMTowMDowMFoiLCJub25jZSI6IkstV3VXZlUzaC15WlVpeHEiLCJjdCI6InFqVjVEeV9RZ3M4cUd2OTBKMk9OZlFuNHN4NU4wSzJBOVhIdFB0ektiOW1oN2JYM2J1VkYzVW1QTjdENUE0VFF0cmhXIiwiaW5SZXBseVRvIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk0ifQ",
+          "sig": "gfoXqCVCqw6kscewgmcw0kCTSHsAdjdnui8Mkmt8RSJUhEOzkAvCwZ9cVkY49UlRqHOT2568KpzZqVMV64YRBQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkReceived: inReplyTo one byte short",
+      "op": "checkReceived",
+      "in": {
+        "state": "four",
+        "me": "vV_ZZr_IQxxHHeuFLNIvEA",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9LCJ0byI6InZWX1pacl9JUXh4SEhldUZMTkl2RUEiLCJlcG9jaCI6MSwiaGVhZCI6eyJzZXEiOjcsImhhc2giOiJyVnd0Znl6T1RkMF9ITU1mQzdkR1daZDZNem5IXzdFdjU1bC1KWm5FSjQwIn0sImF0IjoiMjAyNi0wMS0wNVQxMTowMDowMFoiLCJub25jZSI6IkstV3VXZlUzaC15WlVpeHEiLCJjdCI6InFqVjVEeV9RZ3M4cUd2OTBKMk9OZlFuNHN4NU4wSzJBOVhIdFB0ektiOW1oN2JYM2J1VkYzVW1QTjdENUE0VFF0cmhXIiwiaW5SZXBseVRvIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk0ifQ",
+          "sig": "gfoXqCVCqw6kscewgmcw0kCTSHsAdjdnui8Mkmt8RSJUhEOzkAvCwZ9cVkY49UlRqHOT2568KpzZqVMV64YRBQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkSent: to one byte short",
+      "op": "checkSent",
+      "in": {
+        "state": "four",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9LCJ0byI6InZWX1pacl9JUXh4SEhldUZMTkl2IiwiZXBvY2giOjEsImhlYWQiOnsic2VxIjo3LCJoYXNoIjoiclZ3dGZ5ek9UZDBfSE1NZkM3ZEdXWmQ2TXpuSF83RXY1NWwtSlpuRUo0MCJ9LCJhdCI6IjIwMjYtMDEtMDVUMTE6MDA6MDBaIiwibm9uY2UiOiJLLVd1V2ZVM2gteVpVaXhxIiwiY3QiOiJxalY1RHlfUWdzOHFHdjkwSjJPTmZRbjRzeDVOMEsyQTlYSHRQdHpLYjltaDdiWDNidVZGM1VtUE43RDVBNFRRdHJoVyJ9",
+          "sig": "E2zZhKwHkyryNlYJ_0tOdxm8su1UamIpWktO_2XX-Ss4uXrG4jEiOlxQjnZGNdj-p9Nv_MFYCH8bX8LXvwaoBQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkReceived: to one byte short",
+      "op": "checkReceived",
+      "in": {
+        "state": "four",
+        "me": "vV_ZZr_IQxxHHeuFLNIvEA",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9LCJ0byI6InZWX1pacl9JUXh4SEhldUZMTkl2IiwiZXBvY2giOjEsImhlYWQiOnsic2VxIjo3LCJoYXNoIjoiclZ3dGZ5ek9UZDBfSE1NZkM3ZEdXWmQ2TXpuSF83RXY1NWwtSlpuRUo0MCJ9LCJhdCI6IjIwMjYtMDEtMDVUMTE6MDA6MDBaIiwibm9uY2UiOiJLLVd1V2ZVM2gteVpVaXhxIiwiY3QiOiJxalY1RHlfUWdzOHFHdjkwSjJPTmZRbjRzeDVOMEsyQTlYSHRQdHpLYjltaDdiWDNidVZGM1VtUE43RDVBNFRRdHJoVyJ9",
+          "sig": "E2zZhKwHkyryNlYJ_0tOdxm8su1UamIpWktO_2XX-Ss4uXrG4jEiOlxQjnZGNdj-p9Nv_MFYCH8bX8LXvwaoBQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkSent: from.person one byte short",
+      "op": "checkSent",
+      "in": {
+        "state": "four",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1IiwibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifSwidG8iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwiZXBvY2giOjEsImhlYWQiOnsic2VxIjo3LCJoYXNoIjoiclZ3dGZ5ek9UZDBfSE1NZkM3ZEdXWmQ2TXpuSF83RXY1NWwtSlpuRUo0MCJ9LCJhdCI6IjIwMjYtMDEtMDVUMTE6MDA6MDBaIiwibm9uY2UiOiJLLVd1V2ZVM2gteVpVaXhxIiwiY3QiOiJxalY1RHlfUWdzOHFHdjkwSjJPTmZRbjRzeDVOMEsyQTlYSHRQdHpLYjltaDdiWDNidVZGM1VtUE43RDVBNFRRdHJoVyJ9",
+          "sig": "ImX0kCnPdTkoapKzGURwibvXSjUIxvxYYs7FT820Pliod_WT4GR1DCSABwBj6upJwdPq7WZnHzd-4JELlRFACQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkReceived: from.person one byte short",
+      "op": "checkReceived",
+      "in": {
+        "state": "four",
+        "me": "vV_ZZr_IQxxHHeuFLNIvEA",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1IiwibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifSwidG8iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwiZXBvY2giOjEsImhlYWQiOnsic2VxIjo3LCJoYXNoIjoiclZ3dGZ5ek9UZDBfSE1NZkM3ZEdXWmQ2TXpuSF83RXY1NWwtSlpuRUo0MCJ9LCJhdCI6IjIwMjYtMDEtMDVUMTE6MDA6MDBaIiwibm9uY2UiOiJLLVd1V2ZVM2gteVpVaXhxIiwiY3QiOiJxalY1RHlfUWdzOHFHdjkwSjJPTmZRbjRzeDVOMEsyQTlYSHRQdHpLYjltaDdiWDNidVZGM1VtUE43RDVBNFRRdHJoVyJ9",
+          "sig": "ImX0kCnPdTkoapKzGURwibvXSjUIxvxYYs7FT820Pliod_WT4GR1DCSABwBj6upJwdPq7WZnHzd-4JELlRFACQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkSent: from.machine one byte short",
+      "op": "checkSent",
+      "in": {
+        "state": "four",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVcifSwidG8iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwiZXBvY2giOjEsImhlYWQiOnsic2VxIjo3LCJoYXNoIjoiclZ3dGZ5ek9UZDBfSE1NZkM3ZEdXWmQ2TXpuSF83RXY1NWwtSlpuRUo0MCJ9LCJhdCI6IjIwMjYtMDEtMDVUMTE6MDA6MDBaIiwibm9uY2UiOiJLLVd1V2ZVM2gteVpVaXhxIiwiY3QiOiJxalY1RHlfUWdzOHFHdjkwSjJPTmZRbjRzeDVOMEsyQTlYSHRQdHpLYjltaDdiWDNidVZGM1VtUE43RDVBNFRRdHJoVyJ9",
+          "sig": "9l-EHYQrKaue1EByNKJUGYQNUXJXBit1ZdvUMWvwzlQ0q0uc9HAcpekazzUJh2UnNVWY3wJ1621CZ76f5VUyDQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkReceived: from.machine one byte short",
+      "op": "checkReceived",
+      "in": {
+        "state": "four",
+        "me": "vV_ZZr_IQxxHHeuFLNIvEA",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVcifSwidG8iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwiZXBvY2giOjEsImhlYWQiOnsic2VxIjo3LCJoYXNoIjoiclZ3dGZ5ek9UZDBfSE1NZkM3ZEdXWmQ2TXpuSF83RXY1NWwtSlpuRUo0MCJ9LCJhdCI6IjIwMjYtMDEtMDVUMTE6MDA6MDBaIiwibm9uY2UiOiJLLVd1V2ZVM2gteVpVaXhxIiwiY3QiOiJxalY1RHlfUWdzOHFHdjkwSjJPTmZRbjRzeDVOMEsyQTlYSHRQdHpLYjltaDdiWDNidVZGM1VtUE43RDVBNFRRdHJoVyJ9",
+          "sig": "9l-EHYQrKaue1EByNKJUGYQNUXJXBit1ZdvUMWvwzlQ0q0uc9HAcpekazzUJh2UnNVWY3wJ1621CZ76f5VUyDQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkSent: head.hash one byte short",
+      "op": "checkSent",
+      "in": {
+        "state": "four",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9LCJ0byI6InZWX1pacl9JUXh4SEhldUZMTkl2RUEiLCJlcG9jaCI6MSwiaGVhZCI6eyJzZXEiOjcsImhhc2giOiJyVnd0Znl6T1RkMF9ITU1mQzdkR1daZDZNem5IXzdFdjU1bC1KWm5FSncifSwiYXQiOiIyMDI2LTAxLTA1VDExOjAwOjAwWiIsIm5vbmNlIjoiSy1XdVdmVTNoLXlaVWl4cSIsImN0IjoicWpWNUR5X1FnczhxR3Y5MEoyT05mUW40c3g1TjBLMkE5WEh0UHR6S2I5bWg3YlgzYnVWRjNVbVBON0Q1QTRUUXRyaFcifQ",
+          "sig": "7AP_IFlSlp7ZQ-0Y_m3eQZtDQCoyFMaX2Oruv3oL2tbU4ARmjA6jIIZhhkYJQa00iajshDVmgboBKutBunNAAA"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "checkReceived: head.hash one byte short",
+      "op": "checkReceived",
+      "in": {
+        "state": "four",
+        "me": "vV_ZZr_IQxxHHeuFLNIvEA",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9LCJ0byI6InZWX1pacl9JUXh4SEhldUZMTkl2RUEiLCJlcG9jaCI6MSwiaGVhZCI6eyJzZXEiOjcsImhhc2giOiJyVnd0Znl6T1RkMF9ITU1mQzdkR1daZDZNem5IXzdFdjU1bC1KWm5FSncifSwiYXQiOiIyMDI2LTAxLTA1VDExOjAwOjAwWiIsIm5vbmNlIjoiSy1XdVdmVTNoLXlaVWl4cSIsImN0IjoicWpWNUR5X1FnczhxR3Y5MEoyT05mUW40c3g1TjBLMkE5WEh0UHR6S2I5bWg3YlgzYnVWRjNVbVBON0Q1QTRUUXRyaFcifQ",
+          "sig": "7AP_IFlSlp7ZQ-0Y_m3eQZtDQCoyFMaX2Oruv3oL2tbU4ARmjA6jIIZhhkYJQa00iajshDVmgboBKutBunNAAA"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
       "name": "checkSent: a list in place of one person",
       "op": "checkSent",
       "in": {
@@ -2123,6 +2377,42 @@
         "nonce": "K-WuWfU3h-yZUixq"
       },
       "refuse": "invalid"
+    },
+    {
+      "name": "sealMessage: a title of 201 characters",
+      "op": "sealMessage",
+      "in": {
+        "header": {
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "id": "wa-vxz6_Q5nHDXy5RnRMlw",
+          "conversation": "NUqAllpPZNL_LSGrEzlD6g",
+          "from": {
+            "person": "N2A8eZ4NeIDq87TSjhAuHw",
+            "machine": "noM8T8L1ezDssHaUXMMWVg"
+          },
+          "to": "vV_ZZr_IQxxHHeuFLNIvEA",
+          "epoch": 1,
+          "head": {
+            "seq": 7,
+            "hash": "rVwtfyzOTd0_HMMfC7dGWZd6MznH_7Ev55l-JZnEJ40"
+          },
+          "at": "2026-01-05T11:00:00Z"
+        },
+        "content": {
+          "title": {
+            "$repeat": [
+              "a",
+              201
+            ]
+          },
+          "text": "Yes"
+        },
+        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+        "seed": "bo3YtbDjM37yrxT0qDdlF1KjVW_X7T353wuiyZigRS4",
+        "nonce": "K-WuWfU3h-yZUixq"
+      },
+      "refuse": "invalid",
+      "where": "title"
     },
     {
       "name": "sealMessage: a text of 32769 bytes",

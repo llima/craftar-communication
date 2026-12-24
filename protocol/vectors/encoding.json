@@ -582,6 +582,180 @@
       "refuse": "invalid"
     },
     {
+      "name": "b64 AI (one spare bit set) invalid",
+      "op": "b64",
+      "in": {
+        "text": "AI"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "b64 AAC (one spare bit set) invalid",
+      "op": "b64",
+      "in": {
+        "text": "AAC"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "same: equal",
+      "op": "same",
+      "in": {
+        "one": "AQID",
+        "other": "AQID"
+      },
+      "out": {
+        "same": true
+      }
+    },
+    {
+      "name": "same: one byte differs",
+      "op": "same",
+      "in": {
+        "one": "AQID",
+        "other": "AQIE"
+      },
+      "out": {
+        "same": false
+      }
+    },
+    {
+      "name": "same: a shorter one",
+      "op": "same",
+      "in": {
+        "one": "AQID",
+        "other": "AQI"
+      },
+      "out": {
+        "same": false
+      }
+    },
+    {
+      "name": "same: a longer one",
+      "op": "same",
+      "in": {
+        "one": "AQI",
+        "other": "AQID"
+      },
+      "out": {
+        "same": false
+      }
+    },
+    {
+      "name": "name with a lone low surrogate invalid",
+      "op": "name",
+      "in": {
+        "value": "a\udc00"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with U+001F invalid",
+      "op": "name",
+      "in": {
+        "value": "a\u001f"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with U+007F invalid",
+      "op": "name",
+      "in": {
+        "value": "a"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "name with U+009F invalid",
+      "op": "name",
+      "in": {
+        "value": "a"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "title with a lone surrogate invalid",
+      "op": "title",
+      "in": {
+        "value": "a\ud800"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "text with a lone surrogate invalid",
+      "op": "text",
+      "in": {
+        "value": "a\ud800"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with minute 60 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24T10:60:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with month 00 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-00-10T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with month 13 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-13-10T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with day 00 invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-00T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time on 2100-02-29 invalid",
+      "op": "time",
+      "in": {
+        "value": "2100-02-29T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with text after invalid",
+      "op": "time",
+      "in": {
+        "value": "2026-12-24T10:00:00Zx"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time with text before invalid",
+      "op": "time",
+      "in": {
+        "value": "x2026-12-24T10:00:00Z"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "time on 2000-02-29 valid",
+      "op": "time",
+      "in": {
+        "value": "2000-02-29T10:00:00Z"
+      },
+      "out": {
+        "value": "2000-02-29T10:00:00Z"
+      }
+    },
+    {
       "name": "json 100000 nested lists invalid",
       "op": "json",
       "in": {

@@ -1,7 +1,7 @@
 // Vector test runner
 
 import { Refused, type Reason } from '../refused'
-import { toB64, fromB64, fromUtf8, readJson } from '../bytes'
+import { toB64, fromB64, fromUtf8, readJson, same } from '../bytes'
 import { checkName, checkTitle, checkText, checkTime, checkFields } from '../text'
 import { seal, open, signKey, boxKey, checkSignPub, checkBoxPub } from '../crypto'
 import {
@@ -146,6 +146,8 @@ async function runOp(op: string, input: Record<string, unknown>): Promise<unknow
       const bytes = fromB64(text, length)
       return Promise.resolve({ text: toB64(bytes) })
     }
+    case 'same':
+      return { same: same(fromB64(input['one']), fromB64(input['other'])) }
     case 'name': {
       const value = input['value']
       return Promise.resolve({ value: checkName(value) })

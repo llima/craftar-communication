@@ -19,17 +19,17 @@ export type MakeEpochParams = {
 export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
   // Validate before drawing random
   if (!Number.isInteger(p.number) || p.number < 1) {
-    throw new Refused('invalid', 'makeEpoch: number must be whole from 1')
+    throw new Refused('invalid', 'number')
   }
   if (p.keys.length !== p.number - 1) {
-    throw new Refused('invalid', 'makeEpoch: keys.length must equal number - 1')
+    throw new Refused('invalid', 'keys')
   }
   if (p.key.length !== 32) {
-    throw new Refused('invalid', 'makeEpoch: key must be 32 bytes')
+    throw new Refused('invalid', 'key')
   }
   for (const k of p.keys) {
     if (k !== null && k.length !== 32) {
-      throw new Refused('invalid', 'makeEpoch: each key must be 32 bytes or null')
+      throw new Refused('invalid', 'key')
     }
   }
 

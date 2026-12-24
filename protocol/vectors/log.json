@@ -4841,6 +4841,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 1
     },
     {
@@ -4858,6 +4859,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 4
     },
     {
@@ -4880,6 +4882,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 9
     },
     {
@@ -4902,6 +4905,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 9
     },
     {
@@ -4920,6 +4924,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 4
     },
     {
@@ -4937,6 +4942,7 @@
         ]
       },
       "refuse": "invalid",
+      "where": "key",
       "at": 3
     },
     {
@@ -5851,6 +5857,93 @@
       "at": 4
     },
     {
+      "name": "a genesis whose wrap is for another machine",
+      "op": "chain",
+      "in": {
+        "records": [
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoiZ2VuZXNpcyIsInNlcSI6MSwiYXQiOiIyMDI2LTAxLTA1VDEwOjAxOjAwWiIsImJ5Ijoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsInRlYW1OYW1lIjoiQWNtZSIsInBlcnNvbiI6eyJpZCI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJuYW1lIjoiQWxpY2UgQWNtZSJ9LCJtYWNoaW5lIjp7ImlkIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsInNpZ24iOiJUT2RXUUNEaEpobUlyMVA0Z1pibm9ENEdyQTl1M2lBdjhLalZaQWd4U2dBIiwiYm94IjoiZkNCNFF0Znc0UUhwSFhOZXE5UVloaE9uR0U5djdIczF6Y3dlaDItOW5FMCIsImxhYmVsIjoiQ29tcHV0ZXIgMSJ9LCJyZXRlbnRpb25EYXlzIjozNjUsInJlY292ZXJ5S2V5cyI6eyJzaWduIjoidjJXVFBIb0pDUVpsVFQwSExJTFRUREd3WlQ1NTVVT0tjUU9JYktyakJKOCIsImJveCI6IkJEVkpWcHhsVjRpQWxLN05BYTZhdVpXTDNoUHJXcWV2aFoya0ZsVGg5eHMifSwiZXBvY2giOnsibnVtYmVyIjoxLCJjaGVjayI6Imp6WUc3c21OZ0F3dEhXYVpZRVNsUjlrLXo5YS1URl95OGhBNVVPS0tvcjQiLCJ3cmFwcyI6W3sibWFjaGluZSI6IkUwbjVjTnVwajAzUDlHLTFHdGRKcmciLCJlcGgiOiIyWmpmNU1Gc01LdURPR1BxdGtMTFc2SzhsX3A3U0cxTlF2ZFEtblAwLTEwIiwibm9uY2UiOiJiczl6VmZXaExYZlBaLVlrIiwiY3QiOiJGT0dtUWRRSm9sSU9PclVjekRkVHJ4X2pjOU9Ld0d2YUNVNExqa3ZrQnNaYzk3aGszTnFPVnJ0cjlZT0J0Zm5rIn1dLCJyZWNvdmVyeVdyYXAiOnsiZXBoIjoibG5KM3RuV2RpSkhDcjRtLW9aWGpyZVZ3cHlRZ3pRWE9DdzVEcm9xMDUxSSIsIm5vbmNlIjoiYjJOSy1PVVNyUVBVQTNjUiIsImN0IjoiYlN1U0VhOXFXWWt3ZXdDMU10M2JiYTJ5RzRMcDBTYjRGTTZmYnMyRjJNR1BSeUVtUUJ0bVNYUDBUODNEMVBVeiJ9fX0",
+            "sig": "DVH82DBatIgAzlScNV3oFiZ8JGkrXULFEHQ_IdZuez4OD2CS_9pbY3s2vk2GFxSzL9yAfFHfb7o9shb5O0XoAg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "epoch.wraps",
+      "at": 1
+    },
+    {
+      "name": "a wrap whose eph has 31 bytes",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4a3ciLCJub25jZSI6Ikkwdm5PdFdBSTV4aG9pNUMiLCJjdCI6IlZ6Xy1YLVhBREx6VER1dzZkRWZPVGNRcjhaUmoxaWdZbEhCdkJ1TnRGSlJwVFZKXzhBWmgyRzctRGpPSHZxZG0ifSx7Im1hY2hpbmUiOiJFMG41Y051cGowM1A5Ry0xR3RkSnJnIiwiZXBoIjoibjd0el9uLWY3cl9iZDhSUmltay05U3cwWVU4YXFGWHFjN0J2dG5yZkxDSSIsIm5vbmNlIjoiOTFGY25GcFFFRmRIMkQ0aCIsImN0IjoiQ3RXRFY5TlNlYnN6TWIway04MEZkMUJyVTNLUDB0SUVVQjJOaEZlV2dJOVQtYVUwOVQxeUxBOWhFQ0hIOW1BbiJ9XSwicmVjb3ZlcnlXcmFwIjp7ImVwaCI6Inl6WHNHanItNHB5NUJ6WUVGd2xDeHRnVGVBZ3NicW84NFRYWDZoZTAweUEiLCJub25jZSI6IlB6UzdaNVVpeFJFSDFTNDgiLCJjdCI6IkhuU3FEM2owYU1Xeko4VW8xWk9DaHlqNjJDdWdGUXJJMnhDWElzQTRqeHZpRWl4cUFHdkhJZzRWNnhhWUt5NlRnaW15WndOTVdNOXdJMnFZd3JacEc5RnM5T3VvNWNnYkJmQ0ZjNmd6M1hZIn19fQ",
+            "sig": "L0gJ6NWEkHuoT5gRGkKOCATjEOyJkHYbB1bfHHcufJOYdXMZej41Hu9nXFNO1alT_E0hQvzzweNLVtOYCdz5AQ"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "b64",
+      "at": 4
+    },
+    {
+      "name": "a wrap whose ct is not base64url",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJBQiJ9LHsibWFjaGluZSI6IkUwbjVjTnVwajAzUDlHLTFHdGRKcmciLCJlcGgiOiJuN3R6X24tZjdyX2JkOFJSaW1rLTlTdzBZVThhcUZYcWM3QnZ0bnJmTENJIiwibm9uY2UiOiI5MUZjbkZwUUVGZEgyRDRoIiwiY3QiOiJDdFdEVjlOU2Vic3pNYjBrLTgwRmQxQnJVM0tQMHRJRVVCMk5oRmVXZ0k5VC1hVTA5VDF5TEE5aEVDSEg5bUFuIn1dLCJyZWNvdmVyeVdyYXAiOnsiZXBoIjoieXpYc0dqci00cHk1QnpZRUZ3bEN4dGdUZUFnc2Jxbzg0VFhYNmhlMDB5QSIsIm5vbmNlIjoiUHpTN1o1VWl4UkVIMVM0OCIsImN0IjoiSG5TcUQzajBhTVd6SjhVbzFaT0NoeWo2MkN1Z0ZRckkyeENYSXNBNGp4dmlFaXhxQUd2SElnNFY2eGFZS3k2VGdpbXlad05NV005d0kycVl3clpwRzlGczlPdW81Y2diQmZDRmM2Z3ozWFkifX19",
+            "sig": "VUrR724HGbB04BpZlc8ZJ9WjI-jXyoN03gRl9ted-YaIC_fH2XO7ZhGxea8KQSRB_3NZH66SenhTjNe-WFl5Ag"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "b64",
+      "at": 4
+    },
+    {
+      "name": "a wrap for a machine that is not an id",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyZUUiLCJ3cmFwcyI6W3sibWFjaGluZSI6IngiLCJlcGgiOiJ0V0hwbXR6Y3NlNmZnUFNKVDZyb2RHS3BqSjRBMUZrWEs5RHZrRnE4azNVIiwibm9uY2UiOiJJMHZuT3RXQUk1eGhvaTVDIiwiY3QiOiJWel8tWC1YQURMelREdXc2ZEVmT1RjUXI4WlJqMWlnWWxIQnZCdU50RkpScFRWSl84QVpoMkc3LURqT0h2cWRtIn0seyJtYWNoaW5lIjoiRTBuNWNOdXBqMDNQOUctMUd0ZEpyZyIsImVwaCI6Im43dHpfbi1mN3JfYmQ4UlJpbWstOVN3MFlVOGFxRlhxYzdCdnRucmZMQ0kiLCJub25jZSI6IjkxRmNuRnBRRUZkSDJENGgiLCJjdCI6IkN0V0RWOU5TZWJzek1iMGstODBGZDFCclUzS1AwdElFVUIyTmhGZVdnSTlULWFVMDlUMXlMQTloRUNISDltQW4ifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJIblNxRDNqMGFNV3pKOFVvMVpPQ2h5ajYyQ3VnRlFySTJ4Q1hJc0E0anh2aUVpeHFBR3ZISWc0VjZ4YVlLeTZUZ2lteVp3Tk1XTTl3STJxWXdyWnBHOUZzOU91bzVjZ2JCZkNGYzZnejNYWSJ9fX0",
+            "sig": "TNX8m0sUM151o2cGt7ZG_CPbEsyDcBsa5VjJf5wD2nWhyN6UBAr7awILx5z1jyAxXJa0mIWgR6xxeV5swRayDQ"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "b64",
+      "at": 4
+    },
+    {
+      "name": "a check of 31 bytes",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVrZXkiLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInNlcSI6NCwicHJldiI6ImxtRXZiQm9OUVZ4V21sSkxZZnd3dHVEaGhWNGxTUW5rZnVOWHhYX3lURlkiLCJhdCI6IjIwMjYtMDEtMDVUMTA6MDQ6MDBaIiwiYnkiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXBvY2giOnsibnVtYmVyIjoyLCJjaGVjayI6IkJUMHZsOU9PWGFwdGdVWEFpNlFsOGtTaEI1UG5pNnNFRTVzNkhhcThyUSIsIndyYXBzIjpbeyJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImVwaCI6InRXSHBtdHpjc2U2ZmdQU0pUNnJvZEdLcGpKNEExRmtYSzlEdmtGcThrM1UiLCJub25jZSI6Ikkwdm5PdFdBSTV4aG9pNUMiLCJjdCI6IlZ6Xy1YLVhBREx6VER1dzZkRWZPVGNRcjhaUmoxaWdZbEhCdkJ1TnRGSlJwVFZKXzhBWmgyRzctRGpPSHZxZG0ifSx7Im1hY2hpbmUiOiJFMG41Y051cGowM1A5Ry0xR3RkSnJnIiwiZXBoIjoibjd0el9uLWY3cl9iZDhSUmltay05U3cwWVU4YXFGWHFjN0J2dG5yZkxDSSIsIm5vbmNlIjoiOTFGY25GcFFFRmRIMkQ0aCIsImN0IjoiQ3RXRFY5TlNlYnN6TWIway04MEZkMUJyVTNLUDB0SUVVQjJOaEZlV2dJOVQtYVUwOVQxeUxBOWhFQ0hIOW1BbiJ9XSwicmVjb3ZlcnlXcmFwIjp7ImVwaCI6Inl6WHNHanItNHB5NUJ6WUVGd2xDeHRnVGVBZ3NicW84NFRYWDZoZTAweUEiLCJub25jZSI6IlB6UzdaNVVpeFJFSDFTNDgiLCJjdCI6IkhuU3FEM2owYU1Xeko4VW8xWk9DaHlqNjJDdWdGUXJJMnhDWElzQTRqeHZpRWl4cUFHdkhJZzRWNnhhWUt5NlRnaW15WndOTVdNOXdJMnFZd3JacEc5RnM5T3VvNWNnYkJmQ0ZjNmd6M1hZIn19fQ",
+            "sig": "_NT2KS3G-qaVzCc43w1SyGV0fWD7_terlJBUGYBQuPf-k2U8w_xPR4utY7Y70V5mlQ2S4i17ttofSXEe8otnBg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "b64",
+      "at": 4
+    },
+    {
       "name": "a genesis that keeps 30 days",
       "op": "chain",
       "in": {
@@ -6144,6 +6237,28 @@
       },
       "refuse": "invalid",
       "at": 8
+    },
+    {
+      "name": "a demotion with neither an epoch nor recovery keys",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicm9sZSIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjo5LCJwcmV2IjoiNnFVanJjRDlnWW1GdUJaMEJmdjdlN1BDUXJSajR2b1F1alpDMlF0U3NuZyIsImF0IjoiMjAyNi0wMS0wNVQxMDowOTowMFoiLCJieSI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmciLCJwZXJzb24iOiJ2Vl9aWnJfSVF4eEhIZXVGTE5JdkVBIiwicm9sZSI6Im1lbWJlciJ9",
+            "sig": "MJd6r1mTJ11scunljrmBysHRu1xs75dZyVCzu6WUdYR4o8wzvPIPrJGJrr6iqFCN_50iK7ddhxOEQpdOhML2Ag"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "at": 9
     },
     {
       "name": "a demotion with no epoch",
@@ -6608,6 +6723,25 @@
       },
       "refuse": "invalid",
       "at": 9
+    },
+    {
+      "name": "recover that misses a machine and wraps for it",
+      "op": "chain",
+      "in": {
+        "records": [
+          0,
+          1,
+          2,
+          {
+            "payload": "eyJ2IjoxLCJ0eXBlIjoicmVjb3ZlciIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwic2VxIjo0LCJwcmV2IjoibG1FdmJCb05RVnhXbWxKTFlmd3d0dURoaFY0bFNRbmtmdU5YeFhfeVRGWSIsImF0IjoiMjAyNi0wMS0wNVQxMDowNDowMFoiLCJieSI6ImZIb3VsTTB0dVFEeWhiSWpJQ1FKWWciLCJwZXJzb24iOiJOMkE4ZVo0TmVJRHE4N1RTamhBdUh3IiwibWFjaGluZSI6eyJpZCI6ImZIb3VsTTB0dVFEeWhiSWpJQ1FKWWciLCJzaWduIjoibWMwaXhDdVB0ckR0cE92YWhfQmZvaHFqcV9ZMHZ1b2UtV2hXWUprYzBDSSIsImJveCI6Im5wTHoyaXdJTzVBY014czFFVlhfTnNfcllSNHlnaVpkX2JnNTJqM25DVXciLCJsYWJlbCI6IkNvbXB1dGVyIDIifSwibWFjaGluZXMiOltdLCJyZWNvdmVyeUtleXMiOnsic2lnbiI6IjJGNjNkVXpoV19uMjVhZWJ4SGF2MzAwU0lDYWxyaWFxMGJ6NFE0NWlwRGsiLCJib3giOiJWTzNZcHFRU1U4UFZTTDc2NFAzalkwZFZoYjhHeHlJNVRfaGhjLUc4V1JjIn0sImVwb2NoIjp7Im51bWJlciI6MiwiY2hlY2siOiJCVDB2bDlPT1hhcHRnVVhBaTZRbDhrU2hCNVBuaTZzRUU1czZIYXE4cmVFIiwid3JhcHMiOlt7Im1hY2hpbmUiOiJFMG41Y051cGowM1A5Ry0xR3RkSnJnIiwiZXBoIjoidFdIcG10emNzZTZmZ1BTSlQ2cm9kR0twako0QTFGa1hLOUR2a0ZxOGszVSIsIm5vbmNlIjoiSTB2bk90V0FJNXhob2k1QyIsImN0IjoiMWhfdG5FRXpXamxGN05QY1FVWm9fYi1lbS1NeTRaNWFDXzYyWk9DazFVYkZ0dUJZcm0tODhrV1VleTdYY2dabCJ9LHsibWFjaGluZSI6ImZIb3VsTTB0dVFEeWhiSWpJQ1FKWWciLCJlcGgiOiJuN3R6X24tZjdyX2JkOFJSaW1rLTlTdzBZVThhcUZYcWM3QnZ0bnJmTENJIiwibm9uY2UiOiI5MUZjbkZwUUVGZEgyRDRoIiwiY3QiOiJocWJFeDNPR092TzNzdVJSVGlKa0JDUG5zaGtqSkhNdHU4MHdZNlZpYk5rQXhlZjJ4SDVOOTU0TGJjT2hoRGFxIn0seyJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyIsImVwaCI6InRXSHBtdHpjc2U2ZmdQU0pUNnJvZEdLcGpKNEExRmtYSzlEdmtGcThrM1UiLCJub25jZSI6Ikkwdm5PdFdBSTV4aG9pNUMiLCJjdCI6IjFoX3RuRUV6V2psRjdOUGNRVVpvX2ItZW0tTXk0WjVhQ182MlpPQ2sxVWJGdHVCWXJtLTg4a1dVZXk3WGNnWmwifV0sInJlY292ZXJ5V3JhcCI6eyJlcGgiOiJ5elhzR2pyLTRweTVCellFRndsQ3h0Z1RlQWdzYnFvODRUWFg2aGUwMHlBIiwibm9uY2UiOiJQelM3WjVVaXhSRUgxUzQ4IiwiY3QiOiJEWlAyMzBFVnJucFdmQjR4MXh3cG5SLUVWMGtXMG1HamloV2ZFRWl3YmRvLVhyVjFOdnE4TU5Sb3I3eVVoUmdMTXpkb0JSWk54N3hXYzdacW12UUQteUJpNWFpVDRWSzhneDJMUWUxeXRxbyJ9fX0",
+            "sig": "GJNvMr7BV3-4Iwpi9mb4S2Uk2ugTdWi9fxRlQm77F8uzASr2KywvkPXw70GTNOeunemYSiYnaomc1uIegr_NBg",
+            "machineSig": "zYu7--3LxxliFxiObGuGiUiBIIpYd7zCEcy_2Z0D3gZ1Wku_4q_rQ6f4ndhrw13GMLnIh5dGPW1qjIjNX2VDAg"
+          }
+        ]
+      },
+      "refuse": "invalid",
+      "where": "machines",
+      "at": 4
     },
     {
       "name": "recover that lists a machine twice",
@@ -7237,6 +7371,106 @@
       "refuse": "invalid"
     },
     {
+      "name": "readRecord of a large invite",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"invite\",\"x\":\"",
+                {
+                  "$repeat": [
+                    "a",
+                    4096
+                  ]
+                },
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "too_large",
+      "where": "payload"
+    },
+    {
+      "name": "readRecord of a large invite-revoked",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"invite-revoked\",\"x\":\"",
+                {
+                  "$repeat": [
+                    "a",
+                    4096
+                  ]
+                },
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "too_large",
+      "where": "payload"
+    },
+    {
+      "name": "readRecord of a large join",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"join\",\"x\":\"",
+                {
+                  "$repeat": [
+                    "a",
+                    4096
+                  ]
+                },
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "too_large",
+      "where": "payload"
+    },
+    {
+      "name": "readRecord of a large team-deleted",
+      "op": "readRecord",
+      "in": {
+        "record": {
+          "payload": {
+            "$b64": {
+              "$concat": [
+                "{\"v\":1,\"type\":\"team-deleted\",\"x\":\"",
+                {
+                  "$repeat": [
+                    "a",
+                    4096
+                  ]
+                },
+                "\"}"
+              ]
+            }
+          },
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "refuse": "too_large",
+      "where": "payload"
+    },
+    {
       "name": "makeEpoch 3, with epoch 2 not held: the new key is added as the last",
       "op": "makeEpoch",
       "in": {
@@ -7324,12 +7558,12 @@
       }
     },
     {
-      "name": "makeEpoch refuses when number is 0",
+      "name": "makeEpoch 0",
       "op": "makeEpoch",
       "in": {
         "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
         "number": 0,
-        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
         "keys": [],
         "machines": [
           {
@@ -7338,17 +7572,18 @@
           }
         ],
         "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
-        "random": []
+        "random": ""
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "number"
     },
     {
-      "name": "makeEpoch refuses when number is negative",
+      "name": "makeEpoch -1",
       "op": "makeEpoch",
       "in": {
         "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
         "number": -1,
-        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
         "keys": [],
         "machines": [
           {
@@ -7357,17 +7592,18 @@
           }
         ],
         "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
-        "random": []
+        "random": ""
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "number"
     },
     {
-      "name": "makeEpoch refuses when number is not whole",
+      "name": "makeEpoch 1.5",
       "op": "makeEpoch",
       "in": {
         "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
         "number": 1.5,
-        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
         "keys": [],
         "machines": [
           {
@@ -7376,12 +7612,13 @@
           }
         ],
         "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
-        "random": []
+        "random": ""
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "number"
     },
     {
-      "name": "makeEpoch refuses when keys.length !== number - 1 (too few)",
+      "name": "makeEpoch 3 with one key",
       "op": "makeEpoch",
       "in": {
         "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
@@ -7397,17 +7634,62 @@
           }
         ],
         "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
-        "random": []
+        "random": ""
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "keys"
     },
     {
-      "name": "makeEpoch refuses when keys.length !== number - 1 (too many)",
+      "name": "makeEpoch 3 with three keys",
       "op": "makeEpoch",
       "in": {
         "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
-        "number": 2,
-        "key": "-0J_F0gGIa7V3ZR26g4DxIvwKIXga_gRc0iTwIYsH0o",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
+          null,
+          null
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "keys"
+    },
+    {
+      "name": "makeEpoch 3 with no key",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
+        "keys": [],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
+          }
+        ],
+        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+        "random": ""
+      },
+      "refuse": "invalid",
+      "where": "keys"
+    },
+    {
+      "name": "makeEpoch with a new key of 31 bytes",
+      "op": "makeEpoch",
+      "in": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfA",
         "keys": [
           "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwR4",
           null
@@ -7419,38 +7701,21 @@
           }
         ],
         "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
-        "random": []
+        "random": ""
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "key"
     },
     {
-      "name": "makeEpoch refuses when key is not 32 bytes",
+      "name": "makeEpoch with an older key of 31 bytes",
       "op": "makeEpoch",
       "in": {
         "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
-        "number": 1,
-        "key": "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwQ",
-        "keys": [],
-        "machines": [
-          {
-            "id": "noM8T8L1ezDssHaUXMMWVg",
-            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0"
-          }
-        ],
-        "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
-        "random": []
-      },
-      "refuse": "invalid"
-    },
-    {
-      "name": "makeEpoch refuses when a previous key is not 32 bytes",
-      "op": "makeEpoch",
-      "in": {
-        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
-        "number": 2,
-        "key": "-0J_F0gGIa7V3ZR26g4DxIvwKIXga_gRc0iTwIYsH0o",
+        "number": 3,
+        "key": "QksE_Nt500eLPIiNK79UG6ZuXBbcm31mOLb784BmfOI",
         "keys": [
-          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwQ"
+          "xRJkXJqhnpucxcPKshWweLssi_QybECY4L941G5XwQ",
+          null
         ],
         "machines": [
           {
@@ -7459,9 +7724,10 @@
           }
         ],
         "recoveryBox": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
-        "random": []
+        "random": ""
       },
-      "refuse": "invalid"
+      "refuse": "invalid",
+      "where": "key"
     },
     {
       "name": "openEpoch, the first machine",
@@ -7677,6 +7943,35 @@
         "epoch": {
           "number": 3,
           "check": "JsGHkywlmLv2n9FEu6_e9YCGE9hOVbJhlPXnyrz2xqg",
+          "wraps": [
+            {
+              "machine": "noM8T8L1ezDssHaUXMMWVg",
+              "eph": "UqjCEsiRaGjh-WU9FNRBJeJMaDaBtgBuFjjmFulz7BM",
+              "nonce": "0iLHD2GspwlYjm8v",
+              "ct": "Cvq-pjCYuxHeP9hNwE4ZLTJH_1Bsw9OsOME6MUoaVlbufY81G4eQJgenktxfvmI"
+            }
+          ],
+          "recoveryWrap": {
+            "eph": "j15vFNVtphwGDVFFFR8mGPcMGfaSvEIJNTrMYb_sH34",
+            "nonce": "YpQ5uF45QgzyY7oS",
+            "ct": "VeLYtnA8uk_Q32kQb4zNi8p3j34mW24JVf25g1XFb_94mEqNpAqbI7zQSX6fmyrLouXZRNzxtc5PN_ke9qwdhtBfVt991zsMNw43U9Jvx2SVVdwo655k-X8_AgPNClvNPY7E2Go2pHaFWozneOg-Rg"
+          }
+        }
+      },
+      "out": {
+        "key": null
+      }
+    },
+    {
+      "name": "openEpoch of a wrap that holds 31 bytes, and the check is theirs",
+      "op": "openEpoch",
+      "in": {
+        "box": "zSvtMIpyf-3gMemN8joQ1poPzNDgq8Hgp8cTrgPBas4",
+        "machine": "noM8T8L1ezDssHaUXMMWVg",
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "epoch": {
+          "number": 3,
+          "check": "wC-F_xNgn4tmy3CkURIqV_az-tNyBf_j4_-3OMttV6g",
           "wraps": [
             {
               "machine": "noM8T8L1ezDssHaUXMMWVg",

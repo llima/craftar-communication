@@ -204,6 +204,14 @@
       "refuse": "code_invalid"
     },
     {
+      "name": "readCode with only the last checksum byte changed",
+      "op": "readCode",
+      "in": {
+        "code": "ccm1-team.ML5oSaTFia5cfMBPKcSp-3conwgHfIY3d2nKtpNm11ouQzNH"
+      },
+      "refuse": "code_invalid"
+    },
+    {
       "name": "readCode wrong prefix",
       "op": "readCode",
       "in": {
@@ -232,6 +240,14 @@
       "op": "readRecovery",
       "in": {
         "code": "ZNJKNTNSY2FYQOB5JWBK6CC7X2I222KCG7H252YLYFWOQ3SYOGEPFPK"
+      },
+      "refuse": "code_invalid"
+    },
+    {
+      "name": "readRecovery 57 chars",
+      "op": "readRecovery",
+      "in": {
+        "code": "ZNJKNTNSY2FYQOB5JWBK6CC7X2I222KCG7H252YLYFWOQ3SYOGEPFPK7A"
       },
       "refuse": "code_invalid"
     },
@@ -290,6 +306,17 @@
       }
     },
     {
+      "name": "matchesTeam 16 bytes false",
+      "op": "matchesTeam",
+      "in": {
+        "teamStart": "N8-u6wvBbOhuWHGI8r1fpg",
+        "team": "N8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI"
+      },
+      "out": {
+        "matches": false
+      }
+    },
+    {
       "name": "readRecovery with long s code_invalid",
       "op": "readRecovery",
       "in": {
@@ -313,6 +340,18 @@
         "secret": "ML5oSaTFia5cfMBPKcSp-3conwgHfIY3d2nKtpNm1w"
       },
       "refuse": "invalid"
+    },
+    {
+      "name": "writeCode invite 31 byte secret invalid",
+      "op": "writeCode",
+      "in": {
+        "kind": "invite",
+        "team": "N8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI",
+        "invite": "xKPpHNJHK2Zaq-CL1M4y1Q",
+        "secret": "ML5oSaTFia5cfMBPKcSp-3conwgHfIY3d2nKtpNm1w"
+      },
+      "refuse": "invalid",
+      "where": "secret"
     },
     {
       "name": "writeRecovery 19 bytes invalid",

@@ -686,6 +686,78 @@
       "refuse": "unauthenticated"
     },
     {
+      "name": "verifyPayload with a key of 31 bytes unauthenticated",
+      "op": "verifyPayload",
+      "in": {
+        "kind": "log",
+        "pub": "14M8Av9OJLz2AElTVQ3mW-aoFfEfKW91-3Xggvi8pg",
+        "signed": {
+          "payload": "eyJ2IjoxLCJ0ZXN0IjoidmFsdWUifQ",
+          "sig": "b55yLdLnXwjKsZXlTqkllj6ysQhr47Js_iiUTcdlzeXkLCGOmGD2oCW0C2IdV88B7z7u3ZftnDQ3uUluI9klBw"
+        }
+      },
+      "refuse": "unauthenticated"
+    },
+    {
+      "name": "verifyPayload with a sig of 63 bytes invalid",
+      "op": "verifyPayload",
+      "in": {
+        "kind": "log",
+        "pub": "14M8Av9OJLz2AElTVQ3mW-aoFfEfKW91-3Xggvi8ptI",
+        "signed": {
+          "payload": "eyJ2IjoxLCJ0ZXN0IjoidmFsdWUifQ",
+          "sig": "b55yLdLnXwjKsZXlTqkllj6ysQhr47Js_iiUTcdlzeXkLCGOmGD2oCW0C2IdV88B7z7u3ZftnDQ3uUluI9kl"
+        }
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "unpackKeys zeros whose check matches",
+      "op": "unpackKeys",
+      "in": {
+        "list": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "checks": [
+          "AS_jKn29e6OAVN3RaQFXjBQv1dAegMB_lqjncgsx9i8"
+        ]
+      },
+      "out": {
+        "keys": [
+          null
+        ]
+      }
+    },
+    {
+      "name": "openBox nonce 16 bytes invalid",
+      "op": "openBox",
+      "in": {
+        "secret": "0cvgElfvzO5J5k-8vos28iozrGOGMZz9LMFLSZa6oFs",
+        "wrap": {
+          "eph": "kROM2bgnG2AmgGeT7MlIKSNKNeoqH7sI4VUdR0tytGo",
+          "nonce": "rL0zm3PD0GX-d8sqthJzAQ",
+          "ct": "JJnb8bpnnNVqUTwv3Zpn765R7IxWYlWzRHiY5jxKsZUGZsnMzRLfd5TGtLaIoalA"
+        },
+        "aad": "craftar-communication/v1/machine-wrap\nN8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI\n1\n5uIrIcxmvHsYViwMEsUmxw"
+      },
+      "refuse": "invalid",
+      "where": "b64"
+    },
+    {
+      "name": "openBox sealed under the zero secret invalid",
+      "op": "openBox",
+      "in": {
+        "secret": "0cvgElfvzO5J5k-8vos28iozrGOGMZz9LMFLSZa6oFs",
+        "aad": "craftar-communication/v1/machine-wrap\nN8-u6wvBbOhuWHGI8r1fpkPz0f8LnAEsj2gCeAUxwvI\n1\n5uIrIcxmvHsYViwMEsUmxw",
+        "wrap": {
+          "eph": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "nonce": "rL0zm3PD0GX-d8sq",
+          "ct": "ZtmhJjcVNolGQvoeyipUeDVm5icuLg-Kc6Nznl5oM8wuATUS9E_h33PDqQFuCk3j"
+        }
+      },
+      "refuse": "invalid",
+      "where": "box"
+    },
+    {
       "name": "readPayload not JSON invalid",
       "op": "readPayload",
       "in": {

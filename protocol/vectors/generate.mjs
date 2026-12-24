@@ -449,6 +449,21 @@ function generateKeysJson() {
   const badSigB64 = toB64(Buffer.from(fromB64(signed.sig).map((b, i) => i === 0 ? b ^ 1 : b)))
   cases.push({ name: 'verifyPayload bad sig unauthenticated', op: 'verifyPayload', in: { kind: 'log', pub: signed.pub, signed: { payload: signed.payload, sig: badSigB64 } }, refuse: 'unauthenticated' })
 
+  cases.push({ name: 'verifyPayload with a key of 31 bytes unauthenticated', op: 'verifyPayload', in: { kind: 'log', pub: toB64(fromB64(signed.pub).slice(0, 31)), signed: { payload: signed.payload, sig: signed.sig } }, refuse: 'unauthenticated' })
+  cases.push({ name: 'verifyPayload with a sig of 63 bytes invalid', op: 'verifyPayload', in: { kind: 'log', pub: signed.pub, signed: { payload: signed.payload, sig: toB64(fromB64(signed.sig).slice(0, 63)) } }, refuse: 'invalid', where: 'b64' })
+
+  // 32 zero bytes stand for a key not held, also when a check says otherwise
+  cases.push({ name: 'unpackKeys zeros whose check matches', op: 'unpackKeys', in: { list: toB64(Buffer.alloc(32)), checks: [keyCheck(Buffer.alloc(32), 1)] }, out: { keys: [null] } })
+
+  // openBox: a nonce of 16 bytes, which the cipher itself would take
+  const nonce16 = seedFrom('wrap-nonce').slice(0, 16)
+  cases.push({ name: 'openBox nonce 16 bytes invalid', op: 'openBox', in: { secret: actors.alice.box, wrap: wrapForBox(aliceBox.pub, teamKey1, machineAad, ephSecret, nonce16), aad: machineAad }, refuse: 'invalid', where: 'b64' })
+
+  // openBox: what anyone can seal when the shared secret is all zero
+  const noSecret = hkdf(Buffer.alloc(32), Buffer.concat([Buffer.alloc(32), fromB64(aliceBox.pub)]), 'box-wrap')
+  cases.push({ name: 'openBox sealed under the zero secret invalid', op: 'openBox', in: { secret: actors.alice.box, aad: machineAad,
+    wrap: { eph: toB64(Buffer.alloc(32)), nonce: toB64(wrapNonce), ct: toB64(seal(noSecret, wrapNonce, teamKey1, machineAad)) } }, refuse: 'invalid', where: 'box' })
+
   // readPayload: not JSON
   const notJsonPayload = toB64(Buffer.from('not json'))
   cases.push({ name: 'readPayload not JSON invalid', op: 'readPayload', in: { signed: { payload: notJsonPayload, sig: signed.sig } }, refuse: 'invalid' })
@@ -744,6 +759,10 @@ function generateCodesJson() {
   const badTeamCode = teamCode.slice(0, 15) + (teamCode[15] === 'A' ? 'B' : 'A') + teamCode.slice(16)
   cases.push({ name: 'readCode bad checksum', op: 'readCode', in: { code: badTeamCode }, refuse: 'code_invalid' })
 
+  const lastSum = fromB64(teamCode.split('.')[1])
+  lastSum[35] ^= 1
+  cases.push({ name: 'readCode with only the last checksum byte changed', op: 'readCode', in: { code: 'ccm1-team.' + toB64(lastSum) }, refuse: 'code_invalid' })
+
   // code_invalid: invite prefix with machine body (different prefix)
   cases.push({ name: 'readCode wrong prefix', op: 'readCode', in: { code: 'ccm1-invite.' + machineCode.split('.')[1] }, refuse: 'code_invalid' })
 
@@ -755,6 +774,8 @@ function generateCodesJson() {
 
   // recovery: 55 characters
   cases.push({ name: 'readRecovery 55 chars', op: 'readRecovery', in: { code: recoveryB32.slice(0, 55) }, refuse: 'code_invalid' })
+
+  cases.push({ name: 'readRecovery 57 chars', op: 'readRecovery', in: { code: recoveryB32 + 'A' }, refuse: 'code_invalid' })
 
   // recovery: with invalid chars 0, 1, 8
   cases.push({ name: 'readRecovery with 0', op: 'readRecovery', in: { code: '0' + recoveryB32.slice(1) }, refuse: 'code_invalid' })
@@ -772,6 +793,8 @@ function generateCodesJson() {
   const teamStart14 = teamFull.slice(0, 14)
   cases.push({ name: 'matchesTeam 14 bytes false', op: 'matchesTeam', in: { teamStart: toB64(teamStart14), team: teamId }, out: { matches: false } })
 
+  cases.push({ name: 'matchesTeam 16 bytes false', op: 'matchesTeam', in: { teamStart: toB64(teamFull.slice(0, 16)), team: teamId }, out: { matches: false } })
+
   // readRecovery with long s (U+017F) instead of S
   const recoveryWithLongS = recoveryB32.replace('S', '\u017f')
   cases.push({ name: 'readRecovery with long s code_invalid', op: 'readRecovery', in: { code: recoveryWithLongS }, refuse: 'code_invalid' })
@@ -783,6 +806,8 @@ function generateCodesJson() {
   // writeCode with 31-byte secret
   const shortSecret = teamSecret.slice(0, 31)
   cases.push({ name: 'writeCode 31 byte secret invalid', op: 'writeCode', in: { kind: 'team', secret: toB64(shortSecret) }, refuse: 'invalid' })
+
+  cases.push({ name: 'writeCode invite 31 byte secret invalid', op: 'writeCode', in: { kind: 'invite', team: teamId, invite: inviteId, secret: toB64(shortSecret) }, refuse: 'invalid', where: 'secret' })
 
   // writeRecovery with 19 bytes
   const short19 = recoveryFirst20.slice(0, 19)
@@ -910,7 +935,8 @@ function generateLogJson() {
     let record = signed(changed)
     if (wire) record = wire(record) ?? record
     const records = t ? t.records : []
-    addCase({ name, op: 'chain', in: { records: [...records.map(place), record] }, refuse: reason, at: records.length + 1 })
+    const [refuse, where] = reason.split('@')
+    addCase({ name, op: 'chain', in: { records: [...records.map(place), record] }, refuse, ...(where ? { where } : {}), at: records.length + 1 })
   }
 
   // ---- one builder for each type
@@ -1182,8 +1208,8 @@ function generateLogJson() {
   for (const [name, t, d] of [
     ['genesis', null, genesisDraft()], ['rekey', two, rekey(two, 'alice1', recovery2)], ['role', owners, demote(owners, 'alice1', 'bob', recovery2)],
     ['remove', owners, remove(owners, 'alice1', ['bob'], [], recovery2)], ['recover', two, recover(two, 'alice', 'alice2', recovery2)]
-  ]) refuse(`recovery sign equal to its box, in ${name}`, 'invalid', t, d, p => { p.recoveryKeys.box = p.recoveryKeys.sign })
-  refuse('machine sign equal to its box, in join', 'invalid', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.box = p.machine.sign })
+  ]) refuse(`recovery sign equal to its box, in ${name}`, 'invalid@key', t, d, p => { p.recoveryKeys.box = p.recoveryKeys.sign })
+  refuse('machine sign equal to its box, in join', 'invalid@key', invited, join(invited, 'bob', 'bob1', 'bob'), p => { p.machine.box = p.machine.sign })
   refuse('recover with one box key for the machine and the recovery', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.recoveryKeys.box = p.machine.box })
   refuse('recover with the machine\'s sign key as the recovery one', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.recoveryKeys.sign = p.machine.sign })
   refuse('genesis with one box key for the machine and the recovery', 'invalid', null, genesisDraft(), p => { p.recoveryKeys.box = p.machine.box })
@@ -1222,6 +1248,12 @@ function generateLogJson() {
   refuse('genesis with no wrap', 'invalid', null, genesisDraft(), p => { p.epoch.wraps = [] })
   refuse('a wrap whose nonce has 11 bytes', 'invalid', two, rekey(two, 'alice1'), p => { p.epoch.wraps[0].nonce = toB64(Buffer.alloc(11)) })
 
+  refuse('a genesis whose wrap is for another machine', 'invalid@epoch.wraps', null, genesisDraft(), p => { p.epoch.wraps[0].machine = machine('bob1').id })
+  refuse('a wrap whose eph has 31 bytes', 'invalid@b64', two, rekey(two, 'alice1'), p => { p.epoch.wraps[0].eph = toB64(fromB64(p.epoch.wraps[0].eph).slice(0, 31)) })
+  refuse('a wrap whose ct is not base64url', 'invalid@b64', two, rekey(two, 'alice1'), p => { p.epoch.wraps[0].ct = 'AB' })
+  refuse('a wrap for a machine that is not an id', 'invalid@b64', two, rekey(two, 'alice1'), p => { p.epoch.wraps[0].machine = 'x' })
+  refuse('a check of 31 bytes', 'invalid@b64', two, rekey(two, 'alice1'), p => { p.epoch.check = toB64(fromB64(p.epoch.check).slice(0, 31)) })
+
   // the fields' own rules
   refuse('a genesis that keeps 30 days', 'invalid', null, genesisDraft(), p => { p.retentionDays = 30 })
   for (const [name, days] of [['29', 29], ['36501', 36501], ['30.5', 30.5], ['a string', '30'], ['0', 0]]) {
@@ -1237,6 +1269,7 @@ function generateLogJson() {
   refuse('a promotion with an epoch and recovery keys', 'invalid', four, promote(four, 'alice1', 'bob'), p => { Object.assign(p, copy({ epoch: rekey(four, 'alice1', recovery2).payload.epoch, recoveryKeys: recovery2.pub })) })
   refuse('a promotion with an epoch', 'invalid', four, promote(four, 'alice1', 'bob'), p => { p.epoch = rekey(four, 'alice1').payload.epoch })
   refuse('a promotion with recovery keys', 'invalid', four, promote(four, 'alice1', 'bob'), p => { p.recoveryKeys = recovery2.pub })
+  refuse('a demotion with neither an epoch nor recovery keys', 'invalid', owners, demote(owners, 'alice1', 'bob', recovery2), p => { delete p.epoch; delete p.recoveryKeys })
   refuse('a demotion with no epoch', 'invalid', owners, demote(owners, 'alice1', 'bob', recovery2), p => { delete p.epoch })
   refuse('a demotion with no recovery keys', 'invalid', owners, demote(owners, 'alice1', 'bob', recovery2), p => { delete p.recoveryKeys })
   refuse('a remove of an owner with no recovery keys', 'invalid', owners, remove(owners, 'alice1', ['bob'], [], recovery2), p => { delete p.recoveryKeys })
@@ -1263,6 +1296,9 @@ function generateLogJson() {
   refuse('recover for an unknown person', 'invalid', two, recover(two, 'mallory', 'mallory1', recovery2))
   refuse('recover for a removed person', 'invalid', bobGone, recover(bobGone, 'bob', 'bob3', recovery3))
   refuse('recover that misses an earlier machine', 'invalid', owners, recover(owners, 'bob', 'bob3', recovery2), p => { p.machines.pop() })
+  refuse('recover that misses a machine and wraps for it', 'invalid@machines', two, recover(two, 'alice', 'alice2', recovery2), p => {
+    p.machines = []; p.epoch.wraps.push({ ...p.epoch.wraps[0], machine: machine('alice1').id })
+  })
   refuse('recover that lists a machine twice', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.machines.push(p.machines[0]) })
   refuse('recover that lists another person\'s machine', 'invalid', two, recover(two, 'alice', 'alice2', recovery2), p => { p.machines.push(machine('bob1').id) })
   refuse('recover that lists a machine already removed', 'invalid', recovered, recover(recovered, 'alice', 'alice3', recovery3), p => { p.machines.push(machine('alice1').id) })
@@ -1318,6 +1354,11 @@ function generateLogJson() {
   const nestedEpochRecord = { payload: { $b64: { $concat: ['{"v":1,"type":"rekey","team":"', two.st.team, '","seq":3,"prev":"', two.st.hash, '","at":"2026-01-05T10:03:00Z","by":"', machine('alice1').id, '","epoch":', { $repeat: ['[', 100000] }, { $repeat: [']', 100000] }, '}'] } }, sig: toB64(Buffer.alloc(64)) }
   addCase({ name: 'readRecord rekey with epoch nested 100000', op: 'readRecord', in: { record: nestedEpochRecord }, refuse: 'invalid' })
 
+  for (const type of ['invite', 'invite-revoked', 'join', 'team-deleted']) {
+    const payload = { $b64: { $concat: [`{"v":1,"type":"${type}","x":"`, { $repeat: ['a', 4096] }, '"}'] } }
+    addCase({ name: `readRecord of a large ${type}`, op: 'readRecord', in: { record: { payload, sig: toB64(Buffer.alloc(64)) } }, refuse: 'too_large', where: 'payload' })
+  }
+
   // ---- epochs
   const team = two.st.team
   const [a, b] = [machine('alice1'), machine('bob1')]
@@ -1338,42 +1379,20 @@ function generateLogJson() {
     in: { team: 'genesis', number: 1, key: toB64(teamKey(1)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: drawn.all() },
     out: { epoch: first }
   })
-  // makeEpoch validation: before random is drawn
-  addCase({
-    name: 'makeEpoch refuses when number is 0', op: 'makeEpoch',
-    in: { team, number: 0, key: toB64(teamKey(1)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
-    refuse: 'invalid'
+  // refused before anything is drawn: a wrong list of keys would only be noticed by whoever recovers
+  const makes = (name, where, change) => addCase({
+    name: `makeEpoch ${name}`, op: 'makeEpoch',
+    in: { team, number: 3, key: toB64(teamKey(3)), keys: [toB64(teamKey(1)), null], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: '', ...change },
+    refuse: 'invalid', where
   })
-  addCase({
-    name: 'makeEpoch refuses when number is negative', op: 'makeEpoch',
-    in: { team, number: -1, key: toB64(teamKey(1)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
-    refuse: 'invalid'
-  })
-  addCase({
-    name: 'makeEpoch refuses when number is not whole', op: 'makeEpoch',
-    in: { team, number: 1.5, key: toB64(teamKey(1)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
-    refuse: 'invalid'
-  })
-  addCase({
-    name: 'makeEpoch refuses when keys.length !== number - 1 (too few)', op: 'makeEpoch',
-    in: { team, number: 3, key: toB64(teamKey(3)), keys: [toB64(teamKey(1))], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
-    refuse: 'invalid'
-  })
-  addCase({
-    name: 'makeEpoch refuses when keys.length !== number - 1 (too many)', op: 'makeEpoch',
-    in: { team, number: 2, key: toB64(teamKey(2)), keys: [toB64(teamKey(1)), null], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
-    refuse: 'invalid'
-  })
-  addCase({
-    name: 'makeEpoch refuses when key is not 32 bytes', op: 'makeEpoch',
-    in: { team, number: 1, key: toB64(teamKey(1).slice(0, 31)), keys: [], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
-    refuse: 'invalid'
-  })
-  addCase({
-    name: 'makeEpoch refuses when a previous key is not 32 bytes', op: 'makeEpoch',
-    in: { team, number: 2, key: toB64(teamKey(2)), keys: [toB64(teamKey(1).slice(0, 31))], machines: [{ id: a.id, box: a.box }], recoveryBox: recovery1.pub.box, random: [] },
-    refuse: 'invalid'
-  })
+  makes('0', 'number', { number: 0, keys: [] })
+  makes('-1', 'number', { number: -1, keys: [] })
+  makes('1.5', 'number', { number: 1.5, keys: [] })
+  makes('3 with one key', 'keys', { keys: [toB64(teamKey(1))] })
+  makes('3 with three keys', 'keys', { keys: [toB64(teamKey(1)), null, null] })
+  makes('3 with no key', 'keys', { keys: [] })
+  makes('with a new key of 31 bytes', 'key', { key: toB64(teamKey(3).slice(0, 31)) })
+  makes('with an older key of 31 bytes', 'key', { keys: [toB64(teamKey(1).slice(0, 31)), null] })
   const opens = (name, label, epoch, key, forTeam = team) =>
     addCase({ name, op: 'openEpoch', in: { box: actors[label].box, machine: machine(label).id, team: forTeam, epoch }, out: { key: key && toB64(key) } })
   opens('openEpoch, the first machine', 'alice1', epoch3, teamKey(3))
@@ -1386,6 +1405,7 @@ function generateLogJson() {
   opens('openEpoch of a wrap that holds another key', 'alice1', { ...epoch3, wraps: [wrongKey, epoch3.wraps[1]] }, null)
   const shortKey = { machine: a.id, ...wrapForBox(a.box, teamKey(3).slice(0, 31), aadMachine(team, 3, a.id), other(32), other(12)) }
   opens('openEpoch of a wrap that holds 31 bytes', 'alice1', { ...epoch3, wraps: [shortKey] }, null)
+  opens('openEpoch of a wrap that holds 31 bytes, and the check is theirs', 'alice1', { ...epoch3, check: keyCheck(teamKey(3).slice(0, 31), 3), wraps: [shortKey] }, null)
   opens('openEpoch of a wrap of random bytes', 'alice1', { ...epoch3, wraps: [{ ...epoch3.wraps[0], ct: toB64(Buffer.concat([digest('r1'), digest('r2').slice(0, 16)])) }] }, null)
   opens('openEpoch of a wrap with a small order eph', 'alice1', { ...epoch3, wraps: [{ ...epoch3.wraps[0], eph: zero32 }] }, null)
   opens('openEpoch where the check is another', 'alice1', { ...epoch3, check: checks[0] }, null)
@@ -1449,7 +1469,7 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
     o.tweak?.(payload)
     let message = wire(o.signer ?? from, payload)
     if (o.wire) message = o.wire(message)
-    add({ name: `checkSent: ${name}`, op: 'checkSent', in: { state, message }, ...(o.refuse ? { refuse: o.refuse } : { out: { message: payload } }) })
+    add({ name: `checkSent: ${name}`, op: 'checkSent', in: { state, message }, ...(o.refuse ? { refuse: o.refuse, ...(o.where ? { where: o.where } : {}) } : { out: { message: payload } }) })
   }
   function received(name, state, t, me, from, to, o = {}) {
     const payload = sealed(header(t, from, to, o), o.reply ? answer : first)
@@ -1475,6 +1495,7 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   sent('a head with another hash', 'four', four, 'alice1', 'bob', { tweak: otherHash, refuse: 'invalid' })
   sent('a head older than the current epoch', 'gone', gone, 'alice1', 'bob', { seq: 7, refuse: 'invalid' })
   sent('a head before the sending machine entered', 'four', four, 'bob2', 'alice', { seq: 4, refuse: 'invalid' })
+  sent('a head that is the record of the sending machine\'s own join', 'four', four, 'bob1', 'alice', { seq: 3 })
   sent('a machine of another person in from', 'four', four, 'alice1', 'carol', { tweak: p => { p.from.person = person('bob').id }, refuse: 'unauthenticated' })
   sent('a removed machine', 'gone', gone, 'carol1', 'bob', { refuse: 'unauthenticated' })
   sent('a machine never seen', 'four', four, 'alice1', 'bob', { tweak: p => { p.from.machine = id('nobody') }, refuse: 'unauthenticated' })
@@ -1490,6 +1511,7 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   received('a head older than the log, in the same epoch', 'later', later, 'bob', 'alice1', 'bob', { seq: 8 })
   received('a machine removed later, its head just before', 'gone', gone, 'alice', 'carol1', 'alice', { epoch: 1, seq: 7 })
   received('a machine at the record that removed it', 'gone', gone, 'alice', 'carol1', 'alice', { seq: 8, refuse: 'unauthenticated' })
+  received('a machine at the record of its own join', 'four', four, 'alice', 'bob1', 'alice', { seq: 3 })
   received('a machine before it entered', 'four', four, 'alice', 'bob2', 'alice', { seq: 4, refuse: 'unauthenticated' })
   received('a head beyond the log', 'four', gone, 'bob', 'alice1', 'bob', { refuse: 'head_ahead', where: 'signed' })
   received('a head beyond the log, by a machine not known', 'three', four, 'alice', 'carol1', 'alice', { refuse: 'head_ahead', where: 'unsigned' })
@@ -1522,6 +1544,11 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   shape('a head at 0', 'invalid', { tweak: p => { p.head.seq = 0 } })
   shape('a time that does not exist', 'invalid', { tweak: p => { p.at = '2026-02-30T10:00:00Z' } })
   shape('a nonce of 11 bytes', 'invalid', { tweak: p => { p.nonce = toB64(Buffer.alloc(11)) } })
+  const cut = text => toB64(fromB64(text).slice(0, -1))
+  for (const [name, change] of Object.entries({
+    team: p => { p.team = cut(p.team) }, conversation: p => { p.conversation = cut(p.conversation) }, inReplyTo: p => { p.inReplyTo = cut(p.id) }, to: p => { p.to = cut(p.to) },
+    'from.person': p => { p.from.person = cut(p.from.person) }, 'from.machine': p => { p.from.machine = cut(p.from.machine) }, 'head.hash': p => { p.head.hash = cut(p.head.hash) }
+  })) shape(`${name} one byte short`, 'invalid', { tweak: change, where: 'b64' })
   shape('a list in place of one person', 'invalid', { tweak: p => { p.to = [p.to] } })
 
   // sizes, signed over the whole text and written short
@@ -1557,6 +1584,7 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   seals('a reply', 'bob1', h2, { text: 'Yes' }, { out: { signed: wire('bob1', sealed(h2, answer)) } })
   seals('a first message with no title', 'alice1', h1, { text: 'Yes' }, { refuse: 'invalid' })
   seals('a reply with a title', 'bob1', h2, { title: 'Lunch', text: 'Yes' }, { refuse: 'invalid' })
+  seals('a title of 201 characters', 'alice1', h1, { title: { $repeat: ['a', 201] }, text: 'Yes' }, { refuse: 'invalid', where: 'title' })
   seals('a text of 32769 bytes', 'alice1', h1, { title: 'Lunch', text: { $repeat: ['a', 32769] } }, { refuse: 'too_large' })
   seals('a text with a carriage return', 'alice1', h1, { title: 'Lunch', text: 'a\r\nb' }, { refuse: 'invalid' })
 
@@ -1642,7 +1670,7 @@ function generateFramesJson({ actors, machine, four }) {
   for (const [name, text] of [['a list', '[]'], ['null', 'null'], ['a number', '7'], ['the empty text', '']]) refuse(C, name, text)
   const wrong = {
     'log with no after': { type: 'log' }, 'log after -1': { type: 'log', after: -1 }, 'log after 1.5': { type: 'log', after: 1.5 },
-    'append with no record': { type: 'append' }, 'append of a record with no sig': { type: 'append', record: { payload: 'e30' } },
+    'append with no record': { type: 'append' }, 'append of a record with no payload': { type: 'append', record: { sig: signedText.sig } }, 'append of a record with no sig': { type: 'append', record: { payload: 'e30' } },
     'append with lost false': { type: 'append', record: signedText, lost: false }, 'append with a wrap of an 11 byte nonce': { type: 'append', record: signedText, wrap: { ...wrap, nonce: toB64(Buffer.alloc(11)) } },
     'append with a wrap whose ct has spare bits set': { type: 'append', record: signedText, wrap: { ...wrap, ct: 'AB' } }, 'append with a wrap whose ct is not base64url': { type: 'append', record: signedText, wrap: { ...wrap, ct: 'A+==' } }, 'append with an empty wrap': { type: 'append', record: signedText, wrap: {} }, 'send with no message': { type: 'send' }, 'ack with no ids': { type: 'ack' },
     'ack of an id of 15 bytes': { type: 'ack', ids: [toB64(Buffer.alloc(15))] }, 'ack of a list in the list': { type: 'ack', ids: [[id('a')]] },
@@ -1722,7 +1750,8 @@ function generateFramesJson({ actors, machine, four }) {
     'events with one of a bad time': { type: 'events', events: [{ ...events.delivered, at: 'now' }], upTo: 9, more: false },
     'messages with a bad receivedAt': { type: 'messages', messages: [{ ...item, receivedAt: 'now' }], more: false },
     'messages with a bad deliveredAt': { type: 'messages', messages: [{ ...item, deliveredAt: 'now' }], more: false },
-    'machines with a label of two lines': { type: 'machines', machines: [{ ...row, label: 'a\nb' }] }, 'machines with a bad lastSeen': { type: 'machines', machines: [{ ...row, lastSeen: 'now' }] },
+    'machines with a label of two lines': { type: 'machines', machines: [{ ...row, label: 'a\nb' }] }, 'machines with an id of 15 bytes': { type: 'machines', machines: [{ ...row, id: toB64(Buffer.alloc(15)) }] },
+    'messages with one at 0': { type: 'messages', messages: [{ ...item, event: 0 }], more: false }, 'machines with a bad lastSeen': { type: 'machines', machines: [{ ...row, lastSeen: 'now' }] },
     'ok whose seq is text': { type: 'ok', seq: '8' }, 'ok with seq 0': { type: 'ok', seq: 0 }, 'ok with event 0': { type: 'ok', event: 0 }, 'ok with a bad receivedAt': { type: 'ok', receivedAt: 'now' }
   }
   for (const [name, value] of Object.entries(looseWithN)) refuse(V, name, { n: 7, ...value }, 7)
@@ -1754,6 +1783,9 @@ function generateFramesJson({ actors, machine, four }) {
   badAuth('an unknown role', 'machine', a => { a.role = 'operator' })
   badAuth('an unknown field', 'machine', a => { a.extra = 1 }, 'unknown_field', 'field')
   badAuth('v 2', 'machine', a => { a.v = 2; a.extra = 1 }, 'unknown_version')
+  badAuth('v 0', 'machine', a => { a.v = 0 }, 'unknown_version')
+  badAuth('a team of 31 bytes', 'machine', a => { a.team = toB64(fromB64(a.team).slice(0, 31)) }, 'invalid', 'b64')
+  badAuth('an id of 15 bytes', 'machine', a => { a.id = toB64(fromB64(a.id).slice(0, 15)) }, 'invalid', 'b64')
   badAuth('a v that is text', 'machine', a => { a.v = '1' })
   badAuth('no v', 'machine', a => { delete a.v })
   badAuth('an empty code', 'recovery', a => { a.code = '' })
@@ -1910,6 +1942,19 @@ function generateEncodingJson() {
   cases.push({ name: 'time non-leap year 2026-02-29 invalid', op: 'time', in: { value: '2026-02-29T10:00:00Z' }, refuse: 'invalid' })
   cases.push({ name: 'time leap second 23:59:60 invalid', op: 'time', in: { value: '2026-12-24T23:59:60Z' }, refuse: 'invalid' })
   cases.push({ name: 'time hour 24 invalid', op: 'time', in: { value: '2026-12-24T24:00:00Z' }, refuse: 'invalid' })
+
+  for (const text of ['AI', 'AAC']) cases.push({ name: `b64 ${text} (one spare bit set) invalid`, op: 'b64', in: { text }, refuse: 'invalid' })
+  for (const [name, one, other, same] of [['equal', 'AQID', 'AQID', true], ['one byte differs', 'AQID', 'AQIE', false], ['a shorter one', 'AQID', 'AQI', false], ['a longer one', 'AQI', 'AQID', false]]) {
+    cases.push({ name: `same: ${name}`, op: 'same', in: { one, other }, out: { same } })
+  }
+  for (const [name, op, value] of [
+    ['name with a lone low surrogate', 'name', 'a\udc00'], ['name with U+001F', 'name', 'a\u001f'], ['name with U+007F', 'name', 'a\u007f'], ['name with U+009F', 'name', 'a\u009f'],
+    ['title with a lone surrogate', 'title', 'a\ud800'], ['text with a lone surrogate', 'text', 'a\ud800'],
+    ['time with minute 60', 'time', '2026-12-24T10:60:00Z'], ['time with month 00', 'time', '2026-00-10T10:00:00Z'], ['time with month 13', 'time', '2026-13-10T10:00:00Z'],
+    ['time with day 00', 'time', '2026-12-00T10:00:00Z'], ['time on 2100-02-29', 'time', '2100-02-29T10:00:00Z'],
+    ['time with text after', 'time', '2026-12-24T10:00:00Zx'], ['time with text before', 'time', 'x2026-12-24T10:00:00Z']
+  ]) cases.push({ name: `${name} invalid`, op, in: { value }, refuse: 'invalid' })
+  cases.push({ name: 'time on 2000-02-29 valid', op: 'time', in: { value: '2000-02-29T10:00:00Z' }, out: { value: '2000-02-29T10:00:00Z' } })
 
   // deeply nested JSON: JSON.stringify may throw on deep nesting
   cases.push({ name: 'json 100000 nested lists invalid', op: 'json', in: { text: { $concat: [{ $repeat: ['[', 100000] }, { $repeat: [']', 100000] }] } }, refuse: 'invalid' })
