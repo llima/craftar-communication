@@ -77,6 +77,8 @@ export class Mail {
   /** The service pushes, and the cursor follows. Without it an event is left for the next `sync`. */
   private live = false
   private waitsForRoom = false
+  /** How far the events after a full disk were read, though the cursor waits: a connection cut there goes on from it */
+  private readTo = 0
   private readonly headers = new Map<string, Header>()
   private readonly fetched = new Map<string, Kept>()
   /** How far back `older` went, by conversation */
@@ -109,6 +111,7 @@ export class Mail {
     this.news = []
     this.live = false
     this.waitsForRoom = false
+    this.readTo = 0
     for (const m of [this.headers, this.fetched, this.back, this.looked]) m.clear()
   }
 
@@ -135,6 +138,7 @@ export class Mail {
         this.cursor.at = Math.min(this.cursor.start, r.event)
         this.dirty.add('cursor')
       }
+      if (this.readTo > r.event) this.readTo = 0
       await this.sync()
     })
   }
@@ -406,18 +410,20 @@ export class Mail {
 
   /** What comes after a message that has no room, but for the messages */
   private async afterFull(): Promise<void> {
-    let after = (this.cursor as Cursor).at
+    let after = Math.max((this.cursor as Cursor).at, this.readTo)
     for (let n = 0; n < MOST_PAGES; n++) {
       const a = await this.ask({ type: 'sync', after }, 'events')
-      await this.only(a.events)
-      if (!a.more || a.upTo <= after) return
-      after = a.upTo
+      if (!(await this.only(a.events)) || a.upTo <= after) return
+      after = this.readTo = a.upTo
+      if (!a.more) return
     }
   }
 
-  private async only(events: TeamEvent[]): Promise<void> {
+  /** `false`: one can not be taken now */
+  private async only(events: TeamEvent[]): Promise<boolean> {
     try {
-      for (const e of events) if (e.kind !== 'message' && !(await this.one(e))) return
+      for (const e of events) if (e.kind !== 'message' && !(await this.one(e))) return false
+      return true
     } finally {
       await this.commit()
     }

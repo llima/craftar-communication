@@ -437,17 +437,25 @@ export class Team {
     const { id, box } = this.vault.secret().machine
     const own = await boxKey(fromB64(box))
     const epochs: { epoch: Epoch; key: Bytes | null }[] = []
-    for await (const epoch of this.past()) {
-      if (missing.includes(epoch.number)) epochs.push({ epoch, key: await openEpoch(own, id, this.held.state.team, epoch) })
+    const { team, epochs: all } = this.held.state
+    let cut: unknown = null
+    try {
+      for await (const epoch of this.past(all[missing[0] - 1].seq - 1)) {
+        if (missing.includes(epoch.number)) epochs.push({ epoch, key: await openEpoch(own, id, team, epoch) })
+      }
+    } catch (e) {
+      cut = e
     }
     this.same(from)
-    await this.keys.add(keysOf(epochs))
+    // Also when it was cut: a long log may not come in one connection
+    if (epochs.length) await this.keys.add(keysOf(epochs))
+    if (cut) throw cut
   }
 
   /** The epochs of the log that is held, as the service shows them once more: the very ones that were verified, or it throws */
-  async *past(): AsyncGenerator<Epoch> {
+  async *past(from = 0): AsyncGenerator<Epoch> {
     const head = this.seq()
-    for (let after = 0; after < head; ) {
+    for (let after = from; after < head; ) {
       const { records } = await this.ask({ type: 'log', after }, 'records')
       let last = after
       for (const r of records) {

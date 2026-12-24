@@ -14,17 +14,17 @@ const NEW = { teamName: 'acme', name: 'Ana', label: 'Computer 1' }
 
 /** A service with no team, and an operator's code */
 async function empty() {
-  const g = gate({ service: null, make: service })
+  const g = gate({ service: null, make: (t) => service(t) })
   const code = await operator('team')
   g.codes.set(code, null)
   return { g, code, c: await computer(g) }
 }
 /** Ana owns the team; Ben is in it */
-async function acme() {
+async function acme(page?: number) {
   const ana = await newMachine()
   const t = await AcmeTeam.create(ana)
   const ben = await t.join(ana, 'Ben', await newMachine())
-  const g = gate({ service: service(t), make: service })
+  const g = gate({ service: service(t, page), make: (t) => service(t) })
   return { t, ana, ben, g, c: await computer(g) }
 }
 const fails = (g: { before: unknown; after: unknown }, when: 'before' | 'after', type: string, code: ServiceError['code'], times = 1) => {
@@ -950,4 +950,58 @@ test('what waited for another entry, on a disk that does not let it go, keeps th
   await d.run()
   isIn(d, t)
   assert.equal(d.store.blob('pending').get(), null)
+})
+
+test('a new computer joins a team whose log is longer than one connection may bring, and one that brings nothing ends the press', async () => {
+  for (const goesOn of [true, false]) {
+    const { t, ana, g, c } = await acme(2)
+    for (let i = 0; i < 14; i++) await t.rekey(ana)
+    const { code } = await invitation(g, ana)
+    let left = 0
+    g.before = async (f) => {
+      if (f.type === 'auth') left = goesOn || g.logins.length === 1 ? 3 : 0
+      if (f.type === 'log' && left-- <= 0) throw new ServiceError('lost')
+    }
+    const joined = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+    await c.run(40)
+    assert.equal(joined.how, goesOn ? 'in' : 'lost')
+    if (goesOn) isIn(c, t)
+    else assert.deepEqual([g.logins.length, c.vault.secret().team], [2, null])
+  }
+})
+
+test('an owner comes back to a team whose log is longer than one connection may bring', async () => {
+  const { t, ana, g, c } = await acme(2)
+  for (let i = 0; i < 14; i++) {
+    // Each list lacks an earlier key, so that every epoch has to be read
+    const had = t.keys[i]
+    Object.assign(t.keys, { [i]: null })
+    await t.rekey(ana)
+    t.keys[i] = had
+  }
+  let left = 0
+  g.before = async (f) => { if (f.type === 'log' && left-- <= 0) throw new ServiceError('lost') }
+  const code = await operator('owner')
+  g.codes.set(code, null)
+  const back = ended(c.entering.recover({ code, recovery: P.writeRecovery(t.recovery.first20, t.state.team), label: 'x' }))
+  for (let i = 0; i < 30 && back.how !== 'in'; i++) {
+    left = 3
+    await c.run(1)
+  }
+  assert.equal(back.how, 'in')
+  assert.deepEqual(t.keys.map((_, i) => c.team.key(i + 1) !== null), t.keys.map(() => true))
+})
+
+test('a long log cut once, and then no connection at all: the press ends', async () => {
+  const { t, ana, g, c } = await acme(2)
+  for (let i = 0; i < 14; i++) await t.rekey(ana)
+  const { code } = await invitation(g, ana)
+  let left = 3
+  g.before = async (f) => {
+    if (f.type === 'auth' && g.logins.length > 1) throw new ServiceError('lost')
+    if (f.type === 'log' && left-- <= 0) throw new ServiceError('lost')
+  }
+  const joined = ended(c.entering.join({ code, name: 'Cat', label: 'x' }))
+  await c.run(8)
+  assert.deepEqual([joined.how, g.logins.length, c.vault.secret().team], ['lost', 2, null])
 })

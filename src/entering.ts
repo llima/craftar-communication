@@ -70,6 +70,11 @@ export class Entering {
   /** This entry ended, and what is left of it goes once the disk and the key store take it */
   private over = false
   private clearing: Promise<void> | null = null
+  /** What was read of the log when this connection was ready, and whether a cut was let pass since */
+  private had = 0
+  private passed = false
+  /** The epochs of the log, as read for a recovery code, with no wraps */
+  private read: Epoch[] = []
 
   constructor(p: {
     vault: Vault; store: Store; team: Team; recovery: Recovery; clock: TeamClock; connection: Pick<Connection, 'as' | 'ask' | 'line'>
@@ -179,6 +184,8 @@ export class Entering {
 
   /** After `ready`, before anything else. `false`: it was not this computer's own connection, and nothing else is asked there. */
   async ready(r: Ready): Promise<boolean> {
+    this.had = this.readSoFar()
+    this.passed = false
     await this.team.catchUp(r.seq)
     const p = this.kept()
     if (this.role === 'machine') {
@@ -195,6 +202,11 @@ export class Entering {
     if (!p || this.dialling || this.over || this.keysMissing || l.state !== 'offline' || l.why === null) return
     const why = l.why
     if (LATER.includes(why)) {
+      // A log may be longer than one connection brings: the press goes on while each one brings some of it
+      if (!p.tried && why === 'lost' && !this.passed && this.readSoFar() > this.had) {
+        this.passed = true
+        return
+      }
       // Nothing left: the press ends here, and is made again
       if (!p.tried && this.press) await this.undo(new ServiceError(why === 'garbage' ? 'lost' : (why as ErrorCode)))
       else this.press?.resolve('waiting')
@@ -323,6 +335,7 @@ export class Entering {
   }
 
   private async forgetting(): Promise<void> {
+    this.read = []
     if (this.vault.state() !== 'ready') {
       if (this.kept()) throw new StoreFailed()
       this.over = false
@@ -392,6 +405,10 @@ export class Entering {
     }
   }
 
+  private readSoFar(): number {
+    return (this.team.state()?.seq ?? 0) + this.read.length
+  }
+
   private connect(who: Login): void {
     this.role = who.role
     this.dialling = true
@@ -438,6 +455,7 @@ export class Entering {
       // Another record is in the place of the first one, which can never land
       if (e instanceof Moved) return this.undo(e)
       const code = e instanceof ServiceError && !(e instanceof NotSent) ? e.code : null
+      if (!sent && code === 'lost' && this.readSoFar() > this.had) throw e
       if (!before && (!sent || code === null || code === 'restoring' || code === 'rate_limited')) return this.undo(e)
       // The connection ends, and waits before the next
       if (code === null) throw e
@@ -508,11 +526,14 @@ export class Entering {
   private async oldKeys(recovery: string): Promise<(Bytes | null)[]> {
     const { first20 } = readRecovery(recovery)
     const { team, epochs } = this.team.state() as LogState
-    const found: Epoch[] = []
-    for await (const epoch of this.team.past()) found.push({ ...epoch, wraps: [] })
     const checks = epochs.map((e) => e.check)
+    // A long log may not come in one connection: the next one goes on from here
+    if (this.read.some((e, i) => e.check !== checks[i])) this.read = []
+    const found = this.read
+    const last = found.length ? epochs[found.length - 1].seq : 0
+    for await (const epoch of this.team.past(last)) found.push({ ...epoch, wraps: [] })
     const keys: (Bytes | null)[] = checks.map(() => null)
-    for (const e of found.reverse()) {
+    for (const e of [...found].reverse()) {
       if (!keys.slice(0, e.number).includes(null)) continue
       for (const [i, k] of (await openRecovery(first20, team, e, checks)).entries()) keys[i] ??= k
     }

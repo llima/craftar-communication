@@ -1262,3 +1262,55 @@ test('room that comes while the log is read again: the messages that waited stil
   await p.mail.event(s.message(c))
   assert.deepEqual(p.news.map((i) => i.id), [a.id, b.id, c.id])
 })
+
+test('a service that cuts after so much, with many events: each connection goes on where the last one stopped, and nothing is told twice', async () => {
+  const { t, ana, ben, s, p } = await acme({}, 2)
+  await p.resume()
+  const all = []
+  for (let i = 0; i < 9; i++) all.push(await write(t, ben, ana.person))
+  for (const m of all) s.message(m)
+  let left = 0
+  s.before = async (f) => { if (f.type === 'sync' && left-- <= 0) throw new ServiceError('lost') }
+  let n = 0
+  for (; n < 12 && kept(p).length < 9; n++) {
+    left = 2
+    await p.resume().catch(() => {})
+  }
+  assert.deepEqual([kept(p), p.news.length, n], [all.map((m) => m.id).reverse(), 9, 3])
+})
+
+test('with no room and a service that cuts after so much, what comes after is read to its end too', async () => {
+  const { t, ana, ben, s, p } = await acme({}, 2)
+  await p.resume()
+  const a = await write(t, ben, ana.person)
+  await p.mail.event(s.message(a))
+  p.store.messages.put = async () => false
+  for (let i = 0; i < 9; i++) s.message(await write(t, ben, ana.person))
+  s.event({ kind: 'deleted', id: a.id })
+  let left = 0
+  s.before = async (f) => { if (f.type === 'sync' && left-- <= 0) throw new ServiceError('lost') }
+  let n = 0
+  for (; n < 12 && p.mail.all().length; n++) {
+    left = 3
+    await p.resume().catch(() => {})
+  }
+  assert.deepEqual([p.mail.all(), n < 6], [[], true])
+})
+
+test('with no room, and a restored service whose numbers start lower: what comes after is read from there', async () => {
+  const { t, ana, ben, s, p } = await acme({}, 2)
+  await p.resume()
+  const a = await write(t, ben, ana.person)
+  await p.mail.event(s.message(a))
+  p.store.messages.put = async () => false
+  const start = s.next()
+  for (let i = 0; i < 6; i++) s.message(await write(t, ben, ana.person))
+  await p.resume()
+  assert.deepEqual(p.mail.all().map((i) => i.id), [a.id])
+  // Another event with a number that was read already
+  s.events = s.events.filter((e) => e.event <= start)
+  s.more = 0
+  s.event({ kind: 'deleted', id: a.id })
+  await p.resume()
+  assert.deepEqual(p.mail.all(), [])
+})

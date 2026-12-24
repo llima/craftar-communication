@@ -28,7 +28,7 @@ export async function write(t: AcmeTeam, from: Machine, to: string, over: Over =
 
 export function mailService(team: AcmeTeam, page = 50) {
   const w = {
-    ...service(team), events: [] as Event[], acks: [] as string[], delivered: new Map<string, string>(), more: 0,
+    ...service(team, page), events: [] as Event[], acks: [] as string[], delivered: new Map<string, string>(), more: 0,
     /** Before each question; it may throw */
     before: async (_: Ask): Promise<void> => {},
   }

@@ -752,3 +752,17 @@ test('an answer past its size is left there, not read to its end', async () => {
   assert.deepEqual(await lostOnes(post('/v1/teams', {})), ['lost', null, false])
   await until(() => closed)
 })
+
+test('a close with 1012, for one that received too much in a minute, is a loss like any other: it connects again', async () => {
+  const time = handTimers()
+  const asked: number[] = []
+  const s = await setup([
+    async (p) => { await welcome(p); asked.push((await p.next()).after); p.close(1012) },
+    async (p) => { await welcome(p); asked.push((await p.next()).after) },
+  ], { ready: async (c) => { await c.ask({ type: 'sync', after: asked.length }, 'events') } })
+  await s.state('offline', 'lost')
+  assert.equal(time.w.set.length, 1)
+  time.pass(1_000)
+  await until(() => asked.length === 2)
+  assert.deepEqual(asked, [0, 1])
+})

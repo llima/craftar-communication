@@ -1013,7 +1013,8 @@ test('a key asked for again is taken from the very record that was verified, and
   }
   await q.team.catchUp().catch(() => {})
   assert.ok(times > 0)
-  assert.deepEqual([q.team.key(1), q.team.key(2), q.team.following()], [null, null, false])
+  // The record before it was the verified one
+  assert.deepEqual([q.team.key(1), q.team.key(2), q.team.following()], [t.keys[0], null, false])
   await assert.rejects(q.team.append(async () => assert.fail()))
   // The next thing that needs it asks again
   q.service.instead = async () => null
@@ -1110,4 +1111,25 @@ test('the count of epochs never goes down while a lost log is read again', async
   q.service.instead = async (f) => (f.type === 'log' ? { type: 'records', n: 1, records: t.records.slice(f.after, 1), more: false } : null)
   await q.team.catchUp()
   assert.deepEqual([q.vault.secret().epochs, q.team.following(), kinds(q.team)], [2, false, ['bad_log']])
+})
+
+test('keys read from the log again by a service that cuts after so much: each connection goes on where the last one stopped', async () => {
+  const { t, ana } = await acme()
+  for (let i = 0; i < 7; i++) await t.rekey(ana)
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  for (const k of [...p.data.keys()]) if (k.startsWith('keys/')) p.data.delete(k)
+  const q = await p.again()
+  let left = 0
+  q.service.instead = async (f) => {
+    if (f.type !== 'log') return null
+    if (left-- <= 0) throw new ServiceError('lost')
+    return { type: 'records', n: 1, records: t.records.slice(f.after, f.after + 2), more: t.records.length > f.after + 2 }
+  }
+  let n = 0
+  for (; n < 12 && !q.team.following(); n++) {
+    left = 3
+    await q.team.catchUp().catch(() => {})
+  }
+  assert.deepEqual([t.keys.map((_, i) => q.team.key(i + 1)), q.team.following(), n < 8], [t.keys, true, true])
 })

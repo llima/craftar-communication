@@ -15,8 +15,8 @@ import { AT, newId, type AcmeTeam, type Machine } from './acme-team'
 import { fakeSecrets, fakeStorage } from './fake-host'
 import { hello } from './fake-server'
 
-export const service = (t: AcmeTeam): Service => {
-  const s = mailService(t)
+export const service = (t: AcmeTeam, page?: number): Service => {
+  const s = mailService(t, page)
   for (const r of t.records) s.record(r)
   return s
 }
