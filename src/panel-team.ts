@@ -190,7 +190,7 @@ function yourAgents(ui: Ui): Kid[] {
     ]
   }
   if (!setup.hand || settingUp) {
-    return settingUp ? [h('div', { class: 'card', key: 'set up' }, ...repairCard(ui, 'Not now', () => { settingUp = false; ui.redraw() }))]
+    return settingUp ? [h('div', { class: 'card', key: 'set up' }, ...repairCard(ui, () => { settingUp = false; ui.redraw() }))]
       : [note('Your agents cannot read messages yet.', false, 'agents off'), turn('Set up', () => { settingUp = true; ui.redraw() }, 'b go')]
   }
   const { rule } = setup

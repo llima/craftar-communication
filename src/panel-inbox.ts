@@ -71,8 +71,11 @@ function draft(ui: Ui, d: DraftView): Node_ {
     at, name: 'cc.send', input: () => ({ draft: d.id, press: t?.press ?? '', text: sent = text() }), target, seen, kind: 'b go', off: !d.canSend || !t?.press,
     then: (did) => {
       if (did.ok) edits.delete(d.id)
-      // What was typed since it left is not lost
-      else if (edit && did.marked !== null && edit.text === sent) edits.set(d.id, { text: did.marked, fresh: edit.fresh + 1 })
+      else if (edit && did.marked !== null) {
+        // What was typed since it left is not lost, and shows no codes: the next Send looks at it again
+        if (edit.text === sent) edits.set(d.id, { text: did.marked, fresh: edit.fresh + 1 })
+        else ui.say(at, null)
+      }
       forget(ui, d.id)(did)
       ui.redraw()
     },

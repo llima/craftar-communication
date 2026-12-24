@@ -111,8 +111,8 @@ function updateCard(ui: Ui, no: Node_): Kid[] {
   ]
 }
 /** Set up writes nothing over what is there: a Node that is gone, and files too old, are an update */
-export const repairCard = (ui: Ui, words: 'Not now' | 'Later', no: () => void): Kid[] =>
-  (['no_node', 'update'].includes(ui.view.setup.state) ? updateCard : setupCard)(ui, turn(words, no))
+export const repairCard = (ui: Ui, no: () => void): Kid[] =>
+  (['no_node', 'update'].includes(ui.view.setup.state) ? updateCard(ui, turn('Later', no)) : setupCard(ui, turn('Not now', no)))
 export const WINDOWS = 'Agents cannot use Craftar Communication on Windows yet. You can still read your messages here.'
 
 export function agentCard(ui: Ui): Node_ | null {

@@ -172,6 +172,7 @@ test('Edit: what leaves is what is in the field when Send is pressed, with no ot
   await click('Send')
   assert.equal(asked[0][1].text, 'my corrected text')
   assert.equal(field().value, 'my corrected text, and more')
+  not('Codes.')
 })
 
 test('Edit: a moment without the inbox forgets nothing, and leaving the team does', async () => {
@@ -276,6 +277,9 @@ test('agents not set up: everything is read, and Set up shows its card before it
   says('It writes only here:~/a\n~/bThe program runs with /usr/bin/node.')
   await click('Set up')
   assert.deepEqual(asked, [['cc.setup', { act: 'install', seen: 'set' }]])
+  // The same card comes to the top of the tab: it is not drawn twice
+  await show({ toHand: [incoming()] }, { setup: { ...setup, card: 'setup' } })
+  assert.equal(words().split('Let your agents write to your team').length, 2)
 })
 
 test('two presses that failed in one message are both said', async () => {
@@ -296,6 +300,7 @@ test('a Node that is gone, or files too old: the message opens the card that rep
     await show({ toHand: [incoming()] }, { setup: { ...ready, state, hand: false, rule: null } })
     await click('Set up')
     says('Update the agents\u2019 files')
+    assert.ok(buttons().includes('Later') && !buttons().includes('Not now'))
     await click('Update')
     assert.deepEqual(asked.pop(), ['cc.setup', { act: 'update', seen: 'set' }])
     await show({})

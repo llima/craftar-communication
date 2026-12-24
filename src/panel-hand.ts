@@ -76,9 +76,10 @@ export function agents(ui: Ui, id: string, at: string): Kid[] {
   const off = !setup.hand && !other && !windows
   const out: Kid[] = []
   if (windows) out.push(note(WINDOWS, false, 'off'))
-  if (off && settingUp === id) out.push(...repairCard(ui, 'Not now', () => { settingUp = null; ui.redraw() }))
   // The card that is on the top of the inbox is not drawn twice
-  else if (off) out.push(note('Your agents cannot read messages yet.', false, 'off'), (at !== 'hand ' + id || setup.card === null || setup.card === 'rule') && turn('Set up', () => { settingUp = id; ui.redraw() }, 'b go'))
+  const onTop = at === 'hand ' + id && setup.card !== null && setup.card !== 'rule'
+  if (off && settingUp === id && !onTop) out.push(...repairCard(ui, () => { settingUp = null; ui.redraw() }))
+  else if (off) out.push(note('Your agents cannot read messages yet.', false, 'off'), !onTop && turn('Set up', () => { settingUp = id; ui.redraw() }, 'b go'))
   if (!r) return out
 
   const chosen = r.rows.find((x) => x.terminal === r.chosen)
