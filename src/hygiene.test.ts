@@ -144,80 +144,132 @@ export function findImportMetaOutsideAllowed(
 }
 
 /**
- * Finds files with write operations from node:fs or node:fs/promises outside allowed files.
- * Covers: writeFileSync, writeFile, appendFileSync, appendFile, copyFileSync, copyFile,
- * rename, renameSync, link, linkSync, symlink, symlinkSync, rmdir, rmdirSync, chmod, chmodSync,
- * chown, chownSync, cp, cpSync, open, openSync (but not method calls like obj.open()
- * when obj is not fs or a namespace import of fs).
+ * The names allowed to be imported from fs, node:fs, fs/promises or node:fs/promises.
+ * Only reading functions are allowed; write operations are forbidden.
  */
-export function findWritesOutsideAllowed(
+const ALLOWED_FS_NAMES = new Set([
+  'readFileSync', 'readFile',
+  'statSync', 'stat',
+  'lstatSync', 'lstat',
+  'fstatSync',
+  'readdirSync', 'readdir',
+  'existsSync',
+  'realpathSync', 'realpath',
+  'accessSync', 'access',
+  'constants',
+])
+
+/** The four fs module specifiers, with or without node: prefix */
+const FS_MODULES = ['fs', 'node:fs', 'fs/promises', 'node:fs/promises']
+
+/**
+ * Finds files that import from fs modules in ways that are not allowed.
+ * 
+ * Rules:
+ * a. Only named imports are allowed, and only of ALLOWED_FS_NAMES. An alias (rename as x) is judged by the name before "as".
+ * b. import *, default import, export ... from, import(...), require(...) and getBuiltinModule(...) are refused.
+ */
+export function findForbiddenFsImports(
   files: { path: string; text: string }[],
   allowed: string[]
 ): string[] {
-  // Functions that are unambiguously write operations (match standalone or fs.*)
-  const unambiguousWriteFunctions = [
-    'writeFileSync', 'writeFile',
-    'appendFileSync', 'appendFile',
-    'copyFileSync', 'copyFile',
-    'renameSync',
-    'linkSync',
-    'symlinkSync',
-    'rmdirSync',
-    'chmodSync',
-    'chownSync',
-    'cpSync',
-    'openSync',
-    'createWriteStream',
-    'unlinkSync', 'unlink',
-    'rmSync',
-    'mkdirSync',
-    'truncateSync', 'truncate',
-    'utimesSync',
-    'mkdtempSync',
-    'writeSync',
-  ]
-  
-  // Functions that are ambiguous and should only be matched via fs namespace (fs.rename etc)
-  // or as standalone function call not preceded by a dot
-  const ambiguousFunctions = ['rename', 'link', 'symlink', 'rmdir', 'chmod', 'chown', 'cp', 'rm', 'mkdir', 'open']
-  
-  // Also match flags that indicate write mode
-  const writeFlagPattern = /,\s*['"]w['"]\s*[,)]|,\s*['"]a['"]\s*[,)]|flag:\s*['"]w['"]/
-  
   const allowedSet = new Set(allowed)
   const offenders: string[] = []
+  
+  // Pattern for fs module specifiers in quotes
+  const fsModulePattern = /['"`](node:fs\/promises|fs\/promises|node:fs|fs)['"`]/
   
   for (const f of files) {
     if (allowedSet.has(f.path)) continue
     
-    // Check write flags
-    if (writeFlagPattern.test(f.text)) {
-      offenders.push(f.path)
-      continue
-    }
+    // Check if this file references any fs module at all
+    if (!fsModulePattern.test(f.text)) continue
     
     let found = false
     
-    // Check unambiguous functions (standalone or via fs namespace)
-    for (const fn of unambiguousWriteFunctions) {
-      const standalonePattern = new RegExp(`(?<![.\\w])${fn}\\(`)
-      const fsNamespacePattern = new RegExp(`\\b(?:fs|fsPromises|fsp|nodeFs)\\s*\\.\\s*${fn}\\(`)
-      if (standalonePattern.test(f.text) || fsNamespacePattern.test(f.text)) {
+    // Check for forbidden patterns first
+    for (const mod of FS_MODULES) {
+      const escaped = mod.replace('/', '\\/')
+      
+      // import * as ... from 'fs'
+      if (new RegExp(`import\\s+\\*\\s+as\\s+\\w+\\s+from\\s+['"\`]${escaped}['"\`]`).test(f.text)) {
+        found = true
+        break
+      }
+      
+      // import fs from 'fs' (default import)
+      // This matches: import <identifier> from 'fs' where identifier is not { ... }
+      if (new RegExp(`import\\s+(?!type\\s)[a-zA-Z_$][\\w$]*\\s+from\\s+['"\`]${escaped}['"\`]`).test(f.text)) {
+        found = true
+        break
+      }
+      
+      // export ... from 'fs'
+      if (new RegExp(`export\\s+.*\\s+from\\s+['"\`]${escaped}['"\`]`).test(f.text)) {
+        found = true
+        break
+      }
+      
+      // import('fs') - dynamic import
+      if (new RegExp(`import\\s*\\(\\s*['"\`]${escaped}['"\`]\\s*\\)`).test(f.text)) {
+        found = true
+        break
+      }
+      
+      // require('fs')
+      if (new RegExp(`require\\s*\\(\\s*['"\`]${escaped}['"\`]\\s*\\)`).test(f.text)) {
+        found = true
+        break
+      }
+      
+      // getBuiltinModule('fs')
+      if (new RegExp(`getBuiltinModule\\s*\\(\\s*['"\`]${escaped}['"\`]\\s*\\)`).test(f.text)) {
         found = true
         break
       }
     }
     
-    if (!found) {
-      // Check ambiguous functions - only via fs namespace calls
-      // This prevents matching things like `open(` from crypto or `rename(` from other modules
-      for (const fn of ambiguousFunctions) {
-        const fsNamespacePattern = new RegExp(`\\b(?:fs|fsPromises|fsp|nodeFs)\\s*\\.\\s*${fn}\\(`)
-        if (fsNamespacePattern.test(f.text)) {
-          found = true
-          break
+    if (found) {
+      offenders.push(f.path)
+      continue
+    }
+    
+    // Now check named imports - extract the names and verify they are allowed
+    // Pattern: import { name1, name2 as alias, ... } from 'fs'
+    // This needs to handle multi-line imports
+    // Note: import type { ... } from 'fs' is allowed since it only imports types
+    for (const mod of FS_MODULES) {
+      const escaped = mod.replace('/', '\\/')
+      // Match import { ... } from 'mod' - the { ... } may span multiple lines
+      // Skip import type { ... } since type-only imports are always allowed
+      const importPattern = new RegExp(`import\\s+\\{([^}]*)\\}\\s*from\\s*['"\`]${escaped}['"\`]`, 'g')
+      
+      let match
+      while ((match = importPattern.exec(f.text)) !== null) {
+        const namesBlock = match[1]
+        // Split by comma and extract the original name (before 'as' if present)
+        const names = namesBlock.split(',').map((part) => {
+          const trimmed = part.trim()
+          if (!trimmed) return null
+          // Handle 'type name' or 'type name as alias' - type-only imports within a named import are allowed
+          const typeMatch = trimmed.match(/^type\s+(\w+)(?:\s+as\s+\w+)?$/)
+          if (typeMatch) return null // Skip type imports
+          // Handle 'name as alias' - we care about 'name'
+          const asMatch = trimmed.match(/^(\w+)(?:\s+as\s+\w+)?$/)
+          if (asMatch) return asMatch[1]
+          return trimmed.split(/\s/)[0] // fallback
+        }).filter((n): n is string => n !== null)
+        
+        // Check if any imported name is not allowed
+        for (const name of names) {
+          if (!ALLOWED_FS_NAMES.has(name)) {
+            found = true
+            break
+          }
         }
+        if (found) break
       }
+      if (found) break
     }
     
     if (found) {
@@ -530,130 +582,172 @@ test('findImportMetaOutsideAllowed allows import.meta in program/craftar-message
   assert.deepEqual(findImportMetaOutsideAllowed(files, ['src/worker.ts', 'program/craftar-message.mjs']), [])
 })
 
-// (d) Write operations tests
+// (d) Forbidden fs imports tests - only reading functions are allowed from fs modules
 
-test('findWritesOutsideAllowed rejects writeFileSync outside allowed', () => {
-  const files = [
-    { path: 'src/setup.ts', text: 'writeFileSync(path, data)' },
-    { path: 'src/other.ts', text: 'writeFileSync(path, data)' },
-  ]
-  assert.deepEqual(findWritesOutsideAllowed(files, ['src/setup.ts', 'src/channel.ts']), ['src/other.ts'])
+test('findForbiddenFsImports rejects import * as fs from node:fs', () => {
+  const files = [{ path: 'x.ts', text: "import * as fs from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects appendFileSync outside allowed', () => {
-  const files = [{ path: 'x.ts', text: 'appendFileSync(path, data)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects default import from fs', () => {
+  const files = [{ path: 'x.ts', text: "import fs from 'fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects copyFileSync outside allowed', () => {
-  const files = [{ path: 'x.ts', text: 'copyFileSync(src, dst)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects export from fs', () => {
+  const files = [{ path: 'x.ts', text: "export { readFileSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects renameSync outside allowed', () => {
-  const files = [{ path: 'x.ts', text: 'renameSync(old, newPath)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects dynamic import of fs', () => {
+  const files = [{ path: 'x.ts', text: "const fs = await import('node:fs')" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects fs.rename namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fs.rename(old, newPath)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects require of fs', () => {
+  const files = [{ path: 'x.ts', text: "const fs = require('fs')" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects linkSync outside allowed', () => {
-  const files = [{ path: 'x.ts', text: 'linkSync(src, dst)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects getBuiltinModule of fs', () => {
+  const files = [{ path: 'x.ts', text: "const fs = process.getBuiltinModule('node:fs')" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects fs.link namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fs.link(src, dst)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects writeFileSync named import', () => {
+  const files = [{ path: 'x.ts', text: "import { writeFileSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects symlinkSync outside allowed', () => {
-  const files = [{ path: 'x.ts', text: 'symlinkSync(target, path)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects rename named import', () => {
+  const files = [{ path: 'x.ts', text: "import { rename } from 'node:fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects fs.symlink namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fs.symlink(target, path)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects mkdir named import', () => {
+  const files = [{ path: 'x.ts', text: "import { mkdir } from 'fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects rmdirSync outside allowed', () => {
-  const files = [{ path: 'x.ts', text: 'rmdirSync(path)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects rm named import', () => {
+  const files = [{ path: 'x.ts', text: "import { rm } from 'node:fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects fs.rmdir namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fs.rmdir(path)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects aliased write function (rename as x)', () => {
+  const files = [{ path: 'x.ts', text: "import { rename as myRename } from 'node:fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects chmodSync outside allowed', () => {
-  const files = [{ path: 'x.ts', text: 'chmodSync(path, mode)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports rejects multi-line import with one bad name among good ones', () => {
+  const text = `import {
+  readFileSync,
+  writeFileSync,
+  statSync
+} from 'node:fs'`
+  const files = [{ path: 'x.ts', text }]
+  assert.deepEqual(findForbiddenFsImports(files, []), ['x.ts'])
 })
 
-test('findWritesOutsideAllowed rejects fs.chmod namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fs.chmod(path, mode)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports allows readFileSync named import', () => {
+  const files = [{ path: 'x.ts', text: "import { readFileSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed rejects chownSync outside allowed', () => {
-  const files = [{ path: 'x.ts', text: 'chownSync(path, uid, gid)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports allows readFile named import', () => {
+  const files = [{ path: 'x.ts', text: "import { readFile } from 'node:fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed rejects fs.chown namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fs.chown(path, uid, gid)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports allows statSync named import', () => {
+  const files = [{ path: 'x.ts', text: "import { statSync } from 'fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed rejects cpSync outside allowed', () => {
-  const files = [{ path: 'x.ts', text: 'cpSync(src, dst)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports allows stat named import', () => {
+  const files = [{ path: 'x.ts', text: "import { stat } from 'fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed rejects fs.cp namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fs.cp(src, dst)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports allows lstatSync named import', () => {
+  const files = [{ path: 'x.ts', text: "import { lstatSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed rejects open via fs namespace', () => {
-  const files = [{ path: 'x.ts', text: "fs.open(path, 'w')" }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports allows lstat named import', () => {
+  const files = [{ path: 'x.ts', text: "import { lstat } from 'node:fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed rejects fsPromises.open namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fsPromises.open(path)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports allows readdirSync named import', () => {
+  const files = [{ path: 'x.ts', text: "import { readdirSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed rejects fs.writeFileSync namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fs.writeFileSync(path, data)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports allows readdir named import', () => {
+  const files = [{ path: 'x.ts', text: "import { readdir } from 'node:fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed rejects fsPromises.writeFile namespace call', () => {
-  const files = [{ path: 'x.ts', text: 'fsPromises.writeFile(path, data)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenFsImports allows existsSync named import', () => {
+  const files = [{ path: 'x.ts', text: "import { existsSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed allows open function in non-fs context', () => {
+test('findForbiddenFsImports allows realpathSync named import', () => {
+  const files = [{ path: 'x.ts', text: "import { realpathSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
+})
+
+test('findForbiddenFsImports allows realpath named import', () => {
+  const files = [{ path: 'x.ts', text: "import { realpath } from 'node:fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
+})
+
+test('findForbiddenFsImports allows accessSync named import', () => {
+  const files = [{ path: 'x.ts', text: "import { accessSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
+})
+
+test('findForbiddenFsImports allows access named import', () => {
+  const files = [{ path: 'x.ts', text: "import { access } from 'node:fs/promises'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
+})
+
+test('findForbiddenFsImports allows constants named import', () => {
+  const files = [{ path: 'x.ts', text: "import { constants } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
+})
+
+test('findForbiddenFsImports allows multiple read-only imports', () => {
+  const files = [{ path: 'x.ts', text: "import { readFileSync, statSync, existsSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
+})
+
+test('findForbiddenFsImports allows aliased read function (readFileSync as x)', () => {
+  const files = [{ path: 'x.ts', text: "import { readFileSync as read } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
+})
+
+test('findForbiddenFsImports allows file in allowed list', () => {
+  const files = [{ path: 'src/setup.ts', text: "import { writeFileSync } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, ['src/setup.ts', 'src/channel.ts']), [])
+})
+
+test('findForbiddenFsImports allows open function from another module', () => {
   // A function named open that is not from node:fs should be allowed
-  const files = [{ path: 'x.ts', text: 'return open(wrapKey, nonceRaw, ctRaw, aad)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), [])
+  const files = [{ path: 'x.ts', text: "import { open } from './crypto'\nreturn open(wrapKey, nonceRaw, ctRaw, aad)" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed allows orca.panels.open method call', () => {
+test('findForbiddenFsImports allows orca.panels.open method call', () => {
   const files = [{ path: 'x.ts', text: 'orca.panels.open(panelId)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), [])
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
-test('findWritesOutsideAllowed allows other.object.open method call', () => {
-  const files = [{ path: 'x.ts', text: 'database.connection.open(config)' }]
-  assert.deepEqual(findWritesOutsideAllowed(files, []), [])
+test('findForbiddenFsImports allows type import from fs', () => {
+  const files = [{ path: 'x.ts', text: "import type { Stats } from 'node:fs'" }]
+  assert.deepEqual(findForbiddenFsImports(files, []), [])
 })
 
 // ----- Tests that run rules over the repository -----
@@ -669,9 +763,9 @@ test('child_process module door only in src/orca-cli.ts and src/node-finder.ts',
   assert.deepEqual(offenders, [])
 })
 
-test('net module door only in src/channel.ts', () => {
+test('net module door only in src/channel.ts and program/craftar-message.mjs', () => {
   const files = shippingFiles()
-  const offenders = findModuleDoorOutsideAllowed(files, 'net', ['src/channel.ts'])
+  const offenders = findModuleDoorOutsideAllowed(files, 'net', ['src/channel.ts', 'program/craftar-message.mjs'])
   assert.deepEqual(offenders, [])
 })
 
@@ -693,8 +787,8 @@ test('no innerHTML, outerHTML, insertAdjacentHTML or document.write in files tha
   assert.deepEqual(offenders, [])
 })
 
-test('no console. in files that ship (except protocol/)', () => {
-  const files = shippingFiles().filter((f) => !f.path.startsWith('protocol/'))
+test('no console. in files that ship', () => {
+  const files = shippingFiles()
   const offenders = findConsole(files)
   assert.deepEqual(offenders, [])
 })
@@ -722,17 +816,16 @@ test('fetch( only in src/connection.ts', () => {
   assert.deepEqual(offenders, [])
 })
 
-test('import.meta only in src/worker.ts and program/**/*.mjs', () => {
+test('import.meta only in src/worker.ts and program/craftar-message.mjs', () => {
   const files = shippingFiles()
-  // Allow import.meta in src/worker.ts and any program/*.mjs file
-  const allowed = ['src/worker.ts', ...files.filter((f) => f.path.startsWith('program/')).map((f) => f.path)]
-  const offenders = findImportMetaOutsideAllowed(files, allowed)
+  // Allow import.meta only in src/worker.ts and program/craftar-message.mjs, not all of program/
+  const offenders = findImportMetaOutsideAllowed(files, ['src/worker.ts', 'program/craftar-message.mjs'])
   assert.deepEqual(offenders, [])
 })
 
-test('write operations by node:fs only in src/setup.ts and src/channel.ts', () => {
+test('only reading functions of node:fs outside src/setup.ts and src/channel.ts', () => {
   const files = shippingFiles().filter((f) => !f.path.startsWith('protocol/'))
-  const offenders = findWritesOutsideAllowed(files, ['src/setup.ts', 'src/channel.ts'])
+  const offenders = findForbiddenFsImports(files, ['src/setup.ts', 'src/channel.ts'])
   assert.deepEqual(offenders, [])
 })
 
@@ -762,9 +855,9 @@ test('protocol/ uses no fetch(', () => {
   assert.deepEqual(offenders, [])
 })
 
-test('protocol/ uses no node:fs write operations', () => {
+test('protocol/ uses only reading functions of node:fs', () => {
   const files = protocolFiles()
-  const offenders = findWritesOutsideAllowed(files, [])
+  const offenders = findForbiddenFsImports(files, [])
   assert.deepEqual(offenders, [])
 })
 
