@@ -24,6 +24,7 @@ for (const file of files) {
 }
 
 test('vector count matches', () => {
+  assert.deepEqual(readdirSync(vectorDir).filter(f => f.endsWith('.json')).sort(), [...files].sort(), 'every file of vectors is run')
   assert.equal(allCases.length, expectedCount)
   assert.ok(allCases.length > 0, 'must have at least one case')
 })
@@ -157,7 +158,8 @@ test('whatever comes in, a reader answers or refuses, and never throws anything 
     ['readPayload', v => p.readPayload(v), values], ['readRecord', v => p.readRecord(v), values], ['applyRecord', v => p.applyRecord(null, v), values],
     ['readMessage', v => p.readMessage(v), values], ['readAuth', v => p.readAuth(v), values],
     ['readCode', v => p.readCode(v), values], ['readRecovery', v => p.readRecovery(v), values],
-    ['readClientFrame', v => p.readClientFrame(v), texts], ['readServerFrame', v => p.readServerFrame(v), texts], ['hostOf', v => p.hostOf(v), texts]
+    ['readClientFrame', v => p.readClientFrame(v), values], ['readServerFrame', v => p.readServerFrame(v), values], ['hostOf', v => p.hostOf(v), values],
+    ['parseJson', v => p.parseJson(v), values], ['readTeamRequest', v => p.readTeamRequest(v), values], ['readOwnerRequest', v => p.readOwnerRequest(v), values]
   ]
   const wrong: string[] = []
   for (const [name, read, inputs] of readers) {

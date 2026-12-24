@@ -46,24 +46,22 @@ function hasControlChar(s: string, allowNewlineTab: boolean): boolean {
   return false
 }
 
-export function checkName(s: unknown): string {
-  if (typeof s !== 'string') throw new Refused('invalid', 'name')
-  if (s.length === 0) throw new Refused('invalid', 'name')
-  if (hasUnpairedSurrogate(s)) throw new Refused('invalid', 'name')
-  if (hasControlChar(s, false)) throw new Refused('invalid', 'name')
-  const chars = countCharacters(s)
-  if (chars > NAME_CHARS) throw new Refused('invalid', 'name')
+// One line of text of any length: a host, or a code
+export function checkLine(s: unknown, where: string): string {
+  if (typeof s !== 'string' || s === '' || hasUnpairedSurrogate(s) || hasControlChar(s, false)) throw new Refused('invalid', where)
   return s
 }
 
+export function checkName(s: unknown): string {
+  const line = checkLine(s, 'name')
+  if (countCharacters(line) > NAME_CHARS) throw new Refused('invalid', 'name')
+  return line
+}
+
 export function checkTitle(s: unknown): string {
-  if (typeof s !== 'string') throw new Refused('invalid', 'title')
-  if (s.length === 0) throw new Refused('invalid', 'title')
-  if (hasUnpairedSurrogate(s)) throw new Refused('invalid', 'title')
-  if (hasControlChar(s, false)) throw new Refused('invalid', 'title')
-  const chars = countCharacters(s)
-  if (chars > TITLE_CHARS) throw new Refused('invalid', 'title')
-  return s
+  const line = checkLine(s, 'title')
+  if (countCharacters(line) > TITLE_CHARS) throw new Refused('invalid', 'title')
+  return line
 }
 
 export function checkText(s: unknown): string {

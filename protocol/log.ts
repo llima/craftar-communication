@@ -118,16 +118,11 @@ export function isCurrent(entity: { from: number; to: number | null }, atSeq: nu
   return entity.from <= atSeq && (entity.to === null || atSeq < entity.to)
 }
 
-function seenIds(state: LogState): Set<string> {
-  const ids = new Set<string>()
-  for (const p of state.persons) ids.add(p.id)
-  for (const m of state.machines) ids.add(m.id)
-  for (const i of state.invites) ids.add(i.id)
-  return ids
-}
-
-function checkNewId(id: string, seen: Set<string>, newIds: Set<string>): void {
-  if (seen.has(id) || newIds.has(id)) throw new Refused('invalid', 'id')
+// A state is never changed once given: a new one shares the rows that stay as they were, since invitations and keys
+// are never forgotten and every new machine applies the whole log
+function checkNewId(id: string, state: LogState | null, newIds: Set<string>): void {
+  const seen = state !== null && [state.persons, state.machines, state.invites].some(list => list.some(x => x.id === id))
+  if (seen || newIds.has(id)) throw new Refused('invalid', 'id')
   newIds.add(id)
 }
 
@@ -136,7 +131,7 @@ function checkNewKey(key: string, usedKeys: string[], newKeys: Set<string>): voi
   newKeys.add(key)
 }
 
-function checkEpochRules(state: LogState, epoch: Epoch, remainingMachines: { id: string }[], newMachineId?: string): void {
+function checkEpochRules(state: LogState, epoch: Epoch, remainingMachines: { id: string }[]): void {
   const currentEpoch = state.epochs[state.epochs.length - 1].number
   if (epoch.number !== currentEpoch + 1) throw new Refused('invalid', 'epoch.number')
   const wrapIds = new Set<string>()
@@ -147,10 +142,8 @@ function checkEpochRules(state: LogState, epoch: Epoch, remainingMachines: { id:
   for (const m of remainingMachines) {
     if (!wrapIds.has(m.id)) throw new Refused('invalid', 'wraps')
   }
-  if (newMachineId && !wrapIds.has(newMachineId)) throw new Refused('invalid', 'wraps')
   for (const w of epoch.wraps) {
-    const found = remainingMachines.some(m => m.id === w.machine) || (newMachineId && w.machine === newMachineId)
-    if (!found) throw new Refused('invalid', 'wraps')
+    if (!remainingMachines.some(m => m.id === w.machine)) throw new Refused('invalid', 'wraps')
   }
 }
 
@@ -253,7 +246,6 @@ function parseRecord(val: Record<string, unknown>, type: string, machineSig: unk
     }
     case 'join': {
       if (!machineSig) throw new Refused('invalid', 'machineSig')
-      fromB64(machineSig as string, 64)
       const hasPerson = Object.hasOwn(val, 'person')
       const obj = checkFields(val, ['v', 'type', 'team', 'seq', 'prev', 'at', 'by', 'invite', 'machine'], hasPerson ? ['person'] : [])
       fromB64(obj['team'], 32); fromB64(obj['prev'], 32); fromB64(obj['invite'], 16)
@@ -303,7 +295,6 @@ function parseRecord(val: Record<string, unknown>, type: string, machineSig: unk
     }
     case 'recover': {
       if (!machineSig) throw new Refused('invalid', 'machineSig')
-      fromB64(machineSig as string, 64)
       const obj = checkFields(val, ['v', 'type', 'team', 'seq', 'prev', 'at', 'by', 'person', 'machine', 'machines', 'recoveryKeys', 'epoch'], [])
       fromB64(obj['team'], 32); fromB64(obj['prev'], 32); fromB64(obj['person'], 16)
       if (!Array.isArray(obj['machines'])) throw new Refused('invalid', 'machines')
@@ -363,8 +354,8 @@ async function applyGenesis(record: GenesisRecord, hash: string, outer: Record<s
 
   const newIds = new Set<string>()
   const newKeys = new Set<string>()
-  checkNewId(person.id, new Set(), newIds)
-  checkNewId(machine.id, new Set(), newIds)
+  checkNewId(person.id, null, newIds)
+  checkNewId(machine.id, null, newIds)
   checkNewKey(machine.sign, [], newKeys)
   checkNewKey(machine.box, [], newKeys)
   await checkBoxPub(machine.box)
@@ -398,15 +389,14 @@ async function applyInvite(state: LogState, record: InviteRecord, hash: string, 
     }
   }
 
-  const seen = seenIds(state)
   const newIds = new Set<string>()
-  checkNewId(record.invite, seen, newIds)
+  checkNewId(record.invite, state, newIds)
   const newKeys = new Set<string>()
   checkNewKey(record.key, state.usedKeys, newKeys)
 
   const newState: LogState = {
     ...state, seq, hash,
-    invites: state.invites.map(i => ({ ...i })),
+    invites: state.invites.slice(),
     usedKeys: state.usedKeys.concat(record.key)
   }
   const currentEpoch = newState.epochs[newState.epochs.length - 1].number
@@ -426,7 +416,7 @@ async function applyInviteRevoked(state: LogState, record: InviteRevokedRecord, 
 
   const newState: LogState = {
     ...state, seq, hash,
-    invites: state.invites.map(i => i.id === record.invite ? { ...i, state: 'revoked' as const } : { ...i })
+    invites: state.invites.map(i => i.id === record.invite ? { ...i, state: 'revoked' as const } : i)
   }
   return { state: newState, record, hash }
 }
@@ -444,11 +434,10 @@ async function applyJoin(state: LogState, record: JoinRecord, hash: string, oute
   if (invite.kind === 'machine' && record.person) throw new Refused('invalid', 'person')
   if (record.by !== record.machine.id) throw new Refused('invalid', 'by')
 
-  const seen = seenIds(state)
   const newIds = new Set<string>()
-  checkNewId(record.machine.id, seen, newIds)
+  checkNewId(record.machine.id, state, newIds)
   if (record.person) {
-    checkNewId(record.person.id, seen, newIds)
+    checkNewId(record.person.id, state, newIds)
   }
 
   const newKeys = new Set<string>()
@@ -459,9 +448,9 @@ async function applyJoin(state: LogState, record: JoinRecord, hash: string, oute
   const personId = record.person ? record.person.id : invite.person!
   const newState: LogState = {
     ...state, seq, hash,
-    persons: state.persons.map(p => ({ ...p })),
-    machines: state.machines.map(m => ({ ...m })),
-    invites: state.invites.map(i => i.id === record.invite ? { ...i, state: 'used' as const } : { ...i }),
+    persons: state.persons.slice(),
+    machines: state.machines.slice(),
+    invites: state.invites.map(i => i.id === record.invite ? { ...i, state: 'used' as const } : i),
     usedKeys: state.usedKeys.concat(record.machine.sign, record.machine.box)
   }
   if (record.person) newState.persons.push({ id: record.person.id, name: record.person.name, role: 'member', from: seq, to: null })
@@ -486,8 +475,8 @@ async function applyRole(state: LogState, record: RoleRecord, hash: string, sign
 
   const newState: LogState = {
     ...state, seq, hash,
-    epochs: state.epochs.map(e => ({ ...e })),
-    persons: state.persons.map(p => p.id === record.person && isCurrent(p, seq - 1) ? { ...p, role: record.role } : { ...p }),
+    epochs: state.epochs.slice(),
+    persons: state.persons.map(p => p.id === record.person && isCurrent(p, seq - 1) ? { ...p, role: record.role } : p),
     usedKeys: state.usedKeys.slice()
   }
 
@@ -530,14 +519,14 @@ async function applyRemove(state: LogState, record: RemoveRecord, hash: string, 
 
   const newState: LogState = {
     ...state, seq, hash,
-    epochs: state.epochs.map(e => ({ ...e })),
-    persons: state.persons.map(p => record.persons.includes(p.id) && isCurrent(p, seq - 1) ? { ...p, to: seq } : { ...p }),
+    epochs: state.epochs.slice(),
+    persons: state.persons.map(p => record.persons.includes(p.id) && isCurrent(p, seq - 1) ? { ...p, to: seq } : p),
     machines: state.machines.map(m => {
       if (record.machines.includes(m.id) && isCurrent(m, seq - 1)) return { ...m, to: seq }
       if (record.persons.includes(m.person) && isCurrent(m, seq - 1)) return { ...m, to: seq }
-      return { ...m }
+      return m
     }),
-    invites: state.invites.map(i => ({ ...i })),
+    invites: state.invites.slice(),
     usedKeys: state.usedKeys.slice()
   }
 
@@ -606,9 +595,8 @@ async function applyRecover(state: LogState, record: RecoverRecord, hash: string
     if (!record.machines.includes(em.id)) throw new Refused('invalid', 'machines')
   }
 
-  const seen = seenIds(state)
   const newIds = new Set<string>()
-  checkNewId(record.machine.id, seen, newIds)
+  checkNewId(record.machine.id, state, newIds)
   const newKeys = new Set<string>()
   checkNewKey(record.machine.sign, state.usedKeys, newKeys)
   checkNewKey(record.machine.box, state.usedKeys, newKeys)
@@ -618,15 +606,15 @@ async function applyRecover(state: LogState, record: RecoverRecord, hash: string
   const newState: LogState = {
     ...state, seq, hash,
     recoveryKeys: record.recoveryKeys,
-    epochs: state.epochs.map(e => ({ ...e })),
-    machines: state.machines.map(m => record.machines.includes(m.id) && isCurrent(m, seq - 1) ? { ...m, to: seq } : { ...m }),
-    invites: state.invites.map(i => ({ ...i })),
+    epochs: state.epochs.slice(),
+    machines: state.machines.map(m => record.machines.includes(m.id) && isCurrent(m, seq - 1) ? { ...m, to: seq } : m),
+    invites: state.invites.slice(),
     usedKeys: state.usedKeys.concat(record.machine.sign, record.machine.box, record.recoveryKeys.sign, record.recoveryKeys.box)
   }
   newState.machines.push({ id: record.machine.id, person: record.person, label: record.machine.label, sign: record.machine.sign, box: record.machine.box, invite: null, from: seq, to: null })
 
   const remaining = newState.machines.filter(m => isCurrent(m, seq))
-  checkEpochRules(state, record.epoch, remaining, record.machine.id)
+  checkEpochRules(state, record.epoch, remaining)
   newState.epochs.push({ number: record.epoch.number, seq, check: record.epoch.check })
   return { state: newState, record, hash }
 }

@@ -1458,6 +1458,15 @@
       "refuse": "invalid"
     },
     {
+      "name": "readClientFrame: an after of -0",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":7,\"after\":-0}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
       "name": "readClientFrame: no n",
       "op": "readClientFrame",
       "in": {
@@ -2922,6 +2931,170 @@
       "n": 7
     },
     {
+      "name": "readTeamRequest: a code and a record",
+      "op": "readTeamRequest",
+      "in": {
+        "text": "{\"code\":\"ccm1-team.acme\",\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"extra\":1}"
+      },
+      "out": {
+        "body": {
+          "code": "ccm1-team.acme",
+          "record": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      }
+    },
+    {
+      "name": "readOwnerRequest: a code",
+      "op": "readOwnerRequest",
+      "in": {
+        "text": "{\"code\":\"ccm1-owner.acme\"}"
+      },
+      "out": {
+        "body": {
+          "code": "ccm1-owner.acme"
+        }
+      }
+    },
+    {
+      "name": "readTeamRequest: no code",
+      "op": "readTeamRequest",
+      "in": {
+        "text": "{\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readTeamRequest: a code that is a number",
+      "op": "readTeamRequest",
+      "in": {
+        "text": "{\"code\":1,\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readTeamRequest: text that is not JSON",
+      "op": "readTeamRequest",
+      "in": {
+        "text": "{"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readTeamRequest: a list",
+      "op": "readTeamRequest",
+      "in": {
+        "text": "[]"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readTeamRequest: 17 levels",
+      "op": "readTeamRequest",
+      "in": {
+        "text": "{\"code\":\"a\",\"record\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readTeamRequest: a body of 1048577 bytes",
+      "op": "readTeamRequest",
+      "in": {
+        "text": {
+          "$concat": [
+            "{\"type\":\"log\",\"n\":7,\"after\":0,\"extra\":\"",
+            "",
+            {
+              "$repeat": [
+                "é",
+                524268
+              ]
+            },
+            "\"}"
+          ]
+        }
+      },
+      "refuse": "too_large"
+    },
+    {
+      "name": "readOwnerRequest: no code",
+      "op": "readOwnerRequest",
+      "in": {
+        "text": "{\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readOwnerRequest: a code that is a number",
+      "op": "readOwnerRequest",
+      "in": {
+        "text": "{\"code\":1,\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readOwnerRequest: text that is not JSON",
+      "op": "readOwnerRequest",
+      "in": {
+        "text": "{"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readOwnerRequest: a list",
+      "op": "readOwnerRequest",
+      "in": {
+        "text": "[]"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readOwnerRequest: 17 levels",
+      "op": "readOwnerRequest",
+      "in": {
+        "text": "{\"code\":\"a\",\"record\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readOwnerRequest: a body of 1048577 bytes",
+      "op": "readOwnerRequest",
+      "in": {
+        "text": {
+          "$concat": [
+            "{\"type\":\"log\",\"n\":7,\"after\":0,\"extra\":\"",
+            "",
+            {
+              "$repeat": [
+                "é",
+                524268
+              ]
+            },
+            "\"}"
+          ]
+        }
+      },
+      "refuse": "too_large"
+    },
+    {
+      "name": "readTeamRequest: no record",
+      "op": "readTeamRequest",
+      "in": {
+        "text": "{\"code\":\"ccm1-team.acme\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readTeamRequest: a record with no sig",
+      "op": "readTeamRequest",
+      "in": {
+        "text": "{\"code\":\"ccm1-team.acme\",\"record\":{\"payload\":\"e30\"}}"
+      },
+      "refuse": "invalid"
+    },
+    {
       "name": "writeFrame",
       "op": "writeFrame",
       "in": {
@@ -3548,6 +3721,54 @@
         }
       },
       "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: a host with a newline",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZVxuIiwicm9sZSI6Im1hY2hpbmUiLCJpZCI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifQ",
+          "sig": "XkYaolNqORcRuqT-8OoAoZd-fBiMYfedlMI4voOqNQtF1VqhiA06sTAa079KdfJEwgbp1d0Yx3WJQGr3KCTvCQ"
+        }
+      },
+      "refuse": "invalid",
+      "where": "host"
+    },
+    {
+      "name": "readAuth: a host with a lone surrogate",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJhXHVkODAwIiwicm9sZSI6Im1hY2hpbmUiLCJpZCI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifQ",
+          "sig": "S-FfQEUH9s7xQH9NAd88tqTmFNe5xYC_L0nTBhYT0UPHwMasa2d9Gr-zGZMueW-F3-Yw988VY33yCXvvAZGODA"
+        }
+      },
+      "refuse": "invalid",
+      "where": "host"
+    },
+    {
+      "name": "readAuth: an empty host",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiIiLCJyb2xlIjoibWFjaGluZSIsImlkIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9",
+          "sig": "Lc9KmxmejXCuamP-WrNDp2gB193teLaXD6o5H-0YAcbQfxBJRNFtuxuwfMPDAAZkivZuGA4iZqxQsCF8FtwoAA"
+        }
+      },
+      "refuse": "invalid",
+      "where": "host"
+    },
+    {
+      "name": "readAuth: a code with a control character",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJyZWNvdmVyeSIsImNvZGUiOiJhXHUwMDAwIn0",
+          "sig": "qQLd8Gp1FZK-vghqBrqoQOj_hdjw1hzuOK4jfsWpgdbSjoD3U4y1AiFIN0H313uRacfmm-5hQXf9gXwfCo7ODg"
+        }
+      },
+      "refuse": "invalid",
+      "where": "code"
     },
     {
       "name": "readAuth: an empty code",

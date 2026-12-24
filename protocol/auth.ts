@@ -1,7 +1,7 @@
 // Connection authentication
 
 import { Refused } from './refused'
-import { checkVersion } from './text'
+import { checkVersion, checkLine } from './text'
 import { fromB64 } from './bytes'
 import { signPayload, verifyPayload, readPayload, type Signed } from './signed'
 import { type SignKey } from './crypto'
@@ -44,10 +44,7 @@ export function readAuth(s: unknown): Auth {
   if (typeof team !== 'string') throw new Refused('invalid', 'team')
   fromB64(team, 32)
 
-  const host = value['host']
-  if (typeof host !== 'string' || host === '') {
-    throw new Refused('invalid', 'host')
-  }
+  const host = checkLine(value['host'], 'host')
 
   const role = value['role']
   if (role !== 'machine' && role !== 'invite' && role !== 'recovery') {
@@ -70,11 +67,8 @@ export function readAuth(s: unknown): Auth {
     id = idVal
   } else {
     // recovery: code required, id forbidden
-    const codeVal = value['code']
-    if (!hasCode || typeof codeVal !== 'string') throw new Refused('invalid', 'code')
-    if (codeVal === '') throw new Refused('invalid', 'code')
+    code = checkLine(value['code'], 'code')
     if (hasId) throw new Refused('invalid', 'id')
-    code = codeVal
   }
 
   // Check for unknown fields

@@ -749,6 +749,9 @@ function generateCodesJson() {
   cases.push({ name: 'writeRecovery', op: 'writeRecovery', in: { first20: toB64(recoveryFirst20), team: teamId }, out: { code: recoveryCode } })
   cases.push({ name: 'readRecovery', op: 'readRecovery', in: { code: recoveryCode }, out: { first20: toB64(recoveryFirst20), teamStart: toB64(teamStart) } })
 
+  // readRecovery as it comes from a paste, over two lines
+  cases.push({ name: 'readRecovery with spaces and a line break', op: 'readRecovery', in: { code: ' ' + recoveryCode.slice(0, 34) + '\r\n\t' + recoveryCode.slice(34) }, out: { first20: toB64(recoveryFirst20), teamStart: toB64(teamStart) } })
+
   // readRecovery in lowercase without hyphens
   cases.push({ name: 'readRecovery lowercase no hyphens', op: 'readRecovery', in: { code: recoveryB32.toLowerCase() }, out: { first20: toB64(recoveryFirst20), teamStart: toB64(teamStart) } })
 
@@ -1719,6 +1722,7 @@ function generateFramesJson({ actors, machine, four, logs }) {
   frame(C, 'a field of another type is dropped', { type: 'keys-stored', n: 1, after: 0 }, { type: 'keys-stored', n: 1 })
   frame(C, 'an unknown field of a signed object stays, for its own reader', { type: 'send', n: 1, message: { ...signedText, extra: 1 } })
   for (const [name, n] of [['0', 0], ['1.5', 1.5], ['a string', '1'], ['2^53', 2 ** 53], ['null', null], ['negative', -1]]) refuse(C, `n of ${name}`, { type: 'log', n, after: 0 })
+  refuse(C, 'an after of -0', '{"type":"log","n":7,"after":-0}', 7)
   refuse(C, 'no n', { type: 'log', after: 0 })
   refuse(C, 'an unknown type', { type: 'archive', n: 7 }, 7)
   refuse(C, 'a type that is a name of the language', { type: 'constructor', n: 7 }, 7)
@@ -1819,6 +1823,20 @@ function generateFramesJson({ actors, machine, four, logs }) {
     'ok whose seq is text': { type: 'ok', seq: '8' }, 'ok with seq 0': { type: 'ok', seq: 0 }, 'ok with event 0': { type: 'ok', event: 0 }, 'ok with a bad receivedAt': { type: 'ok', receivedAt: 'now' }
   }
   for (const [name, value] of Object.entries(looseWithN)) refuse(V, name, { n: 7, ...value }, 7)
+  // ---- the bodies of the two POST calls: the code, and the record as it came, for its own reader
+  const body = (op, name, value, out) => cases.push({ name: `${op}: ${name}`, op, in: { text: typeof value === 'string' ? value : JSON.stringify(value) }, ...(out ? { out: { body: out } } : { refuse: 'invalid' }) })
+  body('readTeamRequest', 'a code and a record', { code: 'ccm1-team.acme', record: signedText, extra: 1 }, { code: 'ccm1-team.acme', record: signedText })
+  body('readOwnerRequest', 'a code', { code: 'ccm1-owner.acme' }, { code: 'ccm1-owner.acme' })
+  for (const op of ['readTeamRequest', 'readOwnerRequest']) {
+    body(op, 'no code', { record: signedText })
+    body(op, 'a code that is a number', { code: 1, record: signedText })
+    body(op, 'text that is not JSON', '{')
+    body(op, 'a list', '[]')
+    body(op, '17 levels', `{"code":"a","record":${nested}}`)
+    cases.push({ name: `${op}: a body of 1048577 bytes`, op, in: { text: wide(1048577) }, refuse: 'too_large' })
+  }
+  body('readTeamRequest', 'no record', { code: 'ccm1-team.acme' })
+  body('readTeamRequest', 'a record with no sig', { code: 'ccm1-team.acme', record: { payload: 'e30' } })
   cases.push({ name: 'writeFrame', op: 'writeFrame', in: { frame: { type: 'log', n: 1, after: 0 } }, out: { text: '{"type":"log","n":1,"after":0}' } })
 
   // ---- auth
@@ -1882,6 +1900,10 @@ function generateFramesJson({ actors, machine, four, logs }) {
   badAuth('an id of 15 bytes', 'machine', a => { a.id = toB64(fromB64(a.id).slice(0, 15)) }, 'invalid', 'b64')
   badAuth('a v that is text', 'machine', a => { a.v = '1' })
   badAuth('no v', 'machine', a => { delete a.v })
+  badAuth('a host with a newline', 'machine', a => { a.host = 'chat.acme.example\n' }, 'invalid', 'host')
+  badAuth('a host with a lone surrogate', 'machine', a => { a.host = 'a\ud800' }, 'invalid', 'host')
+  badAuth('an empty host', 'machine', a => { a.host = '' }, 'invalid', 'host')
+  badAuth('a code with a control character', 'recovery', a => { a.code = 'a\u0000' }, 'invalid', 'code')
   badAuth('an empty code', 'recovery', a => { a.code = '' })
   badAuth('a nonce of 31 bytes', 'machine', a => { a.nonce = toB64(Buffer.alloc(31)) })
   badAuth('no host', 'machine', a => { delete a.host })

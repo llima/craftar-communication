@@ -34,11 +34,12 @@ export async function verifyPayload(
   }
 }
 
-export function readPayload(s: unknown): { bytes: Bytes; value: Record<string, unknown> } {
+export function readPayload(s: unknown, max = Infinity): { bytes: Bytes; value: Record<string, unknown> } {
   const obj = checkFields(s, ['payload', 'sig'], [])
 
   const bytes = fromB64(obj['payload'])
   fromB64(obj['sig'], 64)  // validate sig length
+  if (bytes.length > max) throw new Refused('too_large', 'payload')
 
   const value = readJson(bytes)
 

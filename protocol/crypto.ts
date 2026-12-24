@@ -149,7 +149,9 @@ export async function open(
 // The algorithm ignores the top bit and reduces a larger number, so only this form is taken: one key, one spelling
 export function readBoxPub(s: unknown): Bytes {
   const raw = fromB64(s, 32)
-  if (bytesToBigInt(raw) >= P) throw new Refused('invalid', 'box')
+  // p in these bytes is ed, then thirty ff, then 7f; and this runs for every wrap of a record nobody has verified yet
+  const fromP = raw[0] >= 0xed && raw[31] === 0x7f && raw.subarray(1, 31).every(b => b === 0xff)
+  if (raw[31] > 0x7f || fromP) throw new Refused('invalid', 'box')
   return raw
 }
 

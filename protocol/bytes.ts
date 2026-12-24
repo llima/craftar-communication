@@ -153,7 +153,8 @@ function checkDepth(text: string): void {
 }
 
 // The one place that parses. In any written form: a frame's, or the body of a request
-export function parseJson(text: string): unknown {
+export function parseJson(text: unknown): unknown {
+  if (typeof text !== 'string') throw new Refused('invalid', 'json')
   checkDepth(text)
   try {
     return JSON.parse(text)
@@ -163,7 +164,8 @@ export function parseJson(text: string): unknown {
 }
 
 export function isWhole(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
+  // -0 is written with a sign
+  return typeof value === 'number' && Number.isSafeInteger(value) && !Object.is(value, -0) && value >= min && value <= max
 }
 
 // The depth is bounded by now, so this may call itself

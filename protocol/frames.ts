@@ -2,7 +2,7 @@
 
 import { Refused } from './refused'
 import { fromB64, utf8, parseJson, isWhole } from './bytes'
-import { checkTime, checkName } from './text'
+import { checkTime, checkName, checkLine } from './text'
 import { type SignedRecord } from './log'
 import { type Signed } from './signed'
 import { type Wrap } from './keys'
@@ -143,10 +143,27 @@ function lost(value: unknown, where: string): true {
 
 const number = (value: unknown) => whole(value, 'n', 1)
 
+// A frame, or the body of a call: the size and the depth before anything else
+function open(source: string): Fields {
+  if (typeof source !== 'string') throw new Refused('invalid', 'frame')
+  if (utf8(source).length > FRAME_BYTES) throw new Refused('too_large', 'frame')
+  return fields(parseJson(source), 'frame')
+}
+
+// The body of POST /v1/teams. The record stays as it came: readRecord is what reads it, once the code is known to be good
+export function readTeamRequest(source: string): { code: string; record: SignedRecord } {
+  const f = open(source)
+  return { code: checkLine(f['code'], 'code'), record: record(f['record'], 'record') }
+}
+
+// The body of POST /v1/owner-codes
+export function readOwnerRequest(source: string): { code: string } {
+  return { code: checkLine(open(source)['code'], 'code') }
+}
+
 // The one place where a refusal gets the frame's `n`, when the frame has a valid one
 function readFrame<T>(source: string, read: (f: Fields) => T): T {
-  if (utf8(source).length > FRAME_BYTES) throw new Refused('too_large', 'frame')
-  const f = fields(parseJson(source), 'frame')
+  const f = open(source)
   try {
     return read(f)
   } catch (e) {

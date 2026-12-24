@@ -152,6 +152,17 @@
       }
     },
     {
+      "name": "readRecovery with spaces and a line break",
+      "op": "readRecovery",
+      "in": {
+        "code": " ZNJK-NTNS-Y2FY-QOB5-JWBK-6CC7-X2I2\r\n\t-22KC-G7H2-52YL-YFWO-Q3SY-OGEP-FPK7"
+      },
+      "out": {
+        "first20": "y1KmzbLGi4g4PU2CrwhfvpGtaUI",
+        "teamStart": "N8-u6wvBbOhuWHGI8r1f"
+      }
+    },
+    {
       "name": "readRecovery lowercase no hyphens",
       "op": "readRecovery",
       "in": {

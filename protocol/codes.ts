@@ -1,7 +1,7 @@
 // Codes for teams, invitations and recovery
 
 import { Refused } from './refused'
-import { toB64, fromB64, utf8, concat, type Bytes } from './bytes'
+import { toB64, fromB64, utf8, concat, same, type Bytes } from './bytes'
 import { sha256 } from './crypto'
 
 export type Code =
@@ -45,10 +45,7 @@ function toB32(b: Uint8Array): string {
       bits -= 5
     }
   }
-  if (bits > 0) {
-    result += B32[(value << (5 - bits)) & 31]
-  }
-  return result
+  return result   // a recovery code is 35 bytes, 56 characters exactly: no bit is left over
 }
 
 function fromB32(s: string, expectedBytes: number): Bytes {
@@ -60,22 +57,7 @@ function fromB32(s: string, expectedBytes: number): Bytes {
     }
   }
 
-  // Calculate expected length in base32 chars: ceil(bytes * 8 / 5)
-  const expectedChars = Math.ceil(expectedBytes * 8 / 5)
-  if (s.length !== expectedChars) {
-    throw new Refused('code_invalid', 'recovery')
-  }
-
-  // Check spare bits in last character
-  const totalBits = s.length * 5
-  const spareBits = totalBits - expectedBytes * 8
-  if (spareBits > 0) {
-    const lastChar = B32_TABLE[s.charCodeAt(s.length - 1)]
-    const mask = (1 << spareBits) - 1
-    if ((lastChar & mask) !== 0) {
-      throw new Refused('code_invalid', 'recovery')
-    }
-  }
+  if (s.length * 5 !== expectedBytes * 8) throw new Refused('code_invalid', 'recovery')
 
   // Decode
   const result = new Uint8Array(expectedBytes)
@@ -162,11 +144,7 @@ export async function readCode(s: unknown): Promise<Code> {
   const prefixBytes = utf8(prefix)
   const toHash = concat(prefixBytes, body)
   const hash = await sha256(toHash)
-  for (let i = 0; i < 4; i++) {
-    if (hash[i] !== checksum[i]) {
-      throw new Refused('code_invalid', 'code')
-    }
-  }
+  if (!same(hash.slice(0, 4), checksum)) throw new Refused('code_invalid', 'code')
 
   if (kind === 'team' || kind === 'owner') {
     return { kind, secret: body as Bytes }
@@ -225,14 +203,5 @@ export function readRecovery(s: unknown): { first20: Bytes; teamStart: Bytes } {
 }
 
 export function matchesTeam(teamStart: Uint8Array, team: string): boolean {
-  if (teamStart.length !== 15) {
-    return false
-  }
-  const teamBytes = fromB64(team, 32)
-  for (let i = 0; i < 15; i++) {
-    if (teamStart[i] !== teamBytes[i]) {
-      return false
-    }
-  }
-  return true
+  return same(teamStart, fromB64(team, 32).slice(0, 15))
 }

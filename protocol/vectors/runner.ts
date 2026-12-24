@@ -36,7 +36,7 @@ import {
   openRecovery
 } from '../epoch'
 import { writeContent, sealMessage, readMessage, checkSent, checkReceived, openMessage, type Content, type MessagePayload } from '../message'
-import { readClientFrame, readServerFrame, writeFrame, type ClientFrame } from '../frames'
+import { readTeamRequest, readOwnerRequest, readClientFrame, readServerFrame, writeFrame, type ClientFrame } from '../frames'
 import { signAuth, readAuth, checkAuth, hostOf, type Auth } from '../auth'
 import { FRAME_BYTES } from '../limits'
 
@@ -439,6 +439,10 @@ async function runOp(op: string, input: Record<string, unknown>): Promise<unknow
       return { frame: readClientFrame(input['text'] as string) }
     case 'readServerFrame':
       return { frame: readServerFrame(input['text'] as string) }
+    case 'readTeamRequest':
+      return { body: readTeamRequest(input['text'] as string) }
+    case 'readOwnerRequest':
+      return { body: readOwnerRequest(input['text'] as string) }
     case 'writeFrame':
       return { text: writeFrame(input['frame'] as ClientFrame) }
     case 'signAuth':

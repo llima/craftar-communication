@@ -4,7 +4,7 @@ import { Refused } from './refused'
 import { toB64, fromB64, utf8, readJson, isWhole, type Bytes } from './bytes'
 import { checkTitle, checkText, checkTime, checkFields, checkVersion } from './text'
 import { seal, open, type SignKey } from './crypto'
-import { signPayload, verifyPayload, type Signed } from './signed'
+import { signPayload, verifyPayload, readPayload, type Signed } from './signed'
 import { isCurrent, type LogState } from './log'
 import { messageKey, aad, type MessageHeader } from './keys'
 import { MESSAGE_BYTES, CT_BYTES } from './limits'
@@ -55,8 +55,6 @@ export async function sealMessage(
   const msgKey = await messageKey(key, h.id)
   const ct = await seal(msgKey, nonce, content, msgAad)
 
-  if (ct.length > CT_BYTES) throw new Refused('too_large', 'ct')
-
   const payload: MessagePayload = {
     v: 1,
     team: h.team,
@@ -76,23 +74,7 @@ export async function sealMessage(
 }
 
 export function readMessage(s: unknown): MessagePayload {
-  if (s === null || typeof s !== 'object' || Array.isArray(s)) throw new Refused('invalid', 'message')
-  const outer = s as Record<string, unknown>
-
-  if (!Object.hasOwn(outer, 'payload') || !Object.hasOwn(outer, 'sig')) throw new Refused('invalid', 'message')
-  for (const key of Object.keys(outer)) {
-    if (key !== 'payload' && key !== 'sig') throw new Refused('unknown_field', 'field')
-  }
-
-  fromB64(outer['sig'], 64)
-  const bytes = fromB64(outer['payload'])
-
-  if (bytes.length > MESSAGE_BYTES) throw new Refused('too_large', 'payload')
-
-  const value = readJson(bytes)
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Refused('invalid', 'payload')
-  const val = value as Record<string, unknown>
-
+  const { value: val } = readPayload(s, MESSAGE_BYTES)
   checkVersion(val['v'])
 
   const hasInReplyTo = Object.hasOwn(val, 'inReplyTo')
@@ -124,7 +106,6 @@ export function readMessage(s: unknown): MessagePayload {
   }
 
   if (hasInReplyTo) {
-    if (typeof obj['inReplyTo'] !== 'string' || obj['inReplyTo'] === '') throw new Refused('invalid', 'inReplyTo')
     fromB64(obj['inReplyTo'], 16)
   }
 
