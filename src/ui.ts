@@ -2,7 +2,7 @@
 
 import { h, type Kid, type Node_ } from './dom'
 import type { Did } from './requests'
-import type { View } from './view'
+import type { SentState, View, Who } from './view'
 
 export type Tab = 'Inbox' | 'History' | 'Team'
 export type Input = Record<string, string | number | null>
@@ -10,8 +10,8 @@ export type Ui = {
   readonly view: View
   /** Asks the worker, and draws nothing */
   ask<T>(name: string, input?: Input): Promise<T>
-  /** A press: what failed is said beside `at`, and the worker is read again. `ok` is that it was taken: whether it is done, the view says. */
-  act(at: string, name: string, input: Input): Promise<Did>
+  /** A press (`whole` gets the answer as it came): what failed is said beside `at`, and the worker is read again. `ok` is that it was taken: whether it is done, the view says. */
+  act(at: string, name: string, input: Input, whole?: (answer: unknown) => void): Promise<Did>
   /** What the last press at `at` said. `known`: what is said there already. */
   said(at: string, known?: string | null): Node_ | null
   say(at: string, text: string | null): void
@@ -30,3 +30,37 @@ export const quiet = (...kids: Kid[]): Node_ => h('p', { class: 'm' }, ...kids)
 export const line = (...kids: Kid[]): Node_ => h('div', { class: 'fr' }, ...kids)
 /** Changes the page only */
 export const turn = (words: string, click: () => void, kind = 'b'): Node_ => h('button', { class: kind, key: words, click }, words)
+export const state = (words: string, kind = ''): Node_ => h('span', { class: `st ${kind}`.trim() }, words)
+export const KINDS: Record<SentState, string> = { sent: '', delivered: 'run', answered: 'ok', 'answer delivered': 'run', received: '' }
+export const row = (key: string, title: Kid, small: string, ...end: Kid[]): Node_ =>
+  h('div', { class: 'row', key }, h('div', {}, title, small !== '' && h('small', {}, small)), ...end)
+
+export const who = (w: Who): string => (w.short === null ? w.name : `${w.name} \u00b7 ${w.short}`)
+const two = (n: number) => String(n).padStart(2, '0')
+const isToday = (d: Date) => d.toDateString() === new Date().toDateString()
+export const day = (at: string): string => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+export const hour = (at: string): string => { const d = new Date(at); return `${two(d.getHours())}:${two(d.getMinutes())}` }
+/** The hour, and the day before it when it is not today */
+export const time = (at: string): string => (isToday(new Date(at)) ? hour(at) : `${day(at)}, ${hour(at)}`)
+/** The same inside a sentence: "today, 08:10" */
+export const when = (at: string): string => `${isToday(new Date(at)) ? 'today' : day(at)}, ${hour(at)}`
+
+/** One at a time: one that is asked for meanwhile runs once more after it */
+export function oneAtATime(work: (ui: Ui) => Promise<void>): (ui: Ui) => Promise<void> {
+  let [busy, again] = [false, false]
+  return async (ui) => {
+    if (busy) {
+      again = true
+      return
+    }
+    busy = true
+    try {
+      do {
+        again = false
+        await work(ui)
+      } while (again)
+    } finally {
+      busy = false
+    }
+  }
+}

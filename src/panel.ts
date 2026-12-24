@@ -5,7 +5,10 @@
 import { draw, h, type Kid, type Node_ } from './dom'
 import { PANEL_CSS } from './panel-styles'
 import type { Did } from './requests'
-import { inbox, inboxRead, measure } from './panel-inbox'
+import { measure } from './panel-hand'
+import { history, historyLeft, historyPlace, historyRead, historyScroll, stopSearch } from './panel-history'
+import { inbox, inboxRead } from './panel-inbox'
+import { team, teamLeft, teamPlace, teamRead, teamScroll } from './panel-team'
 import { restart } from './press'
 import { note, type Tab, type Ui } from './ui'
 import type { View } from './view'
@@ -40,21 +43,33 @@ async function read(): Promise<void> {
       if (now === null) continue
       view = now
       show()
-      void inboxRead(ui)
+      void readTab()
     } while (again)
   } finally {
     reading = false
   }
 }
 
+/** What the tab on the screen asks for by itself */
+function readTab(): Promise<void> {
+  const { screen } = view as View
+  if (screen !== 'team') {
+    // Not for a moment without an answer of the key store
+    if (screen !== 'loading' && screen !== 'locked') { historyLeft(); teamLeft() }
+    return inboxRead(ui)
+  }
+  return tab === 'Inbox' ? inboxRead(ui) : tab === 'History' ? historyRead(ui) : teamRead(ui)
+}
+
 const ui: Ui = {
   get view() { return view as View },
   ask: (name, input = {}) => orca.plugin.request(name, input) as Promise<never>,
-  async act(at, name, input) {
+  async act(at, name, input, whole) {
     says.delete(at)
     let did: Did = { ok: false, say: 'The service did not answer. Try again when you are connected.', marked: null }
     try {
       const said = (await orca.plugin.request(name, input)) as Did | { did: Did }
+      whole?.(said)
       did = 'did' in said ? said.did : said
     } finally {
       if (!did.ok && did.say !== null) says.set(at, did.say)
@@ -73,8 +88,10 @@ const ui: Ui = {
   redraw: show,
   read,
   go(to) {
+    if (tab === 'History') stopSearch()
     tab = to
     show()
+    if (view !== null) void readTab()
   },
 }
 
@@ -96,14 +113,23 @@ function paint(): void {
         h('i', { class: online ? 'dot' : 'dot off', role: 'img', label: words, title: words })),
       inside && h('nav', { class: 'tabs' }, h('div', { class: 'vt' }, ...TABS.map((t) =>
         h('button', { key: t, pressed: t === tab, click: () => ui.go(t) }, t, t === 'Inbox' && count > 0 && h('i', {}, ` ${count}`))))),
-      h('div', { class: 'c', key: inside ? tab : screen }, ...body())),
+      h('div', { class: 'c', key: inside ? `${tab} ${place()}` : screen, read: 'page', scroll: scrolled }, ...body())),
   ])
 }
 
+const place = () => (tab === 'History' ? historyPlace() : tab === 'Team' ? teamPlace() : '')
+const scrolled = () => {
+  if (tab === 'History') historyScroll(ui)
+  else if (tab === 'Team') teamScroll(ui)
+}
+
 function body(): Kid[] {
-  const { say } = view as View
+  const { say, screen, inbox: waits, team: its } = view as View
   if (say !== null) return [note(say)]
-  return view!.inbox !== null && tab === 'Inbox' ? inbox(ui, view!.inbox) : []
+  if (screen !== 'team') return []
+  if (tab === 'History') return history(ui)
+  if (tab === 'Team') return its === null ? [] : team(ui, its)
+  return waits === null ? [] : inbox(ui, waits)
 }
 
 const style = document.createElement('style')

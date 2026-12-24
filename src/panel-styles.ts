@@ -45,6 +45,8 @@ label{font-size:12.5px;color:var(--mut);display:block}
 input,textarea{width:100%;display:block;padding:8px;border:1px solid var(--bd);border-radius:6px;background:transparent;color:var(--fg);font:inherit;margin-top:4px}textarea{min-height:110px;resize:vertical}
 .code{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;border:1px dashed var(--bd);border-radius:6px;padding:8px;overflow-wrap:anywhere}
 .me{margin-left:18px}
+.nm{border:0;background:none;padding:0;font:inherit;color:inherit;text-align:left;overflow-wrap:anywhere}.nm:hover{text-decoration:underline}
+.row>.note{flex-basis:100%}
 @media (max-width:259px){.vt button{padding:4px 7px;font-size:12px}.card{padding:9px 10px}.row{flex-wrap:wrap}.row>div{flex-basis:100%}.t{flex-wrap:wrap}}
 @media (min-width:520px){.p header{padding-left:24px;padding-right:24px}.tabs{padding-left:24px;padding-right:24px}.c{padding-left:24px;padding-right:13px}}
 `

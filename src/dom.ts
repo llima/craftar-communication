@@ -24,6 +24,7 @@ export type Props = {
   /** What only changes the page */
   click?: () => void
   input?: (value: string) => void
+  scroll?: () => void
   /** Fixed attributes of a drawing of ours, never a value that came from a person */
   svg?: Record<string, string>
 }
@@ -50,6 +51,18 @@ function textOf(name: string): HTMLElement | null {
 export const scrolls = (name: string): boolean | null => {
   const e = textOf(name)
   return e && e.clientHeight > 0 ? e.scrollHeight - e.clientHeight > 2 : null
+}
+/** How far what scrolls is from its start and from its end. `null`: it is not on the screen. */
+export const placeIn = (name: string): { top: number; end: number } | null => {
+  const e = textOf(name)
+  return e && e.clientHeight > 0 ? { top: e.scrollTop, end: e.scrollHeight - e.scrollTop - e.clientHeight } : null
+}
+/** More comes in above what is on the screen, which stays where it is */
+export function above(name: string, work: () => void): void {
+  const e = textOf(name)
+  const end = e ? e.scrollHeight - e.scrollTop : 0
+  work()
+  if (e && textOf(name) === e) e.scrollTop = e.scrollHeight - end
 }
 export const select = (name: string): void => {
   const e = textOf(name)
@@ -101,6 +114,7 @@ function make(k: Node_ | string, id: string): Node {
   its.set(e, mine)
   for (const [name, value] of Object.entries(k.props.svg ?? {})) e.setAttribute(name, value)
   if (k.props.click) e.addEventListener('click', () => mine.now.click?.())
+  if (k.props.scroll) e.addEventListener('scroll', () => mine.now.scroll?.())
   if (k.props.input) e.addEventListener('input', () => mine.now.input?.((e as HTMLInputElement).value))
   return e
 }

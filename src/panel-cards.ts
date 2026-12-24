@@ -2,18 +2,18 @@
 
 import { h, select, type Kid, type Node_ } from './dom'
 import type { Did } from './requests'
-import { line, note, quiet, turn, type Ui } from './ui'
+import { line, note, quiet, sec, turn, type Ui } from './ui'
 import type { Notice, SetupView } from './view'
 
 /** A press that asks the worker: through `guard`, and what it said is drawn by `ui.said(at)` */
 type Input = Record<string, string | number | null>
 /** `input` as a function is made when the button is pressed: what is typed draws nothing */
-export type Ask = { at: string; name: string; input: Input | (() => Input); target: string; kind?: string; off?: boolean; seen?: string; label?: string; then?: (did: Did) => void }
+export type Ask = { at: string; name: string; input: Input | (() => Input); target: string; kind?: string; off?: boolean; seen?: string; label?: string; then?: (did: Did) => void; whole?: (answer: unknown) => void }
 export const asks = (ui: Ui, words: string, a: Ask): Node_ =>
   h('button', {
     // By what it does: a coordinator that changes its name keeps its button, and the end that was read
     key: `${a.at} ${a.name} ${typeof a.input === 'function' ? '' : (a.input.act ?? a.input.terminal ?? '')}`, class: a.kind ?? 'b', label: a.label,
-    press: { target: a.target, off: a.off, seen: a.seen, act: async () => { const did = await ui.act(a.at, a.name, typeof a.input === 'function' ? a.input() : a.input); a.then?.(did) } },
+    press: { target: a.target, off: a.off, seen: a.seen, act: async () => { const did = await ui.act(a.at, a.name, typeof a.input === 'function' ? a.input() : a.input, a.whole); a.then?.(did) } },
   }, words)
 
 /** To the clipboard. When that is refused the text on the page is selected, for the person's keyboard. */
@@ -35,6 +35,10 @@ export const toCopy = (at: string, text: string, kind = 'msg'): Node_ => h(kind 
 
 const PLAIN: readonly Notice['kind'][] = ['other_orca', 'invites_cancelled']
 
+/** Of a change that the person made, which every tab tells */
+const OF_CHANGES: readonly Notice['kind'][] = ['recovery_code', 'invites_cancelled', 'pending', 'stopped']
+export const changesOnly = (of: Notice[]): Notice[] => of.filter((n) => OF_CHANGES.includes(n.kind))
+
 export function notices(ui: Ui, of: Notice[]): Kid[] {
   return of.map((n) => h('div', { class: 'n', key: 'notice ' + n.id }, ...one(ui, n)))
 }
@@ -45,7 +49,7 @@ function one(ui: Ui, n: Notice): Kid[] {
   if (n.kind === 'recovery_code') {
     const code = n.code ?? ''
     return [
-      quiet('Keep this recovery code somewhere safe. It is shown only now.'), toCopy(at, code, 'code'), ui.said(at),
+      n.title !== null && sec(n.title), quiet(n.text), toCopy(at, code, 'code'), ui.said(at),
       line(turn('Copy code', () => void copy(ui, at, code), 'b go'), press('I saved it', 'cc.saved', { code })),
     ]
   }
@@ -75,9 +79,9 @@ function blocked(s: SetupView): Kid[] {
 /** The Node that was tried, or that there is none */
 const nodeNotes = (s: SetupView): Kid[] => s.notes.filter((n) => !n.folder).map((n) => note(n.why, true, n.why))
 
-const setupAct = (ui: Ui, act: 'install' | 'update', words: string): Node_ => {
+export const setupAct = (ui: Ui, act: 'install' | 'update' | 'remove', words: string, whole?: Ask['whole']): Node_ => {
   const { setup } = ui.view
-  return asks(ui, words, { at: 'setup', name: 'cc.setup', input: { act, seen: setup.press }, target: setup.press, kind: 'b go' })
+  return asks(ui, words, { at: 'setup', name: 'cc.setup', input: { act, seen: setup.press }, target: setup.press, kind: act === 'remove' ? 'b' : 'b go', whole })
 }
 const later = (ui: Ui, card: string, words: string): Node_ => asks(ui, words, { at: 'setup', name: 'cc.later', input: { card }, target: card })
 
