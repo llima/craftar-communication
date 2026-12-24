@@ -18,6 +18,8 @@ const NEAR = 200
 /** So many pages come by themselves. Each one after them waits, unless the person scrolls. */
 const PAGES = 5
 const PAUSE = 1_000
+/** Asked about at once: a request has a size limit */
+const ROWS = 1_000
 
 type Found = { items: FoundView[]; before: number | null; say: string | null }
 /** What was found for `words`. Other words are another list, and an answer to the one before finds it gone. */
@@ -84,7 +86,11 @@ async function find(ui: Ui, first: boolean): Promise<void> {
   } while (pages < last && before !== null)
   // Further down no page is read again: the worker knows what was deleted there, or is past its time
   const below = first && failed === undefined && before !== null ? l.items.filter((s) => s.event < (before as number)) : []
-  const gone = new Set(below.length === 0 ? [] : await ui.ask<{ ids: string[] }>('cc.gone', { rows: below.map((s) => `${s.id} ${s.receivedAt}`).join('\n') }).then((g) => g.ids, () => []))
+  const gone = new Set<string>()
+  for (let i = 0; i < below.length; i += ROWS) {
+    const rows = below.slice(i, i + ROWS).map((s) => `${s.id} ${s.receivedAt}`).join('\n')
+    for (const id of await ui.ask<{ ids: string[] }>('cc.gone', { rows }).then((g) => g.ids, () => [])) gone.add(id)
+  }
   if (list !== l) return
   l.asking = false
   if (first) l.readAt = Date.now()
