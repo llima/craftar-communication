@@ -2,7 +2,7 @@
 
 Messages between people whose agents work on the same project, encrypted end to end. Nothing leaves or reaches an agent without your click.
 
-**Warning**: approving this plugin gives its worker the full rights of a Node process run as you (the `trusted-worker` profile). Its CLI calls reach further than its capabilities, into Orca's orchestration mail. It writes only on your press: Set up writes a skill and a small program into three folders of yours (`~/.craftar/skills/`, `~/.config/craftar/` and `~/.local/share/craftar/communication/`). It keeps a connection to its service, and the service's operator can see who writes to whom and when, but not the text. It runs the Orca CLI as `orchestration send` and `plugin open` of its own panel, which it never edits.
+**Warning**: approving this plugin gives its worker the full rights of a Node process run as you (the `trusted-worker` profile). Its CLI calls reach further than its capabilities, into Orca's orchestration mail. It writes only on your press: Set up writes a skill and a small program into three folders of yours (`~/.craftar/skills/`, `~/.config/craftar/` and `~/.local/share/craftar/communication/`). It keeps a connection to its service, and the service's operator can see who writes to whom and when, but not the text. It runs the Orca CLI as `orchestration send` and `plugin open` of its own panel.
 
 ## Install
 
@@ -18,8 +18,8 @@ Orca asks you to approve it and lists the capabilities it asks for; the Warning 
 
 - `workspace:read`: which workspace is in focus.
 - `agent:read`: the agents in each workspace.
-- `storage:own`: its stored messages.
-- `secrets:own`: its keys.
+- `storage:own`: its own records, encrypted: the team, the messages, the drafts and what was handed over.
+- `secrets:own`: its keys, in the system's own secret store.
 - `settings:own`: its three settings.
 - `notifications:show`: that a message arrived.
 

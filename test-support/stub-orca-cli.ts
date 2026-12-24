@@ -52,13 +52,11 @@ export function stubOrcaCli(opts: StubOptions = {}): OrcaCliStub {
     `/usr/bin/env -0 > ${q(join(dir, 'env-'))}$k`,
     // Delay if requested
     delay > 0 ? `sleep ${(delay / 1000).toFixed(3)}` : '',
-    // Return the canned response
-    `if [ $exitCode -ne 0 ]; then`,
-    `  exit ${exitCode}`,
-    'fi',
+    // Always print the answer, then exit (Orca prints ok: false before exiting non-zero)
     `/bin/cat ${q(join(dir, 'send.json'))}`,
+    `exit ${exitCode}`,
     '',
-  ].filter(Boolean).join('\n').replace('$exitCode', String(exitCode))
+  ].filter(Boolean).join('\n')
 
   const bin = join(dir, 'orca-ide')
   writeFileSync(bin, script)
