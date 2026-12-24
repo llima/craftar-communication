@@ -77,7 +77,7 @@ const past = (press: string[] = [], o: Partial<Frame> = {}): Frame => ({ view: {
 const team = (t: Partial<TeamView> = {}, press: string[] = [], o: Partial<Frame> = {}): Frame => ({ changes: CHANGES, ...o, press: ['Team', ...press], view: { team: { ...TEAM, ...t }, ...o.view } })
 const out = (screen: View['screen'], o: Partial<View> = {}): Partial<View> => ({ screen, teamName: null, online: false, inbox: null, team: null, ...o })
 const enter = (o: Partial<NonNullable<View['enter']>> = {}) => out('enter', { enter: { waiting: null, text: null, stopped: null, ...o } })
-const gone = (o: Partial<GoneView> = {}) => out('gone', { teamName: 'acme', gone: { how: 'removed', by: 'Ana', at: day(12, 24, 14), erased: false, press: 'g', ...o } })
+const gone = (o: Partial<GoneView> = {}) => out('gone', { teamName: 'acme', gone: { how: 'removed', by: 'Ana', at: day(12, 24, 14), copy: 'here', press: 'g', ...o } })
 const CODE_FIRST = notice('recovery_code', 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })
 const CODE_LEFT = { ...CODE_FIRST, title: null }
 const JOINING = { waiting: 'join' as const, text: 'You are not in the team yet. You do not need to paste the code again.' + KEEPS }
@@ -164,9 +164,11 @@ export const FRAMES: Record<string, Frame> = {
   'not known, code not saved': { view: { ...gone({ how: 'unknown', by: null, at: null }), notices: [CODE_LEFT] } },
   'not known, code not saved, ask': { view: { ...gone({ how: 'unknown', by: null, at: null }), notices: [CODE_LEFT] }, press: ['Delete this copy'] },
   'not known, its history': { view: gone({ how: 'unknown', by: null, at: null }), press: ['Keep it'], history: FOUND },
-  'deleting not done': { view: gone({ how: 'deleted' }) },
+  'deleting not done': { view: gone({ how: 'deleted', copy: 'going' }) },
+  'left, deleting not done': { view: gone({ copy: 'going' }) },
+  'not known, deleting not done': { view: gone({ how: 'unknown', by: null, at: null, copy: 'going' }) },
   'team ready, with a warning': { view: { notices: [notice('hidden_change', 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.', { act: 'check' }), CODE_FIRST] } },
-  'deleted': { view: gone({ how: 'deleted', erased: true }) },
+  'deleted': { view: gone({ how: 'deleted', copy: 'gone' }) },
   'update needed': told(notice('update', 'Your team uses something this version does not know. Update Craftar Communication in Orca\u2019s plugins to connect again. Nothing is lost.'), { online: false }),
   'hidden change': told(notice('hidden_change', 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.', { act: 'check' })),
   'two logs': told(notice('two_logs', 'Ben\u2019s computer and yours have two different histories of who belongs to the team. That message was refused. Compare with Ben, outside this app, before you send something private.')),

@@ -12,7 +12,7 @@ let did: (i: any) => unknown = () => ({ ok: true })
 const out = (o: Partial<View>) => w.show({}, { teamName: null, inbox: null, team: null, online: false, ...o })
 const enter = (o: Partial<EnterView> = {}) => out({ screen: 'enter', enter: { waiting: null, text: null, stopped: null, ...o } })
 const gone = (o: Partial<GoneView> = {}, team: string | null = 'acme') =>
-  out({ screen: 'gone', teamName: team, gone: { how: 'removed', by: 'Ana', at: '2020-12-24T14:10:00', erased: false, press: 'gone', ...o } })
+  out({ screen: 'gone', teamName: team, gone: { how: 'removed', by: 'Ana', at: '2020-12-24T14:10:00', copy: 'here', press: 'gone', ...o } })
 const input = (words: string) => {
   const l = w.place().all.find((e) => e.tagName === 'LABEL' && e.textContent === words)
   assert.ok(l, `${words} in: ${w.words()}`)
@@ -258,6 +258,26 @@ test('this computer left: who did it, its history to read, and the copy deleted 
   w.not('one')
 })
 
+test('a copy that goes: nothing says that it is here, and nothing of it is offered', async () => {
+  const both = ['removed', 'unknown'] as const
+  for (const how of both) {
+    const o = how === 'unknown' ? { how, by: null, at: null } : { how }
+    await gone(o)
+    w.says(how === 'removed' ? 'What it had received stays here.' : 'Your copy is still on this computer.')
+    await w.click(how === 'removed' ? 'Read the history' : 'Keep it')
+    w.says('Search')
+    await w.click('Delete this copy')
+    await gone({ ...o, copy: 'going' })
+    w.says(how === 'removed' ? 'Ana removed it on' : 'The server says it does not know this team.')
+    w.not('stays here', 'still on this computer', 'To come back', 'Search', 'Delete the copy on this computer?')
+    assert.deepEqual(w.buttons(), ['Delete this copy'])
+    const n = w.of('cc.erase').length
+    await w.click('Delete this copy')
+    assert.equal(w.of('cc.erase').length, n + 1, 'it was asked once already')
+    await enter()
+  }
+})
+
 test('what is erased changed: its button is another one, and the press waits again', async () => {
   await gone()
   await w.click('Delete this copy')
@@ -273,7 +293,7 @@ test('what is erased changed: its button is another one, and the press waits aga
 
 test('a recovery code that was not saved is over the copy that goes, and over its question', async () => {
   const code = notice({ kind: 'recovery_code', id: 'recovery_code', text: NOTICE.created, act: 'saved', code: 'R-1' })
-  const show = () => out({ screen: 'gone', teamName: 'acme', notices: [code], gone: { how: 'unknown', by: null, at: null, erased: false, press: 'gone' } })
+  const show = () => out({ screen: 'gone', teamName: 'acme', notices: [code], gone: { how: 'unknown', by: null, at: null, copy: 'here', press: 'gone' } })
   await show()
   w.says('acme no longer exists on the server', NOTICE.created, 'R-1', 'I saved it')
   await w.click('Delete this copy')
@@ -319,7 +339,7 @@ test('the team was deleted: who did it, and what is gone from here only once it 
   const first = 'acme was deletedAna, an owner, deleted the team on 24 Dec, 14:10.'
   await gone({ how: 'deleted' })
   assert.equal(w.words(), first + 'Paste a code')
-  await gone({ how: 'deleted', erased: true })
+  await gone({ how: 'deleted', copy: 'gone' })
   assert.equal(w.words(), first + ' Its messages and keys were deleted from this computer.Paste a code')
   await w.click('Paste a code')
   assert.deepEqual(w.of('cc.erase'), [{ press: 'gone' }])

@@ -638,7 +638,7 @@ test('a team that was deleted: its copy goes by itself, and who deleted it is sa
   const a = await acme()
   const w = await member(a)
   await record(a, a.t.add('team-deleted', a.ana))
-  await until(async () => (await view(w)).gone?.erased)
+  await until(async () => (await view(w)).gone?.copy === 'gone')
   const v = await view(w)
   assert.deepEqual([v.screen, v.teamName, v.gone!.how, v.gone!.by, w.plugin.entering.inTeam()], ['gone', 'acme', 'deleted', 'Ana', false])
   assert.ok(Date.parse(v.gone!.at!) > 0)
@@ -691,8 +691,8 @@ test('a copy that is being erased, or was not: the page stays the one of before,
       first = asks<Did>(w, 'cc.erase', { press: (await view(w)).gone!.press })
     }
     await until(() => !w.plugin.team.state())
-    const is = async () => { const v = await view(w); return [v.screen, v.teamName, v.gone?.how, v.gone?.by, v.gone?.erased, v.inbox] }
-    const same = ['gone', 'acme', how, how === 'unknown' ? null : 'Ana', false, null]
+    const is = async () => { const v = await view(w); return [v.screen, v.teamName, v.gone?.how, v.gone?.by, v.gone?.copy, v.inbox] }
+    const same = ['gone', 'acme', how, how === 'unknown' ? null : 'Ana', 'going', null]
     assert.deepEqual(await is(), same, how + ', meanwhile')
     fail()
     await quiet()
@@ -720,7 +720,7 @@ test('an erase that failed ends by itself a minute later, and only a deleted tea
     await w.pass(60_000)
     await until(() => w.plugin.vault.state() === 'none')
     const v = await view(w)
-    assert.deepEqual([v.screen, v.gone?.erased], how === 'deleted' ? ['gone', true] : ['enter', undefined])
+    assert.deepEqual([v.screen, v.gone?.copy], how === 'deleted' ? ['gone', 'gone'] : ['enter', undefined])
     await endWorlds()
   }
 })
@@ -735,7 +735,7 @@ test('a key store that does not answer never says that it is locked over a team 
   await until(() => w.plugin.vault.state() === 'locked')
   await quiet()
   const v = await view(w)
-  assert.deepEqual([v.screen, v.gone?.how, v.gone?.erased], ['gone', 'deleted', false])
+  assert.deepEqual([v.screen, v.gone?.how, v.gone?.copy], ['gone', 'deleted', 'going'])
 })
 
 test('Delete this copy is asked about again when its turn comes: a team that is back is not erased', async () => {
@@ -782,7 +782,7 @@ test('a press about one team that is gone is never one about another, nor of ano
   await knownAgain(a, w)
   await until(async () => (await view(w)).screen === 'team')
   await record(a, a.t.add('team-deleted', a.ana))
-  await until(async () => (await view(w)).gone?.erased)
+  await until(async () => (await view(w)).gone?.copy === 'gone')
   const last = (await view(w)).gone!.press
   // Another team, with no press on that page: what was said of the first one goes
   const b = await acme('Cat')
@@ -791,7 +791,7 @@ test('a press about one team that is gone is never one about another, nor of ano
   assert.deepEqual([(await view(w)).screen, w.plugin.farewell()], ['team', null])
   assert.deepEqual(await asks(w, 'cc.erase', { press: last }), CHANGED)
   await record(b, b.t.add('team-deleted', b.ana))
-  await until(async () => (await view(w)).gone?.erased)
+  await until(async () => (await view(w)).gone?.copy === 'gone')
   assert.equal((await view(w)).gone!.by, 'Cat')
   assert.deepEqual(await asks(w, 'cc.erase', { press: last }), CHANGED)
 })
@@ -800,7 +800,7 @@ test('who enters after a team was deleted is told how that went, and not of the 
   const a = await acme()
   const w = await member(a)
   await record(a, a.t.add('team-deleted', a.ana))
-  await until(async () => (await view(w)).gone?.erased)
+  await until(async () => (await view(w)).gone?.copy === 'gone')
   await assert.rejects(w.plugin.join({ code: 'no', name: 'Ben', label: 'Computer 1' }))
   assert.deepEqual([(await view(w)).screen, w.plugin.farewell()], ['enter', null])
 })

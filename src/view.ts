@@ -59,7 +59,7 @@ export type TeamView = {
   invites: { id: string; kind: 'member' | 'machine'; person: Who | null; until: string; code: string | null; press: Press }[]
   press: { invite: Press; addComputer: Press; recovery: Press; retention: Press; deleteTeam: Press }
 }
-export type GoneView = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null; /** What was here is gone too */ erased: boolean; press: Press }
+export type GoneView = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null; /** What was here: still, being erased (or it was not), or no more */ copy: 'here' | 'going' | 'gone'; press: Press }
 export type SetupView = {
   state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string; folder: boolean }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null; press: Press
 }
@@ -129,8 +129,8 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   // Everything that a button stands on is read at one moment, before anything is waited for
   const setup = setupView(p, look)
   const last = p.farewell()
-  const gone = screen !== 'gone' ? null : last ? { how: last.how, by: last.by && called({ id: '', ...last.by }), at: last.at, erased: last.erased }
-    : ((g) => g && { ...g, by: g.by === null ? null : called(who(g.by)), erased: false })(p.team.gone())
+  const gone = screen !== 'gone' ? null : last ? { how: last.how, by: last.by && called({ id: '', ...last.by }), at: last.at, copy: last.erased ? 'gone' as const : 'going' as const }
+    : ((g) => g && { ...g, by: g.by === null ? null : called(who(g.by)), copy: 'here' as const })(p.team.gone())
   const says: Partial<Record<Screen, string>> = { closed: NOTICE.closed, locked: NOTICE.locked }
   // The code that opens the team again if it comes back, before its copy goes. It is not said to be ready then.
   const code = () => noticesOf(p).filter((n) => n.kind === 'recovery_code').map((n) => ({ ...n, title: null }))
