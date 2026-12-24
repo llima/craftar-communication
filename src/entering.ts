@@ -12,7 +12,7 @@ import { StoreFailed } from './host'
 import { newRecovery, type Recovery } from './recovery'
 import type { Blob, Store } from './store'
 import { NotSent, type Team } from './team'
-import type { Secret, Vault } from './vault'
+import type { Vault } from './vault'
 
 type Machine = { id: string; label: string }
 /** `tried`: its record may have reached the service */
@@ -252,12 +252,14 @@ export class Entering {
     this.why = null
     this.failures = 0
     try {
-      const mine = { team, machine: { id: m.id, ...m.seeds }, keys: keys.map(toB64) }
+      const mine = { team, machine: { id: m.id, ...m.seeds } }
       if (this.vault.state() === 'none') {
-        await this.vault.create({ v: 1, storage: toB64(this.random(32)), ...mine, team: null, keys: [] })
+        await this.vault.create({ v: 1, storage: toB64(this.random(32)), ...mine, team: null })
         await this.store.open()
+        this.team.load()
       }
       await this.blob.put(pending)
+      await this.team.keys.replace(keys.map(toB64))
       await first()
       await this.vault.keep((s) => ({ ...s, ...mine }))
       this.team.load()
@@ -296,7 +298,8 @@ export class Entering {
       this.over = false
       return
     }
-    await this.vault.keep((s) => ({ ...s, team: null, keys: [] }))
+    await this.vault.keep((s) => ({ ...s, team: null }))
+    await this.team.keys.replace([])
     for (const name of ['log', 'records', 'recovery', 'pending'] as const) await this.store.blob(name).put(null)
     this.refusal = null
     this.over = false
@@ -469,22 +472,9 @@ export class Entering {
   /** Every key that the recovery code opens. The newest epoch's comes first, and each earlier one fills what it lacks. */
   private async oldKeys(recovery: string): Promise<(Bytes | null)[]> {
     const { first20 } = readRecovery(recovery)
-    const { team, epochs, seq } = this.team.state() as LogState
+    const { team, epochs } = this.team.state() as LogState
     const found: Epoch[] = []
-    for (let after = 0; after < seq; ) {
-      const { records } = await this.connection.ask({ type: 'log', after }, 'records')
-      let last = after
-      for (const r of records) {
-        const { record, hash } = await readRecord(r)
-        if (record.seq > seq) break
-        // The very ones that were verified
-        if (record.seq !== last + 1 || hash !== this.team.hashAt(record.seq)) throw new ServiceError('lost')
-        last = record.seq
-        if ('epoch' in record && record.epoch) found.push({ ...record.epoch, wraps: [] })
-      }
-      if (last === after) throw new ServiceError('lost')
-      after = last
-    }
+    for await (const epoch of this.team.past()) found.push({ ...epoch, wraps: [] })
     const checks = epochs.map((e) => e.check)
     const keys: (Bytes | null)[] = checks.map(() => null)
     for (const e of found.reverse()) {
@@ -508,7 +498,7 @@ export class Entering {
       const keys = await this.opened(c, wrap, state, invite.epoch)
       if (keys) await this.keepKeys(keys)
     }
-    const held = this.vault.secret().keys
+    const held = this.team.keys.all()
     // The epoch it entered in came by the invitation alone, and a later one by its own record
     const whole = !invite || !!held[invite.epoch - 1]
     this.keysMissing = !whole && !held[state.epochs.length - 1]
@@ -531,11 +521,7 @@ export class Entering {
   }
 
   /** Each was tested against its epoch's check */
-  private async keepKeys(keys: (Bytes | null)[]): Promise<void> {
-    const mine = this.vault.secret().keys
-    if (keys.every((k, i) => !k || mine[i])) return
-    await this.vault.keep((s: Secret) => ({
-      ...s, keys: Array.from({ length: Math.max(s.keys.length, keys.length) }, (_, i) => s.keys[i] ?? (keys[i] ? toB64(keys[i] as Bytes) : null)),
-    }))
+  private keepKeys(keys: (Bytes | null)[]): Promise<void> {
+    return this.team.keys.add(keys.map((k) => k && toB64(k)))
   }
 }

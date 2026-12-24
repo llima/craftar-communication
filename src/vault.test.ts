@@ -15,7 +15,7 @@ function lateWrite() {
 }
 
 const seed = () => toB64(randomBytes(32))
-const secret = (team: string | null = null): Secret => ({ v: 1, team, machine: { id: 'm1', sign: seed(), box: seed() }, keys: [seed(), null], storage: seed() })
+const secret = (team: string | null = null): Secret => ({ v: 1, team, machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
 const make = (f = fakeSecrets()) => ({ f, vault: new Vault(f.api, f.protection) })
 const FAILED = (e: unknown) => e instanceof StoreFailed && !String(e).includes('MARKER')
 
@@ -43,7 +43,7 @@ test('what the state is, for each answer of the key store: a team is never taken
 
 test('a secret with any part of it wrong is not one', async () => {
   const s = secret('t1')
-  for (const wrong of [{ v: 2 }, { team: 3 }, { machine: { ...s.machine, sign: 'AA' } }, { machine: { ...s.machine, id: '' } }, { machine: null }, { keys: ['AA'] }, { keys: {} }, { storage: null }]) {
+  for (const wrong of [{ v: 2 }, { team: 3 }, { machine: { ...s.machine, sign: 'AA' } }, { machine: { ...s.machine, id: '' } }, { machine: null }, { storage: null }]) {
     const { f, vault } = make()
     f.w.reads = JSON.stringify({ ...s, ...wrong })
     assert.equal(await vault.open(true), 'locked', JSON.stringify(wrong))
@@ -89,14 +89,10 @@ test('a store that gives back another value: not created, nothing deleted, and T
   assert.equal(await new Vault(f.api, f.protection).open(false), 'locked')
 })
 
-test('a new team key is kept only once it was read back, and a store that stops loses nothing', async () => {
+test('a change is kept only once it was read back, and a store that stops loses nothing', async () => {
   const { f, vault } = make()
   await vault.open(false)
   await vault.create(secret('t1'))
-  const before = vault.secret()
-  const key = seed()
-  await vault.keep((s) => ({ ...s, keys: [...s.keys, key] }))
-  assert.deepEqual(vault.secret().keys, [...before.keys, key])
   f.w.reads = 'another'
   await assert.rejects(vault.keep((s) => ({ ...s, team: 't2' })), FAILED)
   assert.equal(vault.state(), 'locked')
@@ -119,16 +115,15 @@ test('a new team key is kept only once it was read back, and a store that stops 
 test('two changes at once are both kept', async () => {
   const { vault } = make()
   await vault.open(false)
-  await vault.create({ ...secret('t1'), keys: [] })
-  const [a, b] = [seed(), seed()]
-  await Promise.all([a, b].map((k) => vault.keep((s) => ({ ...s, keys: [...s.keys, k] }))))
-  assert.deepEqual(vault.secret().keys, [a, b])
+  await vault.create(secret('t1'))
+  await Promise.all(['a', 'b'].map((k) => vault.keep((s) => ({ ...s, team: s.team + k }))))
+  assert.equal(vault.secret().team, 't1ab')
 })
 
 test('a secret too large for the store is refused before it is written', async () => {
   const { f, vault } = make()
   await vault.open(false)
-  await assert.rejects(vault.create({ ...secret(), keys: Array(1_400).fill(seed()) }), FAILED)
+  await assert.rejects(vault.create(secret('t'.repeat(65_000))), FAILED)
   assert.equal(f.w.writes, 0)
 })
 
@@ -227,7 +222,7 @@ test('an erase that erased nothing is not one, the storage key never changes, an
   await vault.open(false)
   await vault.create(secret('t1'))
   await assert.rejects(vault.keep((s) => ({ ...s, storage: seed() })), FAILED)
-  assert.throws(() => vault.secret().keys.push('x'), TypeError)
+  assert.throws(() => { (vault.secret() as Secret).team = 'x' }, TypeError)
   assert.throws(() => { vault.secret().machine.id = 'x' }, TypeError)
   f.w.reads = f.w.data.get('machine')
   await assert.rejects(vault.erase(), FAILED)
@@ -324,7 +319,7 @@ test('a secret of another one, found where a key could not be written, is not wr
   await vault.open(false)
   await vault.create(secret())
   f.w.fails = true
-  await assert.rejects(vault.keep((s) => ({ ...s, keys: [null] })), FAILED)
+  await assert.rejects(vault.keep((s) => ({ ...s, team: 't3' })), FAILED)
   f.w.fails = false
   const other = JSON.stringify(secret('t2'))
   f.w.data.set('machine', other)

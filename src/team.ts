@@ -7,8 +7,9 @@ import type { Bytes, Epoch, ErrorCode, LogRecord, LogState, SignedRecord, Wrap }
 import type { TeamClock } from './clock'
 import { ServiceError, type Connection, type Hello } from './connection'
 import { Queue, StoreFailed } from './host'
+import { Keys } from './keys'
 import type { Blob, Store } from './store'
-import type { Secret, Vault } from './vault'
+import type { Vault } from './vault'
 
 /** `bad_log`: what the service shows is shorter than what is held here, or another history, or holds a record nobody may make.
  * `unproved`: it says that this computer, or the team, is out, and shows no signed record of it. */
@@ -27,8 +28,8 @@ export class NotSent extends ServiceError {}
 
 /** What a message proved, by the computer that signed it */
 type Said = { kind: 'two_logs' | 'hidden_change'; machine: string; seq: number; hash: string }
-/** `bad`: by `seq`, the epochs whose key did not open here, until dismissed */
-type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[]; bad: number[] }
+/** `bad`: by `seq`, the epochs whose key did not open here. `read`: those of them that the person dismissed. */
+type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[]; bad: number[]; read: number[] }
 /** A retention that a longer one replaced at that time */
 export type Period = { days: number; to: string }
 /** `at`: when it came, by the service's time */
@@ -40,6 +41,8 @@ const KEPT_MS = 30 * 24 * 60 * 60_000
 const KEPT_ROOM = 1_000_000
 
 export class Team {
+  /** The team's, each tested against its epoch's check */
+  readonly keys: Keys
   private readonly vault: Vault
   private readonly ask: Connection['ask']
   private readonly clock: TeamClock
@@ -63,6 +66,7 @@ export class Team {
 
   constructor(p: { vault: Vault; store: Store; ask: Connection['ask']; clock: TeamClock; connected(): boolean }) {
     this.vault = p.vault
+    this.keys = new Keys(p)
     this.ask = p.ask
     this.clock = p.clock
     this.connected = p.connected
@@ -73,6 +77,7 @@ export class Team {
 
   /** Again after the store opened, or was erased */
   load(): void {
+    this.keys.load()
     this.held = this.log.get()
     this.records = this.recordsBlob.get() ?? []
     this.stop = null
@@ -97,8 +102,7 @@ export class Team {
   }
 
   key(epoch: number): Bytes | null {
-    const key = this.vault.secret().keys[epoch - 1]
-    return key ? fromB64(key) : null
+    return this.keys.get(epoch)
   }
 
   /** `person` is `null` until the log names this computer */
@@ -114,6 +118,8 @@ export class Team {
       this.same(from)
       this.head = Math.max(this.head ?? 0, head)
       await this.read(head)
+      // It is tried again with the next reading
+      if (!this.restoring()) await this.regain(from as string).catch(() => {})
     })
   }
 
@@ -196,7 +202,7 @@ export class Team {
     // Its key may have come another way
     const opens = (seq: number) => this.vault.state() === 'ready' && held.state.epochs.some((e) => e.seq === seq && this.key(e.number))
     // Whoever made it is told of also after another repaired it (Spec 68 section 5.1)
-    for (const seq of held.bad) if (seq !== bad && !opens(seq)) out.push({ kind: 'bad_key', person: by(seq), seq, repaired: true })
+    for (const seq of held.bad) if (seq !== bad && !held.read.includes(seq) && !opens(seq)) out.push({ kind: 'bad_key', person: by(seq), seq, repaired: true })
     for (const { kind, machine, seq, hash } of held.said) {
       const m = this.machine(machine)
       const here = held.hashes[seq - 1]
@@ -211,8 +217,8 @@ export class Team {
     return this.queue.run(async () => {
       if (!this.held) return
       const said = this.held.said.filter((s) => s.kind !== w.kind || s.seq !== w.seq || s.hash !== w.hash)
-      const bad = this.held.bad.filter((seq) => w.kind !== 'bad_key' || !w.repaired || seq !== w.seq)
-      if (said.length + bad.length < this.held.said.length + this.held.bad.length) await this.keep({ ...this.held, said, bad })
+      const read = w.kind === 'bad_key' && w.repaired && w.seq ? [...new Set([...this.held.read, w.seq])] : this.held.read
+      if (said.length !== this.held.said.length || read.length !== this.held.read.length) await this.keep({ ...this.held, said, read })
     })
   }
 
@@ -275,7 +281,7 @@ export class Team {
     // A key store that does not answer is nobody's fault
     if (this.vault.state() !== 'ready') return null
     const m = this.machine(this.id())
-    return m && m.to === null && epoch.seq >= m.from && !this.key(epoch.number) ? epoch.seq : null
+    return m && m.to === null && this.held?.bad.includes(epoch.seq) && !this.key(epoch.number) ? epoch.seq : null
   }
 
   private async writable(): Promise<LogState> {
@@ -392,30 +398,63 @@ export class Team {
     this.same(from)
     if (state && state.seq > this.seq()) {
       // First: a state that names a key which nobody has could not be read again
-      await this.keepKeys(secret, epochs)
+      await this.keepKeys(epochs)
       this.same(from)
-      await this.keep({ state, incarnation: from, hashes, changes, said: this.held?.said ?? [], periods, bad })
+      await this.keep({ state, incarnation: from, hashes, changes, said: this.held?.said ?? [], periods, bad, read: this.held?.read ?? [] })
     }
     await this.keepRecords(seen)
     return stop
   }
 
-  private async keepKeys(secret: Secret, epochs: { epoch: Epoch; key: Bytes | null }[]): Promise<void> {
-    const found = new Map<number, string>()
-    const wrong = new Map<number, string>()
+  private async keepKeys(epochs: { epoch: Epoch; key: Bytes | null }[]): Promise<void> {
+    const [found, wrong, held] = [[] as (string | null)[], [] as (string | null)[], this.keys.all()]
     for (const { epoch, key } of epochs) {
-      const had = secret.keys[epoch.number - 1]
-      if (key) found.set(epoch.number, toB64(key))
+      const had = held[epoch.number - 1]
+      if (key) found[epoch.number - 1] = toB64(key)
       // It may be here already, by an invitation or before a log that is read again
-      else if (had && (await keyCheck(fromB64(had), epoch.number)) !== epoch.check) wrong.set(epoch.number, had)
+      else if (had && (await keyCheck(fromB64(had), epoch.number)) !== epoch.check) wrong[epoch.number - 1] = had
     }
-    const last = Math.max(0, ...epochs.map((e) => e.epoch.number))
-    if (![...found].some(([n, key]) => secret.keys[n - 1] !== key) && !wrong.size) return
-    // Over what is there when it is written: other keys may have come meanwhile
-    await this.vault.keep((s) => {
-      const keys = Array.from({ length: Math.max(last, s.keys.length) }, (_, i) => found.get(i + 1) ?? (s.keys[i] === wrong.get(i + 1) ? null : s.keys[i] ?? null))
-      return { ...s, keys }
-    })
+    await this.keys.add(found, wrong)
+  }
+
+  /** The epochs since this computer came whose key is not here, though nobody made it wrong: the disk lost it, or has an earlier list */
+  private missing(): number[] {
+    const m = this.vault.state() === 'ready' ? this.machine(this.id()) : undefined
+    if (!m || !this.held) return []
+    const { state, bad } = this.held
+    return state.epochs.filter((e) => e.seq >= m.from && (m.to === null || e.seq < m.to) && !bad.includes(e.seq) && !this.key(e.number)).map((e) => e.number)
+  }
+
+  /** Their wraps are in the log. The keys from before this computer came were in its invitation alone. */
+  private async regain(from: string): Promise<void> {
+    const missing = this.missing()
+    if (!missing.length || !this.held) return
+    const { id, box } = this.vault.secret().machine
+    const own = await boxKey(fromB64(box))
+    const epochs: { epoch: Epoch; key: Bytes | null }[] = []
+    for await (const epoch of this.past()) {
+      if (missing.includes(epoch.number)) epochs.push({ epoch, key: await openEpoch(own, id, this.held.state.team, epoch) })
+    }
+    this.same(from)
+    await this.keepKeys(epochs)
+  }
+
+  /** The epochs of the log that is held, as the service shows them once more: the very ones that were verified, or it throws */
+  async *past(): AsyncGenerator<Epoch> {
+    const head = this.seq()
+    for (let after = 0; after < head; ) {
+      const { records } = await this.ask({ type: 'log', after }, 'records')
+      let last = after
+      for (const r of records) {
+        const { record, hash } = await readRecord(r)
+        if (record.seq > head) break
+        if (record.seq !== last + 1 || hash !== this.hashAt(record.seq)) throw new ServiceError('lost')
+        last = record.seq
+        if ('epoch' in record && record.epoch) yield record.epoch
+      }
+      if (last === after) throw new ServiceError('lost')
+      after = last
+    }
   }
 
   private async keep(held: Held): Promise<void> {

@@ -10,8 +10,6 @@ export type Secret = {
   team: string | null
   /** The two private keys, as seeds */
   machine: { id: string; sign: string; box: string }
-  /** The team's keys, the first one first */
-  keys: (string | null)[]
   /** The key of everything that the plugin stores */
   storage: string
 }
@@ -20,7 +18,7 @@ export type Secret = {
 export type VaultState = 'none' | 'ready' | 'locked' | 'missing'
 
 const NAME = 'machine'
-/** The store takes 65,536 */
+/** The store takes 65,536, and a secret has some 300 */
 const MOST = 60_000
 
 export class Vault {
@@ -76,7 +74,7 @@ export class Vault {
     })
   }
 
-  /** For a new team key, or to enter again: nobody is told of the change before it was read back */
+  /** To enter a team, or leave one: nobody is told of the change before it was read back */
   keep(change: (s: Secret) => Secret): Promise<void> {
     return this.queue.run(async () => {
       const before = this.secret()
@@ -110,11 +108,6 @@ export class Vault {
   /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca */
   stuck(): boolean {
     return !this.host.settled()
-  }
-
-  /** How many more keys of the team fit */
-  room(): number {
-    return Math.max(0, Math.floor((MOST - JSON.stringify(this.secret()).length) / 46))
   }
 
   secret(): Secret {
@@ -172,10 +165,8 @@ function readSecret(text: string | null): Secret | null {
     const s = JSON.parse(text ?? '')
     const key = (x: unknown) => fromB64(x, 32)
     if (s.v !== 1 || !(s.team === null || typeof s.team === 'string') || typeof s.machine.id !== 'string' || s.machine.id === '') return null
-    if (!Array.isArray(s.keys)) return null
-    for (const k of [s.machine.sign, s.machine.box, s.storage, ...s.keys.filter((x: unknown) => x !== null)]) key(k)
+    for (const k of [s.machine.sign, s.machine.box, s.storage]) key(k)
     Object.freeze(s.machine)
-    Object.freeze(s.keys)
     return Object.freeze(s)
   } catch {
     return null

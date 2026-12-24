@@ -371,16 +371,6 @@ test('while something waits it is tried by itself, less and less often, and neve
   assert.equal(p.timers.length, 0)
 })
 
-test('while the key store has little room only a removal starts an epoch', async () => {
-  const { cat, p } = await acme()
-  p.vault.room = () => 150
-  assert.equal(p.changes.nearlyFull(), true)
-  for (const act of ['recovery', 'repair'] as const) await assert.rejects(press(p, act), { why: 'full' })
-  await press(p, 'remove', cat.person)
-  p.vault.room = () => 1_000
-  assert.equal(p.changes.nearlyFull(), false)
-})
-
 test('with no key of the epoch in force nobody is invited', async () => {
   const { t, ana, s, p } = await acme()
   await p.mail.event(s.record(await t.rekey(ana, ana.id)))
@@ -466,7 +456,7 @@ test('the waits grow from a second to a minute, are as long as the service asks,
   const waits: number[] = []
   let due: (() => void)[] = []
   ;(p.changes as any).after = (ms: number, run: () => void) => { waits.push(ms); due.push(run) }
-  const go = async () => { const d = due; due = []; for (const f of d) f(); for (let n = 0; n < 200 && !due.length && p.changes.waiting(); n++) await soon(5) }
+  const go = async () => { const d = due; due = []; for (const f of d) f(); for (let n = 0; n < 200 && !due.length && (p.changes.waiting() || (p.changes as any).busy); n++) await soon(5) }
   s.before = async (f) => { if (f.type === 'append') throw new ServiceError('internal') }
   await press(p, 'invite')
   await p.changes.run()

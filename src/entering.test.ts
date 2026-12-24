@@ -41,7 +41,7 @@ function isIn(c: Computer, t: AcmeTeam | null, keys = t?.keys) {
 /** In no team, with nothing left of it */
 function isOut(c: Computer) {
   assert.deepEqual([c.entering.waiting(), c.entering.inTeam(), c.team.state(), c.recovery.pending(), c.door.who], [null, false, null, null, null])
-  for (const name of ['log', 'records', 'recovery', 'pending'] as const) assert.equal(c.store.blob(name).get(), null, name)
+  for (const name of ['log', 'keys', 'records', 'recovery', 'pending'] as const) assert.equal(c.store.blob(name).get(), null, name)
 }
 
 test('a team is made with one code, and its recovery code is shown until it was saved', async () => {
@@ -138,7 +138,7 @@ test('a new person joins, and reads from the first epoch on; the wrap goes only 
   const { id, code } = await invitation(g, ana)
   const joined = c.entering.join({ code, name: 'Cat', label: 'Computer 1' })
   let kept: (string | null)[] | null = null
-  g.before = async (f) => { if (f.type === 'keys-stored') kept = c.vault.secret().keys }
+  g.before = async (f) => { if (f.type === 'keys-stored') kept = (await c.again()).team.keys.all() }
   await c.run()
   assert.equal(await joined, 'in')
   isIn(c, t)
@@ -696,5 +696,28 @@ test('coming back is signed again in a new place only while all that it touches 
       assert.equal(x.entering.stopped(), what === 'her role' ? 'unauthenticated' : 'log_conflict', name)
       isOut(x)
     }
+  }
+})
+
+test('nothing leaves, and no wrap is given up, before the keys were read back from the disk', async () => {
+  for (const kind of ['create', 'join', 'recover'] as const) {
+    const { g, press } = await way(kind)
+    const c = await computer(g)
+    const real = c.data.set.bind(c.data)
+    c.data.set = ((k: string, v: string) => (k.startsWith('keys/') ? c.data : real(k, v))) as never
+    const asked: string[] = []
+    g.before = async (f) => void asked.push(f.type)
+    const p = ended(press(c))
+    await c.run(6)
+    assert.ok(!asked.includes(kind === 'join' ? 'keys-stored' : kind === 'create' ? '/v1/teams' : 'append'), kind)
+    c.data.set = real as never
+    if (c.entering.waiting() === null) {
+      assert.notEqual(p.how, 'in')
+      continue
+    }
+    await c.run()
+    const x = c.team.following() && !c.entering.waiting() ? c : await c.again()
+    if (x !== c) { await x.entering.resume(); await x.run() }
+    isIn(x, g.team())
   }
 })

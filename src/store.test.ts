@@ -17,7 +17,7 @@ async function setup(data = new Map<string, string>(), secrets = fakeSecrets()) 
   const said: string[] = []
   const store = new Store(disk.api, vault, (e) => said.push(e))
   if ((await vault.open((await store.look()) === 'sealed')) === 'none')
-    await vault.create({ v: 1, team: 't1', machine: { id: 'm1', sign: seed(), box: seed() }, keys: [], storage: seed() })
+    await vault.create({ v: 1, team: 't1', machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
   await store.open()
   return { disk: disk.w, data, secrets, vault, store, said, again: () => setup(data, secrets) }
 }
@@ -217,12 +217,21 @@ test('when what is not handed over fills it, a new one is not kept, and nothing 
   while (await s.store.messages.put(message(++n, 75_000), true)) assert.ok(n < 60)
   assert.equal(s.store.messages.newest().length, n - 1)
   assert.equal(s.store.size().full, true)
-  assert.equal(await s.store.messages.put(message(99, 75_000), false), false)
   const { store } = await s.again()
   await store.messages.unpin('m1')
   assert.equal(await store.messages.put(message(n, 75_000), true), true)
-  assert.equal(store.messages.get('m1'), null)
+  assert.equal(store.messages.newest().length, n, 'the one that may leave borrows the log\'s room')
   assert.equal(store.size().full, false)
+})
+
+test('one that may leave again borrows the log\'s room, and gives it back', async () => {
+  const s = await setup()
+  let n = 0
+  while (await s.store.messages.put(message(++n, 75_000), true)) assert.ok(n < 60)
+  assert.equal(await s.store.messages.put(message(99, 75_000), false), true)
+  assert.equal(await s.store.messages.put(message(98, 75_000), true), false)
+  for (const size of [600_000, 640_000, 680_000, 720_000]) if (s.store.messages.get('m99')) await s.store.blob('log').put('l'.repeat(size))
+  assert.deepEqual([s.store.messages.get('m99'), s.store.messages.newest().length], [null, n - 1])
 })
 
 test('the log, the ids and the tables take what they need first', async () => {
@@ -314,7 +323,7 @@ test('the cards before a team are kept in memory, and what Set up did is in clea
   assert.deepEqual(await store.setup.load(), record)
   assert.equal(await store.look(), 'nothing')
   await vault.open(false)
-  await vault.create({ v: 1, team: null, machine: { id: 'm1', sign: seed(), box: seed() }, keys: [], storage: seed() })
+  await vault.create({ v: 1, team: null, machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
   await store.open()
   assert.equal(store.cards.get().setup, true)
   await store.table('drafts').put('a', 1)
@@ -733,7 +742,7 @@ test('when long drafts take no more, a mark still can, and the log has its room'
   const drafts = s.store.table<string>('drafts')
   await assert.rejects(async () => { for (let i = 0; i < 60; i++) await drafts.put('d' + i, 'd'.repeat(33_000)) }, StoreFailed)
   const free = TOTAL_BYTES - 64 * 1024 - s.disk.used()
-  assert.ok(free > 400_000 + 2 * 128 * 1024 - 1_000, String(free))
+  assert.ok(free > 400_000 + 2 * 768 * 1024 - 1_000, String(free))
   await assert.rejects(drafts.put('more', 'd'.repeat(45_000)), StoreFailed)
   for (let i = 0; i < 20; i++) await drafts.put('mark' + i, 'm'.repeat(2_500))
 })
@@ -755,7 +764,7 @@ test('a team made after an erase that did not end is not erased by the next star
   await s.store.table('drafts').put('a', 1)
   s.disk.instead = (method, key) => (method === 'delete' && key === 'erasing' ? new HostSays('action_failed') : null)
   await assert.rejects(s.store.erase(() => s.vault.erase()), StoreFailed)
-  await assert.rejects(s.vault.create({ v: 1, team: 't2', machine: { id: 'm1', sign: seed(), box: seed() }, keys: [], storage: seed() }), StoreFailed)
+  await assert.rejects(s.vault.create({ v: 1, team: 't2', machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() }), StoreFailed)
 })
 
 test('a change made while the store opens again is newer than what it reads', async () => {

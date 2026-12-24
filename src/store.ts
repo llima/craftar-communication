@@ -12,7 +12,7 @@ import type { Recorded } from './setup'
 import type { Vault } from './vault'
 
 const TABLES = ['drafts', 'deliveries', 'outbox', 'aside', 'origins', 'returned'] as const
-const BLOBS = ['log', 'records', 'cursor', 'ids', 'refusals', 'clock', 'pending', 'change', 'recovery', 'notices', 'cards'] as const
+const BLOBS = ['log', 'keys', 'records', 'cursor', 'ids', 'refusals', 'clock', 'pending', 'change', 'recovery', 'notices', 'cards'] as const
 export type TableName = (typeof TABLES)[number]
 export type BlobName = Exclude<(typeof BLOBS)[number], 'cards'>
 
@@ -21,9 +21,9 @@ const PAGE = 180_000
 /** Orca's 5 MiB, less a margin for how it counts */
 const ALL = 5 * 1024 * 1024 - 64 * 1024
 const MESSAGES = 4 * 1024 * 1024
-/** What the team's log may still grow by when everything else has filled the room: about a thousand changes */
-const GROWS = 128 * 1024
-/** A mark on an item adds less: it may take half of that, so that a full computer can still hand over, set aside and send */
+/** What the team's log and its keys may still grow by when everything else has filled the room: some thousands of changes */
+const GROWS = 768 * 1024
+/** A mark on an item adds less: it may take half of that room, so that a full computer can still hand over, set aside and send */
 const SMALL = 4_096
 /** What the messages that may not leave let the person write: a few long drafts, or many short ones */
 const DRAFTS = 256 * 1024
@@ -136,7 +136,8 @@ export class Store {
 
   dismissLost(): Promise<void> {
     return this.disk.job(async () => {
-      for (const entry of [...this.disk.broken]) await this.disk.delete(entry)
+      // A key is no draft: what does not open stays for whoever can look at it
+      for (const entry of [...this.disk.broken]) if (!entry.startsWith('keys/')) await this.disk.delete(entry)
     })
   }
 
@@ -255,6 +256,8 @@ class Disk {
     // Counted even when it fails: it may be there
     this.sizes.set(entry, Math.max(weight(entry, value), this.sizes.get(entry) ?? 0))
     await this.host.write(() => this.storage.set(entry, value))
+    // Something leaves, or is given up, because a key is here
+    if (entry.startsWith('keys/') && (await this.host.read(() => this.storage.get(entry))) !== value) throw new StoreFailed()
     this.doubtful.delete(entry)
     this.sizes.set(entry, weight(entry, value))
     this.broken.delete(entry)
@@ -280,9 +283,9 @@ class Disk {
     return [...this.sizes.keys()].filter((e) => e.startsWith(name + '/'))
   }
 
-  /** For the team's log to be written again beside its earlier copy, once in each: no other entry takes it */
+  /** For the team's log, and its keys, to be written again beside their earlier copy, once in each: no other entry takes it */
   forLog(small = false): number {
-    return this.used('log', true) + (small ? GROWS : 2 * GROWS)
+    return this.used('log', true) + this.used('keys', true) + (small ? GROWS : 2 * GROWS)
   }
 
   used(name: string, its: boolean): number {
@@ -493,7 +496,7 @@ class Whole implements Blob<unknown> {
           const parts = cut(text)
           const next = { text, generation: ++this.generation, parts: parts.length }
           const entry = (i: number) => `${this.name}/${next.generation}/${i + 1}`
-          await this.disk.room(parts.reduce((n, part, i) => n + sealed(entry(i), utf8(part).length), sealed(head, 40)) + (this.name === 'log' ? 0 : this.disk.forLog(this.name !== 'records')))
+          await this.disk.room(parts.reduce((n, part, i) => n + sealed(entry(i), utf8(part).length), sealed(head, 40)) + (this.name === 'log' || this.name === 'keys' ? 0 : this.disk.forLog(this.name !== 'records')))
           try {
             for (const [i, part] of parts.entries()) await this.disk.set(entry(i), part)
             await this.disk.set(head, headText(next))

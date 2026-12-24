@@ -21,8 +21,8 @@ export type Act =
   | 'invite' | 'computer' | 'cancel' | 'owner' | 'member' | 'remove' | 'turn-off' | 'recovery' | 'repair' | 'retention' | 'delete-team' | 'delete-message'
 /** `seen`: what `view` gave when the button was drawn */
 export type Press = { act: Act; target: string | null; seen: string; days?: number | null }
-/** `busy`: another change is not done yet. `full`: the key store keeps its room for removals. */
-export type No = 'changed' | 'owner' | 'busy' | 'full' | 'no_key'
+/** `busy`: another change is not done yet. */
+export type No = 'changed' | 'owner' | 'busy' | 'no_key'
 export class Stopped extends Error {
   readonly why: No
   constructor(why: No) {
@@ -44,8 +44,6 @@ type Made = { type: string; fields: object; wrap?: Wrap; code?: Omit<InviteCode,
 
 const MINUTE = 60_000
 const TWO_DAYS = 48 * 60 * MINUTE
-/** Epochs that only a removal may use */
-const RESERVE = 200
 
 export class Changes {
   private readonly team: Team
@@ -193,11 +191,6 @@ export class Changes {
     return Object.fromEntries(machines.filter((m) => known.has(m.id)).map((m) => [m.id, m.lastSeen]))
   }
 
-  /** The key store holds each epoch's key for ever. Said before it is full. */
-  nearlyFull(): boolean {
-    return this.vault.state() === 'ready' && this.vault.room() < RESERVE
-  }
-
   // Pressing
 
   private async pressRecord(p: Press): Promise<{ done: boolean; invite: string | null }> {
@@ -286,7 +279,6 @@ export class Changes {
         return this.newEpoch(s, 'remove', { persons: [], machines: [target] }, false)
       case 'recovery':
       case 'repair':
-        if (this.nearlyFull()) throw new Stopped('full')
         return this.newEpoch(s, 'rekey', {}, p.act === 'recovery')
       case 'retention': {
         const { days } = p
