@@ -813,14 +813,16 @@ test('cut while the record is made: the press ends, and the next one works with 
 })
 
 test('its own key refused for no reason of the log: the press ends, and it goes on trying', async () => {
-  for (const why of ['forbidden', 'unsupported_version', 'limit_reached'] as const) for (const kind of ['create', 'join', 'recover'] as const) {
+  for (const why of ['forbidden', 'unsupported_version', 'limit_reached'] as const) for (const kind of ['create', 'join', 'recover'] as const) for (const lost of [false, true]) {
     const { g, press } = await way(kind)
     const c = await computer(g)
     let times = 3
     g.before = async (f) => { if (f.type === 'auth' && g.logins.at(-1) === 'machine' && times-- > 0) throw new ServiceError(why) }
+    // Its record is there, and this computer was not told
+    if (lost) fails(g, 'after', kind === 'create' ? '/v1/teams' : 'append', 'lost')
     const p = ended(press(c))
     await c.run(30)
-    assert.equal(p.how, 'waiting', kind + why)
+    assert.equal(p.how, 'waiting', kind + why + lost)
     isIn(c, g.team())
   }
 })

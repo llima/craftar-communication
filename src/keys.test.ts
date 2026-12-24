@@ -145,7 +145,7 @@ test('what a whole part has stays on the disk until it was written in the list i
   const all = [seed(), seed()]
   s.log.checks = await checksOf(all)
   await s.keys.add(all)
-  s.data.set('keys/0', '"v1.AAAA"')
+  s.data.delete('keys/0')
   // A start whose disk takes nothing
   const disk = fakeStorage(new Map(s.data))
   disk.w.instead = (m) => (m === 'set' ? new HostSays('action_failed') : null)
@@ -155,6 +155,7 @@ test('what a whole part has stays on the disk until it was written in the list i
   await assert.rejects(keys.add([]), StoreFailed)
   await store.table('drafts').put('a', 1).catch(() => {})
   assert.equal(keys.get(1), null)
+  assert.ok([...disk.w.data.keys()].some((k) => /^keys\/\d+\/1$/.test(k)), 'a stop now loses nothing')
   disk.w.instead = () => null
   await keys.add([])
   assert.deepEqual(keys.all(), all)
