@@ -297,25 +297,26 @@ test('two presses at once are one', async () => {
   assert.deepEqual([both, appends(s).length], [['done', 'busy'], 1])
 })
 
+const who = (p: { changes: { cancelled(): { kind: string; person: string | null }[] } }) => p.changes.cancelled().map(({ kind, person }) => ({ kind, person }))
 test('the invitations that an epoch of mine cancelled are told until dismissed; so are those that I made', async () => {
   const { t, ana, ben, cat, p } = await acme()
   await press(p, 'invite')
   await press(p, 'computer', ana.person)
-  assert.deepEqual(p.changes.cancelled(), [])
+  assert.deepEqual(who(p), [])
   await press(p, 'remove', cat.person)
   const told = [{ kind: 'member', person: null }, { kind: 'machine', person: ana.person }]
-  assert.deepEqual([p.changes.cancelled(), (await p.again()).changes.cancelled()], [told, told])
+  assert.deepEqual([who(p), who(await p.again())], [told, told])
   await p.changes.dismissCancelled()
-  assert.deepEqual([p.changes.cancelled(), (await p.again()).changes.cancelled()], [[], []])
+  assert.deepEqual([who(p), who(await p.again())], [[], []])
   await press(p, 'owner', ben.person)
   await press(p, 'invite')
   learn(t, p)
   await t.rekey(ben)
   await p.team.catchUp()
   // Ana made it, Ben cancelled it, and Cat has no part in it
-  assert.deepEqual(p.changes.cancelled(), [{ kind: 'member', person: null }])
+  assert.deepEqual(who(p), [{ kind: 'member', person: null }])
   await p.changes.dismissCancelled()
-  assert.deepEqual(p.changes.cancelled(), [])
+  assert.deepEqual(who(p), [])
   await press(p, 'invite')
   await press(p, 'recovery')
   assert.equal(p.changes.cancelled().length, 1)
@@ -438,7 +439,7 @@ test('an invitation that had expired was not cancelled, and a code that opens no
   await press(p, 'computer', ana.person)
   p.time.ms = 20 * 60_000
   await press(p, 'remove', cat.person)
-  assert.deepEqual(p.changes.cancelled(), [])
+  assert.deepEqual(who(p), [])
   const codes = () => p.store.blob<{ codes: unknown[] }>('change').get()?.codes.length ?? 0
   learn(t, p)
   answers(s, 'append', 'internal', 'clock')
@@ -644,7 +645,7 @@ test('whoever made an invitation is told that the epoch of another cancelled it;
   clock.now = now
   await t.rekey(ben)
   await p.team.catchUp()
-  assert.deepEqual(p.changes.cancelled(), [{ kind: 'member', person: null }])
+  assert.deepEqual(who(p), [{ kind: 'member', person: null }])
 })
 
 const tick = async (p: Plugin) => { for (const f of p.timers.splice(0)) f(); await soon(60) }
@@ -802,4 +803,17 @@ test('a deletion tried again, whose message is neither here nor at the service, 
   p.mail.remove = async () => { throw new ServiceError('not_found') }
   await p.changes.run()
   nothing(p)
+})
+
+test('a count that comes late stands for no other number of days', async () => {
+  const { p } = await acme()
+  const { ask } = p.changes as any
+  const late: Record<number, () => void> = {}
+  ;(p.changes as any).ask = (f: any, x: string) => (f.type === 'retention-preview' ? new Promise((r) => { late[f.days] = () => r({ type: 'count', n: 1, count: f.days }) }) : ask.call(p.changes, f, x))
+  const [first, last] = [p.changes.preview(90), p.changes.preview(60)]
+  late[60]()
+  await last
+  late[90]()
+  await first
+  assert.equal((p.changes as any).previewed, 60)
 })

@@ -72,6 +72,7 @@ export class Changes {
   private retryAfter = 0
   /** The period whose count was shown, for the next press only */
   private previewed: number | null = null
+  private asked = 0
   private counted: number | null = null
   /** What ended, and is still to be taken out of the disk. With a `why` it is told once it is. */
   private over: { why: Ended['why'] | null } | null = null
@@ -178,15 +179,15 @@ export class Changes {
     await this.change((k) => ({ ...k, codes: k.codes.filter((x) => x.invite !== invite) }))
   }
 
-  /** Invitations that an epoch cancelled, when this person made it or them */
-  cancelled(): { kind: 'member' | 'machine'; person: string | null }[] {
+  /** Invitations that an epoch cancelled, when this person made it or them. `seq`: the record that did. */
+  cancelled(): { kind: 'member' | 'machine'; person: string | null; seq: number }[] {
     const [s, me, from] = [this.team.state(), this.team.me().person, this.notices.get() ?? 0]
     if (!s) return []
     return s.invites.flatMap(({ state, epoch, expiresAt, kind, person, by: maker }) => {
       const next = s.epochs[epoch]
       if (state !== 'open' || !next || epoch < from) return []
       const by = this.team.changes().find((c) => c.seq === next.seq)
-      return by && (by.by === me || maker === me) && by.at < expiresAt ? [{ kind, person }] : []
+      return by && (by.by === me || maker === me) && by.at < expiresAt ? [{ kind, person, seq: next.seq }] : []
     })
   }
 
@@ -196,8 +197,9 @@ export class Changes {
 
   /** How many messages a period erases. A shorter one is taken only after this. */
   async preview(days: number): Promise<number> {
+    const mine = ++this.asked
     const { count } = await this.ask({ type: 'retention-preview', days }, 'count')
-    this.previewed = days
+    if (mine === this.asked) this.previewed = days
     return count
   }
 

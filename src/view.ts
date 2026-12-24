@@ -187,7 +187,7 @@ export function noticesOf(p: Plugin): Notice[] {
   }
   const cancelled = p.changes.cancelled()
   if (cancelled.length) {
-    const gone = code ? null : outBy((c) => ['remove', 'rekey', 'recover'].includes(c.type) || c.is === 'member')
+    const gone = code || new Set(cancelled.map((x) => x.seq)).size > 1 ? null : outBy((c) => cancelled.some((x) => x.seq === c.seq))
     add('invites_cancelled', (gone === null ? '' : NOTICE.removed(gone) + '. ') + NOTICE.cancelled(cancelled.length), { id: 'invites_cancelled ' + pressOf(JSON.stringify(cancelled)), act: 'dismiss' })
   }
   const pending = pendingText(state, p.changes.waiting(), who, p)

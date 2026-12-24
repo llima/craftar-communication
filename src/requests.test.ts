@@ -618,3 +618,18 @@ test('a second computer in Changes, and what Remove leaves is shown from the hom
   const removed = await asks<any>(w, 'cc.setup', { act: 'remove', seen })
   assert.deepEqual([removed.did, removed.kept], [{ ok: true }, ['~/' + BASE + '/craftar-message']])
 })
+
+test('the invitations that stopped working are told with the removal that stopped them, and no other', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await owner(a)
+  const [cora] = a.others
+  await a.t.join(a.ana, '', await newMachine(cora.person))
+  for (const r of a.t.records.slice(-2)) await record(a, Promise.resolve(r))
+  const of = async () => (await view(w)).team!.people.find((x) => x.who.id === cora.person)!
+  await until(async () => (await of()).computers.length === 2)
+  await act(w, 'invite', null, (await view(w)).team!.press.invite)
+  const c = (await of()).computers[1]
+  assert.deepEqual(await act(w, 'turn-off', c.id, c.press), { ok: true })
+  assert.deepEqual(await act(w, 'remove', cora.person, (await of()).press!.remove), { ok: true })
+  assert.equal((await view(w)).notices.find((n) => n.kind === 'invites_cancelled')?.text, '1 open invitation stopped working. Invite that person again.')
+})
