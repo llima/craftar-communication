@@ -1,7 +1,7 @@
 // Frames and event types
 
 import { Refused } from './refused'
-import { toB64, fromB64, utf8 } from './bytes'
+import { utf8 } from './bytes'
 import { checkTime, checkName } from './text'
 import { type SignedRecord } from './log'
 import { type Signed } from './signed'
@@ -59,60 +59,117 @@ export type ServerFrame =
     | { type: 'ok'; seq?: number; event?: number; receivedAt?: string }
   )
 
-function checkN(val: unknown, n: number | undefined): number {
-  if (typeof val !== 'number' || !Number.isInteger(val) || val < 1 || val > Number.MAX_SAFE_INTEGER) {
-    throw new Refused('invalid', 'n', n)
+// A whole number between min and max (inclusive)
+function checkWhole(val: unknown, min: number, max: number, where: string): number {
+  if (typeof val !== 'number' || !Number.isInteger(val) || val < min || val > max) {
+    throw new Refused('invalid', where)
   }
   return val
 }
 
-function checkAfter(val: unknown, n: number): number {
-  if (typeof val !== 'number' || !Number.isInteger(val) || val < 0) {
-    throw new Refused('invalid', 'after', n)
+// A base64url string of exactly the given byte length
+function checkId(val: unknown, bytes: number, where: string): string {
+  if (typeof val !== 'string') throw new Refused('invalid', where)
+  // base64url: 4 chars per 3 bytes; for lengths not divisible by 3, we have partial groups
+  const rem = bytes % 3
+  const expectedLen = Math.floor(bytes / 3) * 4 + (rem === 0 ? 0 : rem === 1 ? 2 : 3)
+  if (val.length !== expectedLen) throw new Refused('invalid', where)
+  // Check each character
+  for (let i = 0; i < val.length; i++) {
+    const c = val.charCodeAt(i)
+    const ok = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45 || c === 95
+    if (!ok) throw new Refused('invalid', where)
+  }
+  // Check spare bits in last character
+  if (rem === 1) {
+    const lastVal = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'.indexOf(val[val.length - 1])
+    if ((lastVal & 0x0f) !== 0) throw new Refused('invalid', where)
+  } else if (rem === 2) {
+    const lastVal = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'.indexOf(val[val.length - 1])
+    if ((lastVal & 0x03) !== 0) throw new Refused('invalid', where)
   }
   return val
 }
 
-function checkSignedObject(val: unknown, n: number | undefined): Signed {
-  if (val === null || typeof val !== 'object' || Array.isArray(val)) throw new Refused('invalid', 'signed', n)
-  const obj = val as Record<string, unknown>
-  if (typeof obj['payload'] !== 'string') throw new Refused('invalid', 'payload', n)
-  if (typeof obj['sig'] !== 'string') throw new Refused('invalid', 'sig', n)
-  try { fromB64(obj['sig'], 64) } catch { throw new Refused('invalid', 'sig', n) }
-  const result: Record<string, unknown> = { payload: obj['payload'], sig: obj['sig'] }
-  for (const key of Object.keys(obj)) {
-    if (key !== 'payload' && key !== 'sig') {
-      result[key] = obj[key]
-    }
-  }
-  return result as unknown as Signed
-}
-
-function checkRecord(val: unknown, n: number | undefined): SignedRecord {
-  if (val === null || typeof val !== 'object' || Array.isArray(val)) throw new Refused('invalid', 'record', n)
-  const obj = val as Record<string, unknown>
-  if (typeof obj['payload'] !== 'string') throw new Refused('invalid', 'payload', n)
-  if (typeof obj['sig'] !== 'string') throw new Refused('invalid', 'sig', n)
-  try { fromB64(obj['sig'], 64) } catch { throw new Refused('invalid', 'sig', n) }
-  const result: SignedRecord = { payload: obj['payload'], sig: obj['sig'] }
-  if (Object.hasOwn(obj, 'machineSig')) {
-    if (typeof obj['machineSig'] !== 'string') throw new Refused('invalid', 'machineSig', n)
-    try { fromB64(obj['machineSig'], 64) } catch { throw new Refused('invalid', 'machineSig', n) }
-    result.machineSig = obj['machineSig']
+// Read each item with the given function
+function checkList<T>(val: unknown, read: (item: unknown) => T, where: string): T[] {
+  if (!Array.isArray(val)) throw new Refused('invalid', where)
+  const result: T[] = []
+  for (const item of val) {
+    result.push(read(item))
   }
   return result
 }
 
-function checkWrap(val: unknown, n: number | undefined): Wrap {
-  if (val === null || typeof val !== 'object' || Array.isArray(val)) throw new Refused('invalid', 'wrap', n)
+// Return the value if present, or undefined if absent
+function checkOptional<T>(obj: Record<string, unknown>, key: string, read: (val: unknown) => T): T | undefined {
+  if (!Object.hasOwn(obj, key)) return undefined
+  return read(obj[key])
+}
+
+// A signed object: payload and sig are strings, the object passes through unchanged
+function checkSigned(val: unknown, where: string): Signed {
+  if (val === null || typeof val !== 'object' || Array.isArray(val)) throw new Refused('invalid', where)
   const obj = val as Record<string, unknown>
-  if (typeof obj['nonce'] !== 'string') throw new Refused('invalid', 'wrap.nonce', n)
-  if (typeof obj['ct'] !== 'string') throw new Refused('invalid', 'wrap.ct', n)
-  try { fromB64(obj['nonce'], 12) } catch { throw new Refused('invalid', 'wrap.nonce', n) }
-  let ctBytes: Uint8Array
-  try { ctBytes = fromB64(obj['ct']) } catch { throw new Refused('invalid', 'wrap.ct', n) }
-  if (ctBytes.length > WRAP_BYTES) throw new Refused('too_large', 'wrap.ct', n)
-  return { nonce: obj['nonce'], ct: obj['ct'] }
+  if (typeof obj['payload'] !== 'string') throw new Refused('invalid', 'payload')
+  if (typeof obj['sig'] !== 'string') throw new Refused('invalid', 'sig')
+  checkId(obj['sig'], 64, 'sig')
+  return obj as unknown as Signed
+}
+
+// A record: payload and sig are strings, machineSig if present is a string
+function checkRecord(val: unknown, where: string): SignedRecord {
+  if (val === null || typeof val !== 'object' || Array.isArray(val)) throw new Refused('invalid', where)
+  const obj = val as Record<string, unknown>
+  if (typeof obj['payload'] !== 'string') throw new Refused('invalid', 'payload')
+  if (typeof obj['sig'] !== 'string') throw new Refused('invalid', 'sig')
+  checkId(obj['sig'], 64, 'sig')
+  if (Object.hasOwn(obj, 'machineSig')) {
+    if (typeof obj['machineSig'] !== 'string') throw new Refused('invalid', 'machineSig')
+    checkId(obj['machineSig'], 64, 'machineSig')
+  }
+  return obj as unknown as SignedRecord
+}
+
+// A wrap for an invitation or ready
+function checkWrap(val: unknown, where: string): Wrap {
+  if (val === null || typeof val !== 'object' || Array.isArray(val)) throw new Refused('invalid', where)
+  const obj = val as Record<string, unknown>
+  if (typeof obj['nonce'] !== 'string') throw new Refused('invalid', where + '.nonce')
+  if (typeof obj['ct'] !== 'string') throw new Refused('invalid', where + '.ct')
+  checkId(obj['nonce'], 12, where + '.nonce')
+  // ct length check: base64url encoded length
+  const ctLen = obj['ct'].length
+  // decode length from base64 length: (n * 3) / 4, accounting for padding absence
+  const rem = ctLen % 4
+  const fullGroups = Math.floor(ctLen / 4)
+  let ctBytes = fullGroups * 3
+  if (rem === 2) ctBytes += 1
+  else if (rem === 3) ctBytes += 2
+  else if (rem === 1) throw new Refused('invalid', where + '.ct')
+  // validate characters
+  for (let i = 0; i < ctLen; i++) {
+    const c = (obj['ct'] as string).charCodeAt(i)
+    const ok = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45 || c === 95
+    if (!ok) throw new Refused('invalid', where + '.ct')
+  }
+  if (ctBytes > WRAP_BYTES) throw new Refused('too_large', where + '.ct')
+  return { nonce: obj['nonce'] as string, ct: obj['ct'] as string }
+}
+
+// Check that more is exactly true or false
+function checkMore(val: unknown, where: string): boolean {
+  if (val !== true && val !== false) throw new Refused('invalid', where)
+  return val
+}
+
+// Check versions array: at least one whole number >= 1
+function checkVersions(val: unknown, where: string): number[] {
+  if (!Array.isArray(val) || val.length === 0) throw new Refused('invalid', where)
+  for (const v of val) {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw new Refused('invalid', where)
+  }
+  return val as number[]
 }
 
 const CLIENT_TYPES: Record<string, true> = Object.create(null)
@@ -123,140 +180,128 @@ for (const t of ['auth', 'log', 'sync', 'append', 'keys-stored', 'machines', 'se
 export function readClientFrame(text: string): ClientFrame {
   const bytes = utf8(text)
   if (bytes.length > FRAME_BYTES) throw new Refused('too_large', 'frame')
-  
+
   let parsed: unknown
   try { parsed = JSON.parse(text) } catch { throw new Refused('invalid', 'json') }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Refused('invalid', 'frame')
   const obj = parsed as Record<string, unknown>
-  
+
   const type = obj['type']
-  if (typeof type !== 'string') throw new Refused('invalid', 'type', obj['n'] as number | undefined)
-  
+  if (typeof type !== 'string') {
+    // read n first to include it in the refusal
+    const rawN = obj['n']
+    if (typeof rawN === 'number' && Number.isInteger(rawN) && rawN >= 1 && rawN <= Number.MAX_SAFE_INTEGER) {
+      throw new Refused('invalid', 'type', rawN)
+    }
+    throw new Refused('invalid', 'type')
+  }
+
   if (type === 'auth') {
     if (typeof obj['payload'] !== 'string') throw new Refused('invalid', 'payload')
     if (typeof obj['sig'] !== 'string') throw new Refused('invalid', 'sig')
-    try { fromB64(obj['sig'], 64) } catch { throw new Refused('invalid', 'sig') }
+    checkId(obj['sig'], 64, 'sig')
     return { type: 'auth', payload: obj['payload'], sig: obj['sig'] }
   }
-  
-  const n = checkN(obj['n'], undefined)
-  
-  if (!Object.hasOwn(CLIENT_TYPES, type)) throw new Refused('invalid', 'type', n)
-  
-  switch (type) {
-    case 'log':
-    case 'sync': {
-      const after = checkAfter(obj['after'], n)
-      return { type, n, after }
-    }
-    case 'append': {
-      if (!Object.hasOwn(obj, 'record')) throw new Refused('invalid', 'record', n)
-      const record = checkRecord(obj['record'], n)
-      const result: ClientFrame = { type: 'append', n, record }
-      if (Object.hasOwn(obj, 'wrap')) {
-        const wrap = checkWrap(obj['wrap'], n)
-        ;(result as { wrap?: Wrap }).wrap = wrap
+
+  // All other types require n first
+  const n = checkWhole(obj['n'], 1, Number.MAX_SAFE_INTEGER, 'n')
+
+  // The rest is wrapped in a try/catch to add n to any Refused
+  try {
+    if (!Object.hasOwn(CLIENT_TYPES, type)) throw new Refused('invalid', 'type')
+
+    switch (type) {
+      case 'log':
+      case 'sync': {
+        const after = checkWhole(obj['after'], 0, Number.MAX_SAFE_INTEGER, 'after')
+        return { type, n, after }
       }
-      if (Object.hasOwn(obj, 'lost')) {
-        if (obj['lost'] !== true) throw new Refused('invalid', 'lost', n)
-        ;(result as { lost?: true }).lost = true
-      }
-      return result
-    }
-    case 'keys-stored':
-    case 'machines':
-      return { type, n }
-    case 'send': {
-      if (!Object.hasOwn(obj, 'message')) throw new Refused('invalid', 'message', n)
-      const message = checkSignedObject(obj['message'], n)
-      return { type: 'send', n, message }
-    }
-    case 'ack': {
-      if (!Object.hasOwn(obj, 'ids')) throw new Refused('invalid', 'ids', n)
-      if (!Array.isArray(obj['ids'])) throw new Refused('invalid', 'ids', n)
-      const ids: string[] = []
-      for (const id of obj['ids']) {
-        if (typeof id !== 'string') throw new Refused('invalid', 'ids', n)
-        try { fromB64(id, 16) } catch { throw new Refused('invalid', 'ids', n) }
-        ids.push(id)
-      }
-      return { type: 'ack', n, ids }
-    }
-    case 'history': {
-      const result: ClientFrame = { type: 'history', n }
-      if (Object.hasOwn(obj, 'conversation')) {
-        if (typeof obj['conversation'] !== 'string') throw new Refused('invalid', 'conversation', n)
-        try { fromB64(obj['conversation'], 16) } catch { throw new Refused('invalid', 'conversation', n) }
-        ;(result as { conversation?: string }).conversation = obj['conversation']
-      }
-      if (Object.hasOwn(obj, 'before')) {
-        if (typeof obj['before'] !== 'number' || !Number.isInteger(obj['before']) || obj['before'] < 1) {
-          throw new Refused('invalid', 'before', n)
+      case 'append': {
+        if (!Object.hasOwn(obj, 'record')) throw new Refused('invalid', 'record')
+        const record = checkRecord(obj['record'], 'record')
+        const result: ClientFrame = { type: 'append', n, record }
+        if (Object.hasOwn(obj, 'wrap')) {
+          (result as { wrap?: Wrap }).wrap = checkWrap(obj['wrap'], 'wrap')
         }
-        ;(result as { before?: number }).before = obj['before']
-      }
-      if (Object.hasOwn(obj, 'limit')) {
-        if (typeof obj['limit'] !== 'number' || !Number.isInteger(obj['limit']) || obj['limit'] < 1 || obj['limit'] > 50) {
-          throw new Refused('invalid', 'limit', n)
+        if (Object.hasOwn(obj, 'lost')) {
+          if (obj['lost'] !== true) throw new Refused('invalid', 'lost')
+          ;(result as { lost?: true }).lost = true
         }
-        ;(result as { limit?: number }).limit = obj['limit']
+        return result
       }
-      return result
-    }
-    case 'delete': {
-      if (!Object.hasOwn(obj, 'id')) throw new Refused('invalid', 'id', n)
-      if (typeof obj['id'] !== 'string') throw new Refused('invalid', 'id', n)
-      try { fromB64(obj['id'], 16) } catch { throw new Refused('invalid', 'id', n) }
-      return { type: 'delete', n, id: obj['id'] }
-    }
-    case 'retention-preview': {
-      if (!Object.hasOwn(obj, 'days')) throw new Refused('invalid', 'days', n)
-      const days = obj['days']
-      if (typeof days !== 'number' || !Number.isInteger(days) || days < RETENTION_MIN || days > RETENTION_MAX) {
-        throw new Refused('invalid', 'days', n)
+      case 'keys-stored':
+      case 'machines':
+        return { type, n }
+      case 'send': {
+        if (!Object.hasOwn(obj, 'message')) throw new Refused('invalid', 'message')
+        const message = checkSigned(obj['message'], 'message')
+        return { type: 'send', n, message }
       }
-      return { type: 'retention-preview', n, days }
+      case 'ack': {
+        if (!Object.hasOwn(obj, 'ids')) throw new Refused('invalid', 'ids')
+        const ids = checkList(obj['ids'], item => {
+          if (typeof item !== 'string') throw new Refused('invalid', 'ids')
+          return checkId(item, 16, 'ids')
+        }, 'ids')
+        return { type: 'ack', n, ids }
+      }
+      case 'history': {
+        const result: ClientFrame = { type: 'history', n }
+        const conversation = checkOptional(obj, 'conversation', v => checkId(v, 16, 'conversation'))
+        if (conversation !== undefined) (result as { conversation?: string }).conversation = conversation
+        const before = checkOptional(obj, 'before', v => checkWhole(v, 1, Number.MAX_SAFE_INTEGER, 'before'))
+        if (before !== undefined) (result as { before?: number }).before = before
+        const limit = checkOptional(obj, 'limit', v => checkWhole(v, 1, 50, 'limit'))
+        if (limit !== undefined) (result as { limit?: number }).limit = limit
+        return result
+      }
+      case 'delete': {
+        if (!Object.hasOwn(obj, 'id')) throw new Refused('invalid', 'id')
+        const id = checkId(obj['id'], 16, 'id')
+        return { type: 'delete', n, id }
+      }
+      case 'retention-preview': {
+        if (!Object.hasOwn(obj, 'days')) throw new Refused('invalid', 'days')
+        const days = checkWhole(obj['days'], RETENTION_MIN, RETENTION_MAX, 'days')
+        return { type: 'retention-preview', n, days }
+      }
+      default:
+        throw new Refused('invalid', 'type')
     }
-    default:
-      throw new Refused('invalid', 'type', n)
+  } catch (e) {
+    if (e instanceof Refused && e.n === undefined) {
+      throw new Refused(e.reason, e.where, n)
+    }
+    throw e
   }
 }
 
-function checkEventNumber(val: unknown, n?: number): number {
-  if (typeof val !== 'number' || !Number.isInteger(val) || val < 1) {
-    throw new Refused('invalid', 'event', n)
-  }
-  return val
-}
-
-function readTeamEvent(obj: Record<string, unknown>, n: number | undefined): TeamEvent {
-  const event = checkEventNumber(obj['event'], n)
+function readTeamEvent(obj: Record<string, unknown>): TeamEvent {
+  const event = checkWhole(obj['event'], 1, Number.MAX_SAFE_INTEGER, 'event')
   const kind = obj['kind']
-  if (typeof kind !== 'string') throw new Refused('invalid', 'kind', n)
-  
+  if (typeof kind !== 'string') throw new Refused('invalid', 'kind')
+
   switch (kind) {
     case 'record':
-      return { event, kind: 'record', record: checkRecord(obj['record'], n) }
+      return { event, kind: 'record', record: checkRecord(obj['record'], 'record') }
     case 'message': {
-      const message = checkSignedObject(obj['message'], n)
-      if (typeof obj['receivedAt'] !== 'string') throw new Refused('invalid', 'receivedAt', n)
+      const message = checkSigned(obj['message'], 'message')
+      if (typeof obj['receivedAt'] !== 'string') throw new Refused('invalid', 'receivedAt')
       checkTime(obj['receivedAt'])
       return { event, kind: 'message', message, receivedAt: obj['receivedAt'] }
     }
     case 'delivered': {
-      if (typeof obj['id'] !== 'string') throw new Refused('invalid', 'id', n)
-      try { fromB64(obj['id'], 16) } catch { throw new Refused('invalid', 'id', n) }
-      if (typeof obj['at'] !== 'string') throw new Refused('invalid', 'at', n)
+      const id = checkId(obj['id'], 16, 'id')
+      if (typeof obj['at'] !== 'string') throw new Refused('invalid', 'at')
       checkTime(obj['at'])
-      return { event, kind: 'delivered', id: obj['id'], at: obj['at'] }
+      return { event, kind: 'delivered', id, at: obj['at'] }
     }
     case 'deleted': {
-      if (typeof obj['id'] !== 'string') throw new Refused('invalid', 'id', n)
-      try { fromB64(obj['id'], 16) } catch { throw new Refused('invalid', 'id', n) }
-      return { event, kind: 'deleted', id: obj['id'] }
+      const id = checkId(obj['id'], 16, 'id')
+      return { event, kind: 'deleted', id }
     }
     default:
-      throw new Refused('invalid', 'kind', n)
+      throw new Refused('invalid', 'kind')
   }
 }
 
@@ -268,156 +313,168 @@ for (const t of ['hello', 'ready', 'event', 'error', 'records', 'events', 'messa
 export function readServerFrame(text: string): ServerFrame {
   const bytes = utf8(text)
   if (bytes.length > FRAME_BYTES) throw new Refused('too_large', 'frame')
-  
+
   let parsed: unknown
   try { parsed = JSON.parse(text) } catch { throw new Refused('invalid', 'json') }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Refused('invalid', 'frame')
   const obj = parsed as Record<string, unknown>
-  
+
   const type = obj['type']
   if (typeof type !== 'string' || !Object.hasOwn(SERVER_TYPES, type)) throw new Refused('invalid', 'type')
-  
+
   switch (type) {
     case 'hello': {
-      if (typeof obj['nonce'] !== 'string') throw new Refused('invalid', 'nonce')
-      try { fromB64(obj['nonce'], 32) } catch { throw new Refused('invalid', 'nonce') }
+      const nonce = checkId(obj['nonce'], 32, 'nonce')
       if (typeof obj['time'] !== 'string') throw new Refused('invalid', 'time')
       checkTime(obj['time'])
-      if (!Array.isArray(obj['versions']) || obj['versions'].length === 0) throw new Refused('invalid', 'versions')
-      for (const v of obj['versions']) {
-        if (typeof v !== 'number' || !Number.isInteger(v)) throw new Refused('invalid', 'versions')
-      }
-      if (typeof obj['incarnation'] !== 'string') throw new Refused('invalid', 'incarnation')
-      try { fromB64(obj['incarnation'], 16) } catch { throw new Refused('invalid', 'incarnation') }
-      return { type: 'hello', nonce: obj['nonce'], time: obj['time'], versions: obj['versions'] as number[], incarnation: obj['incarnation'] }
+      const versions = checkVersions(obj['versions'], 'versions')
+      const incarnation = checkId(obj['incarnation'], 16, 'incarnation')
+      return { type: 'hello', nonce, time: obj['time'], versions, incarnation }
     }
     case 'ready': {
-      if (typeof obj['seq'] !== 'number' || !Number.isInteger(obj['seq'])) throw new Refused('invalid', 'seq')
-      if (typeof obj['event'] !== 'number' || !Number.isInteger(obj['event'])) throw new Refused('invalid', 'event')
+      const seq = checkWhole(obj['seq'], 1, Number.MAX_SAFE_INTEGER, 'seq')
+      const event = checkWhole(obj['event'], 0, Number.MAX_SAFE_INTEGER, 'event')
       if (!Object.hasOwn(obj, 'wrap')) throw new Refused('invalid', 'wrap')
       let wrap: Wrap | null = null
       if (obj['wrap'] !== null) {
-        wrap = checkWrap(obj['wrap'], undefined)
+        wrap = checkWrap(obj['wrap'], 'wrap')
       }
-      return { type: 'ready', seq: obj['seq'], event: obj['event'], wrap }
+      return { type: 'ready', seq, event, wrap }
     }
     case 'event': {
-      const event = readTeamEvent(obj, undefined)
+      const event = readTeamEvent(obj)
       return { type: 'event', ...event }
     }
     case 'error': {
-      if (typeof obj['code'] !== 'string' || !Object.hasOwn(ERROR_CODES, obj['code'])) {
+      if (typeof obj['code'] !== 'string' || obj['code'] === '' || !Object.hasOwn(ERROR_CODES, obj['code'])) {
         throw new Refused('invalid', 'code')
       }
       const result: ServerFrame = { type: 'error', code: obj['code'] as ErrorCode }
       if (Object.hasOwn(obj, 'n')) {
-        ;(result as { n?: number }).n = obj['n'] as number
+        const errorN = checkWhole(obj['n'], 1, Number.MAX_SAFE_INTEGER, 'n')
+        ;(result as { n?: number }).n = errorN
       }
       if (Object.hasOwn(obj, 'retryAfter')) {
-        if (typeof obj['retryAfter'] !== 'number' || !Number.isInteger(obj['retryAfter']) || obj['retryAfter'] < 1) {
-          throw new Refused('invalid', 'retryAfter')
-        }
-        ;(result as { retryAfter?: number }).retryAfter = obj['retryAfter']
+        const retryAfter = checkWhole(obj['retryAfter'], 1, Number.MAX_SAFE_INTEGER, 'retryAfter')
+        ;(result as { retryAfter?: number }).retryAfter = retryAfter
       }
       if (Object.hasOwn(obj, 'versions')) {
-        if (!Array.isArray(obj['versions'])) throw new Refused('invalid', 'versions')
-        ;(result as { versions?: number[] }).versions = obj['versions'] as number[]
+        const versions = checkVersions(obj['versions'], 'versions')
+        ;(result as { versions?: number[] }).versions = versions
       }
       return result
     }
     case 'records': {
       if (!Object.hasOwn(obj, 'n')) throw new Refused('invalid', 'n')
-      const n = checkN(obj['n'], undefined)
-      if (!Array.isArray(obj['records'])) throw new Refused('invalid', 'records', n)
-      if (!Object.hasOwn(obj, 'more')) throw new Refused('invalid', 'more', n)
-      const records: SignedRecord[] = []
-      for (const r of obj['records']) {
-        records.push(checkRecord(r, n))
+      const n = checkWhole(obj['n'], 1, Number.MAX_SAFE_INTEGER, 'n')
+      try {
+        const records = checkList(obj['records'], r => checkRecord(r, 'records'), 'records')
+        const more = checkMore(obj['more'], 'more')
+        return { type: 'records', n, records, more }
+      } catch (e) {
+        if (e instanceof Refused && e.n === undefined) throw new Refused(e.reason, e.where, n)
+        throw e
       }
-      return { type: 'records', n, records, more: !!obj['more'] }
     }
     case 'events': {
       if (!Object.hasOwn(obj, 'n')) throw new Refused('invalid', 'n')
-      const n = checkN(obj['n'], undefined)
-      if (!Array.isArray(obj['events'])) throw new Refused('invalid', 'events', n)
-      if (typeof obj['upTo'] !== 'number' || !Number.isInteger(obj['upTo'])) throw new Refused('invalid', 'upTo', n)
-      if (!Object.hasOwn(obj, 'more')) throw new Refused('invalid', 'more', n)
-      const events: TeamEvent[] = []
-      for (const e of obj['events']) {
-        if (e === null || typeof e !== 'object' || Array.isArray(e)) throw new Refused('invalid', 'events', n)
-        events.push(readTeamEvent(e as Record<string, unknown>, n))
+      const n = checkWhole(obj['n'], 1, Number.MAX_SAFE_INTEGER, 'n')
+      try {
+        const events = checkList(obj['events'], e => {
+          if (e === null || typeof e !== 'object' || Array.isArray(e)) throw new Refused('invalid', 'events')
+          return readTeamEvent(e as Record<string, unknown>)
+        }, 'events')
+        const upTo = checkWhole(obj['upTo'], 0, Number.MAX_SAFE_INTEGER, 'upTo')
+        const more = checkMore(obj['more'], 'more')
+        return { type: 'events', n, events, upTo, more }
+      } catch (e) {
+        if (e instanceof Refused && e.n === undefined) throw new Refused(e.reason, e.where, n)
+        throw e
       }
-      return { type: 'events', n, events, upTo: obj['upTo'], more: !!obj['more'] }
     }
     case 'messages': {
       if (!Object.hasOwn(obj, 'n')) throw new Refused('invalid', 'n')
-      const n = checkN(obj['n'], undefined)
-      if (!Array.isArray(obj['messages'])) throw new Refused('invalid', 'messages', n)
-      if (!Object.hasOwn(obj, 'more')) throw new Refused('invalid', 'more', n)
-      const messages: HistoryItem[] = []
-      for (const m of obj['messages']) {
-        if (m === null || typeof m !== 'object' || Array.isArray(m)) throw new Refused('invalid', 'messages', n)
-        const item = m as Record<string, unknown>
-        const event = checkEventNumber(item['event'], n)
-        const message = checkSignedObject(item['message'], n)
-        if (typeof item['receivedAt'] !== 'string') throw new Refused('invalid', 'receivedAt', n)
-        checkTime(item['receivedAt'])
-        if (!Object.hasOwn(item, 'deliveredAt')) throw new Refused('invalid', 'deliveredAt', n)
-        let deliveredAt: string | null = null
-        if (item['deliveredAt'] !== null) {
-          if (typeof item['deliveredAt'] !== 'string') throw new Refused('invalid', 'deliveredAt', n)
-          checkTime(item['deliveredAt'])
-          deliveredAt = item['deliveredAt']
-        }
-        messages.push({ event, message, receivedAt: item['receivedAt'], deliveredAt })
+      const n = checkWhole(obj['n'], 1, Number.MAX_SAFE_INTEGER, 'n')
+      try {
+        const messages = checkList(obj['messages'], m => {
+          if (m === null || typeof m !== 'object' || Array.isArray(m)) throw new Refused('invalid', 'messages')
+          const item = m as Record<string, unknown>
+          const event = checkWhole(item['event'], 1, Number.MAX_SAFE_INTEGER, 'event')
+          const message = checkSigned(item['message'], 'message')
+          if (typeof item['receivedAt'] !== 'string') throw new Refused('invalid', 'receivedAt')
+          checkTime(item['receivedAt'])
+          if (!Object.hasOwn(item, 'deliveredAt')) throw new Refused('invalid', 'deliveredAt')
+          let deliveredAt: string | null = null
+          if (item['deliveredAt'] !== null) {
+            if (typeof item['deliveredAt'] !== 'string') throw new Refused('invalid', 'deliveredAt')
+            checkTime(item['deliveredAt'])
+            deliveredAt = item['deliveredAt']
+          }
+          return { event, message, receivedAt: item['receivedAt'], deliveredAt }
+        }, 'messages')
+        const more = checkMore(obj['more'], 'more')
+        return { type: 'messages', n, messages, more }
+      } catch (e) {
+        if (e instanceof Refused && e.n === undefined) throw new Refused(e.reason, e.where, n)
+        throw e
       }
-      return { type: 'messages', n, messages, more: !!obj['more'] }
     }
     case 'count': {
       if (!Object.hasOwn(obj, 'n')) throw new Refused('invalid', 'n')
-      const n = checkN(obj['n'], undefined)
-      if (typeof obj['count'] !== 'number' || !Number.isInteger(obj['count']) || obj['count'] < 0) {
-        throw new Refused('invalid', 'count', n)
+      const n = checkWhole(obj['n'], 1, Number.MAX_SAFE_INTEGER, 'n')
+      try {
+        const count = checkWhole(obj['count'], 0, Number.MAX_SAFE_INTEGER, 'count')
+        return { type: 'count', n, count }
+      } catch (e) {
+        if (e instanceof Refused && e.n === undefined) throw new Refused(e.reason, e.where, n)
+        throw e
       }
-      return { type: 'count', n, count: obj['count'] }
     }
     case 'machines': {
       if (!Object.hasOwn(obj, 'n')) throw new Refused('invalid', 'n')
-      const n = checkN(obj['n'], undefined)
-      if (!Array.isArray(obj['machines'])) throw new Refused('invalid', 'machines', n)
-      const machines: { id: string; label: string; lastSeen: string | null }[] = []
-      for (const m of obj['machines']) {
-        if (m === null || typeof m !== 'object' || Array.isArray(m)) throw new Refused('invalid', 'machines', n)
-        const item = m as Record<string, unknown>
-        if (typeof item['id'] !== 'string') throw new Refused('invalid', 'id', n)
-        try { fromB64(item['id'], 16) } catch { throw new Refused('invalid', 'id', n) }
-        if (typeof item['label'] !== 'string') throw new Refused('invalid', 'label', n)
-        checkName(item['label'])
-        if (!Object.hasOwn(item, 'lastSeen')) throw new Refused('invalid', 'lastSeen', n)
-        let lastSeen: string | null = null
-        if (item['lastSeen'] !== null) {
-          if (typeof item['lastSeen'] !== 'string') throw new Refused('invalid', 'lastSeen', n)
-          checkTime(item['lastSeen'])
-          lastSeen = item['lastSeen']
-        }
-        machines.push({ id: item['id'], label: item['label'], lastSeen })
+      const n = checkWhole(obj['n'], 1, Number.MAX_SAFE_INTEGER, 'n')
+      try {
+        const machines = checkList(obj['machines'], m => {
+          if (m === null || typeof m !== 'object' || Array.isArray(m)) throw new Refused('invalid', 'machines')
+          const item = m as Record<string, unknown>
+          const id = checkId(item['id'], 16, 'id')
+          if (typeof item['label'] !== 'string') throw new Refused('invalid', 'label')
+          checkName(item['label'])
+          if (!Object.hasOwn(item, 'lastSeen')) throw new Refused('invalid', 'lastSeen')
+          let lastSeen: string | null = null
+          if (item['lastSeen'] !== null) {
+            if (typeof item['lastSeen'] !== 'string') throw new Refused('invalid', 'lastSeen')
+            checkTime(item['lastSeen'])
+            lastSeen = item['lastSeen']
+          }
+          return { id, label: item['label'], lastSeen }
+        }, 'machines')
+        return { type: 'machines', n, machines }
+      } catch (e) {
+        if (e instanceof Refused && e.n === undefined) throw new Refused(e.reason, e.where, n)
+        throw e
       }
-      return { type: 'machines', n, machines }
     }
     case 'ok': {
       if (!Object.hasOwn(obj, 'n')) throw new Refused('invalid', 'n')
-      const n = checkN(obj['n'], undefined)
-      const result: ServerFrame = { type: 'ok', n }
-      if (Object.hasOwn(obj, 'seq')) {
-        ;(result as { seq?: number }).seq = obj['seq'] as number
+      const n = checkWhole(obj['n'], 1, Number.MAX_SAFE_INTEGER, 'n')
+      try {
+        const result: ServerFrame = { type: 'ok', n }
+        const seq = checkOptional(obj, 'seq', v => checkWhole(v, 1, Number.MAX_SAFE_INTEGER, 'seq'))
+        if (seq !== undefined) (result as { seq?: number }).seq = seq
+        const event = checkOptional(obj, 'event', v => checkWhole(v, 1, Number.MAX_SAFE_INTEGER, 'event'))
+        if (event !== undefined) (result as { event?: number }).event = event
+        const receivedAt = checkOptional(obj, 'receivedAt', v => {
+          if (typeof v !== 'string') throw new Refused('invalid', 'receivedAt')
+          checkTime(v)
+          return v
+        })
+        if (receivedAt !== undefined) (result as { receivedAt?: string }).receivedAt = receivedAt
+        return result
+      } catch (e) {
+        if (e instanceof Refused && e.n === undefined) throw new Refused(e.reason, e.where, n)
+        throw e
       }
-      if (Object.hasOwn(obj, 'event')) {
-        ;(result as { event?: number }).event = obj['event'] as number
-      }
-      if (Object.hasOwn(obj, 'receivedAt')) {
-        ;(result as { receivedAt?: string }).receivedAt = obj['receivedAt'] as string
-      }
-      return result
     }
     default:
       throw new Refused('invalid', 'type')

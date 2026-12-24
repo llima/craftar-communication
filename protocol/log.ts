@@ -65,7 +65,7 @@ export type LogRecord = GenesisRecord | InviteRecord | InviteRevokedRecord | Joi
 
 const TYPES_WITHOUT_EPOCH = new Set(['invite', 'invite-revoked', 'join', 'settings', 'team-deleted'])
 
-function checkRecoveryKeys(rk: unknown): RecoveryKeys {
+function parseRecoveryKeys(rk: unknown): RecoveryKeys {
   const obj = checkFields(rk, ['sign', 'box'], [])
   const sign = checkSignPub(obj['sign'])
   fromB64(obj['box'], 32)
@@ -168,14 +168,15 @@ async function signedBy(
   return { machine, person }
 }
 
-// Enter new recovery keys and add them to the state
-async function enterRecoveryKeys(
+// Check recovery keys: refuse if already used. Makes its own Set when the caller has none.
+async function checkRecoveryKeys(
   state: LogState,
   rk: RecoveryKeys,
-  newKeys: Set<string>
+  newKeys?: Set<string>
 ): Promise<void> {
-  checkNewKey(rk.sign, state.usedKeys, newKeys)
-  checkNewKey(rk.box, state.usedKeys, newKeys)
+  const keys = newKeys ?? new Set<string>()
+  checkNewKey(rk.sign, state.usedKeys, keys)
+  checkNewKey(rk.box, state.usedKeys, keys)
   await checkBoxPub(rk.box)
 }
 
@@ -235,7 +236,7 @@ function parseRecord(val: Record<string, unknown>, type: string, machineSig: unk
     case 'genesis': {
       const obj = checkFields(val, ['v', 'type', 'seq', 'at', 'by', 'teamName', 'person', 'machine', 'retentionDays', 'recoveryKeys', 'epoch'], [])
       if (obj['retentionDays'] !== 365) throw new Refused('invalid', 'retentionDays')
-      return { ...base, type: 'genesis', teamName: checkName(obj['teamName']), person: checkPersonRef(obj['person']), machine: checkMachineRef(obj['machine']), retentionDays: 365, recoveryKeys: checkRecoveryKeys(obj['recoveryKeys']), epoch: checkEpoch(obj['epoch']) }
+      return { ...base, type: 'genesis', teamName: checkName(obj['teamName']), person: checkPersonRef(obj['person']), machine: checkMachineRef(obj['machine']), retentionDays: 365, recoveryKeys: parseRecoveryKeys(obj['recoveryKeys']), epoch: checkEpoch(obj['epoch']) }
     }
     case 'invite': {
       const kind = val['kind']
@@ -274,7 +275,7 @@ function parseRecord(val: Record<string, unknown>, type: string, machineSig: unk
       fromB64(obj['team'], 32); fromB64(obj['prev'], 32); fromB64(obj['person'], 16)
       if (obj['role'] !== 'owner' && obj['role'] !== 'member') throw new Refused('invalid', 'role')
       const rec: RoleRecord = { ...base, type: 'role', team: obj['team'] as string, prev: obj['prev'] as string, person: obj['person'] as string, role: obj['role'] as 'owner' | 'member' }
-      if (hasEpoch) { rec.epoch = checkEpoch(obj['epoch']); rec.recoveryKeys = checkRecoveryKeys(obj['recoveryKeys']) }
+      if (hasEpoch) { rec.epoch = checkEpoch(obj['epoch']); rec.recoveryKeys = parseRecoveryKeys(obj['recoveryKeys']) }
       return rec
     }
     case 'remove': {
@@ -286,7 +287,7 @@ function parseRecord(val: Record<string, unknown>, type: string, machineSig: unk
       for (const p of obj['persons']) fromB64(p, 16)
       for (const m of obj['machines']) fromB64(m, 16)
       const rec: RemoveRecord = { ...base, type: 'remove', team: obj['team'] as string, prev: obj['prev'] as string, persons: obj['persons'] as string[], machines: obj['machines'] as string[], epoch: checkEpoch(obj['epoch']) }
-      if (hasRecovery) rec.recoveryKeys = checkRecoveryKeys(obj['recoveryKeys'])
+      if (hasRecovery) rec.recoveryKeys = parseRecoveryKeys(obj['recoveryKeys'])
       return rec
     }
     case 'rekey': {
@@ -294,7 +295,7 @@ function parseRecord(val: Record<string, unknown>, type: string, machineSig: unk
       const obj = checkFields(val, ['v', 'type', 'team', 'seq', 'prev', 'at', 'by', 'epoch'], hasRecovery ? ['recoveryKeys'] : [])
       fromB64(obj['team'], 32); fromB64(obj['prev'], 32)
       const rec: RekeyRecord = { ...base, type: 'rekey', team: obj['team'] as string, prev: obj['prev'] as string, epoch: checkEpoch(obj['epoch']) }
-      if (hasRecovery) rec.recoveryKeys = checkRecoveryKeys(obj['recoveryKeys'])
+      if (hasRecovery) rec.recoveryKeys = parseRecoveryKeys(obj['recoveryKeys'])
       return rec
     }
     case 'settings': {
@@ -311,7 +312,7 @@ function parseRecord(val: Record<string, unknown>, type: string, machineSig: unk
       fromB64(obj['team'], 32); fromB64(obj['prev'], 32); fromB64(obj['person'], 16)
       if (!Array.isArray(obj['machines'])) throw new Refused('invalid', 'machines')
       for (const m of obj['machines']) fromB64(m, 16)
-      return { ...base, type: 'recover', team: obj['team'] as string, prev: obj['prev'] as string, person: obj['person'] as string, machine: checkMachineRef(obj['machine']), machines: obj['machines'] as string[], recoveryKeys: checkRecoveryKeys(obj['recoveryKeys']), epoch: checkEpoch(obj['epoch']) }
+      return { ...base, type: 'recover', team: obj['team'] as string, prev: obj['prev'] as string, person: obj['person'] as string, machine: checkMachineRef(obj['machine']), machines: obj['machines'] as string[], recoveryKeys: parseRecoveryKeys(obj['recoveryKeys']), epoch: checkEpoch(obj['epoch']) }
     }
     case 'team-deleted': {
       const obj = checkFields(val, ['v', 'type', 'team', 'seq', 'prev', 'at', 'by'], [])
@@ -501,7 +502,7 @@ async function applyRole(state: LogState, record: RoleRecord, hash: string, sign
     const remaining = newState.machines.filter(m => isCurrent(m, seq - 1))
     checkEpochRules(state, record.epoch, remaining)
     const newKeys = new Set<string>()
-    await enterRecoveryKeys(state, record.recoveryKeys, newKeys)
+    await checkRecoveryKeys(state, record.recoveryKeys, newKeys)
     newState.recoveryKeys = record.recoveryKeys
     newState.usedKeys.push(record.recoveryKeys.sign, record.recoveryKeys.box)
     newState.epochs.push({ number: record.epoch.number, seq, check: record.epoch.check })
@@ -554,7 +555,7 @@ async function applyRemove(state: LogState, record: RemoveRecord, hash: string, 
   
   if (record.recoveryKeys) {
     const newKeys = new Set<string>()
-    await enterRecoveryKeys(state, record.recoveryKeys, newKeys)
+    await checkRecoveryKeys(state, record.recoveryKeys, newKeys)
     newState.recoveryKeys = record.recoveryKeys
     newState.usedKeys.push(record.recoveryKeys.sign, record.recoveryKeys.box)
   }
@@ -578,7 +579,7 @@ async function applyRekey(state: LogState, record: RekeyRecord, hash: string, si
   
   if (record.recoveryKeys) {
     const newKeys = new Set<string>()
-    await enterRecoveryKeys(state, record.recoveryKeys, newKeys)
+    await checkRecoveryKeys(state, record.recoveryKeys, newKeys)
     newState.recoveryKeys = record.recoveryKeys
     newState.usedKeys.push(record.recoveryKeys.sign, record.recoveryKeys.box)
   }
@@ -622,7 +623,7 @@ async function applyRecover(state: LogState, record: RecoverRecord, hash: string
   checkNewKey(record.machine.sign, state.usedKeys, newKeys)
   checkNewKey(record.machine.box, state.usedKeys, newKeys)
   await checkBoxPub(record.machine.box)
-  await enterRecoveryKeys(state, record.recoveryKeys, newKeys)
+  await checkRecoveryKeys(state, record.recoveryKeys, newKeys)
   
   const newState: LogState = {
     ...state, seq, hash,
