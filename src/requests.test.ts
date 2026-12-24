@@ -850,3 +850,43 @@ test('Delete this copy is not taken from a page of before while the key store is
   assert.deepEqual(await asks(w, 'cc.erase', { press }), CHANGED)
   assert.ok(secret.value)
 })
+
+for (const how of ['first', 'after it was set aside', 'after it was read'] as const) {
+  test(`handed over, ${how}, and not read: it is in To hand over again`, async () => {
+    const a = await acme()
+    const w = await member(a)
+    await setUp(w)
+    const m = await sends(a, w, { title: 'q', text: 'which?' })
+    const toHand = async () => (await view(w)).inbox!.toHand.some((x) => x.id === m.id)
+    await until(toHand)
+    const hand = async () => {
+      const { rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
+      return asks<Did>(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press })
+    }
+    const { deliveries } = w.plugin
+    if (how === 'after it was set aside') assert.deepEqual(await asks(w, 'cc.aside', { id: m.id }), { ok: true })
+    if (how === 'after it was read') {
+      await hand()
+      assert.equal(await deliveries.opened(deliveries.waiting(m.id)!.id), true)
+    }
+    assert.deepEqual(await hand(), { ok: true })
+    // Until it is read it leaves the disk for no other
+    assert.deepEqual([await toHand(), w.plugin.store.messages.pinned(m.id)], [false, true])
+    w.agents = [{ ...w.agents[0], session: 'other' }]
+    await deliveries.sweep()
+    assert.deepEqual([deliveries.of(m.id)?.cancelled, await toHand()], ['changed', true])
+  })
+}
+
+test('handed over again with no room for it: nothing goes to the agent, and it is said', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  const m = await sends(a, w, { title: 'q', text: 'which?' })
+  await until(() => w.plugin.mail.toHand().some((x) => x.id === m.id))
+  await asks(w, 'cc.aside', { id: m.id })
+  const { rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
+  w.plugin.store.messages.put = async () => false
+  assert.deepEqual(await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press }), { ok: false, say: NOTICE.full, marked: null })
+  assert.equal(w.plugin.deliveries.waiting(m.id), null)
+})

@@ -198,6 +198,8 @@ export class Requests {
       if (!row) return no(cut ? SAY.orca : SAY.changed)
       if (this.p.team.gone() || (await this.rowPress(message, row)) !== press || offReason(row, on) !== null) throw new Stopped('changed')
       const { deliveries, mail } = this.p
+      // One that was set aside or read once is again one that waits, until an agent reads it
+      if (!(await mail.hold(message))) return no(mail.item(message) ? NOTICE.full : SAY.changed)
       const handed = await handOver({
         message, row, deliveries, program: this.p.setup.program(), there: () => mail.item(message) !== null, send: (f) => this.p.run(f),
       })
