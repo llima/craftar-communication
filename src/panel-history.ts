@@ -105,6 +105,8 @@ export function historyScroll(ui: Ui, byHand = false): void {
   if (ui.tab !== 'History') return
   const [at, o, l] = [placeIn('page'), open, list]
   if (at === null) return
+  // Out of the team, only what is here is read
+  if (o !== null && ui.view.screen !== 'team') return
   const near = o === null ? at.end < NEAR && l.before !== null && l.say === null && !l.asking
     : at.top < NEAR && o.deleting === null && !o.ended && o.say === null && o.talk !== null && !o.asking
   if (!near) return
@@ -167,7 +169,7 @@ async function readTalk(ui: Ui, older: 0 | 1): Promise<void> {
   const pages = o.pages + older
   let talk = await ui.ask<Talk>('cc.conversation', { id: o.id, count: pages * PAGE, older }).catch(() => null)
   // What this computer does not hold, the service may
-  if (open === o && older === 0 && talk?.items.length === 0) talk = await ui.ask<Talk>('cc.conversation', { id: o.id, count: pages * PAGE, older: 1 }).catch(() => null)
+  if (open === o && older === 0 && ui.view.screen === 'team' && talk?.items.length === 0) talk = await ui.ask<Talk>('cc.conversation', { id: o.id, count: pages * PAGE, older: 1 }).catch(() => null)
   if (open !== o) return
   if (talk !== null && talk.items.length === 0 && talk.say === null) {
     // Its last message was deleted, or its time came
@@ -214,15 +216,16 @@ function drawTalk(ui: Ui, o: Open): Kid[] {
 
 function message(ui: Ui, o: Open, i: Talk['items'][number]): Node_ {
   const at = 'again ' + i.id
+  const inTeam = ui.view.screen === 'team'
   const waits = ui.view.inbox?.toHand.some((m) => m.id === i.id)
   return h('div', { class: i.mine ? 'card me' : 'card', key: i.id },
     h('div', { class: 't' }, h('b', {}, i.mine ? 'You' : who(i.from)), h('span', { class: 'm' }, `${day(i.at)}, ${hour(i.at)}`)),
     i.closed !== null ? note(i.closed) : textOf(i.id),
     i.read !== null && quiet(`Read by ${i.read}`),
-    i.press !== null && turn('Delete for both', () => { o.deleting = i.id; ui.redraw() }, 'lk'),
+    inTeam && i.press !== null && turn('Delete for both', () => { o.deleting = i.id; ui.redraw() }, 'lk'),
     ui.said(at),
     ...(o.handing === i.id ? agents(ui, i.id, at, () => { o.handing = null; ui.redraw() })
-      : [i.canHand && !waits && turn('Hand over again', () => { o.handing = i.id; ui.redraw(); void historyRead(ui) })]))
+      : [inTeam && i.canHand && !waits && turn('Hand over again', () => { o.handing = i.id; ui.redraw(); void historyRead(ui) })]))
 }
 
 function confirm(ui: Ui, o: Open, talk: Talk, i: Talk['items'][number]): Node_ {

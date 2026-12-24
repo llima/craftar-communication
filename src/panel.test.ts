@@ -36,9 +36,9 @@ test('the panel starts when it is imported, and shows what the worker says', asy
   assert.deepEqual(['Inbox', 'Team'].map((t) => button(page.body, t).getAttribute('aria-pressed')), ['false', 'true'])
 })
 
-test('a screen with no team has no tabs, and says its sentence', async () => {
-  await changed({ ...base, screen: 'locked', teamName: null, inbox: null, say: 'Offline. The key store does not answer.' })
-  assert.equal(page.body.textContent, 'Craftar CommunicationOffline. The key store does not answer.')
+test('a screen with nothing to enter has no tabs, and says its sentence', async () => {
+  await changed({ ...base, screen: 'closed', teamName: null, inbox: null, say: 'Not open yet.' })
+  assert.equal(page.body.textContent, 'Craftar CommunicationNot open yet.')
 })
 
 test('a name with markup makes no element', async () => {

@@ -54,6 +54,7 @@ export const w = {
   buttons: () => w.place().all.filter((e) => e.tagName === 'BUTTON').map((e) => (e.disabled ? '-' : '') + e.textContent),
   async click(name: string, root: FakeElement = w.place()) { press(button(root, name)); await settle(); clock += WAIT },
   async tab(name: string) { await w.click(name, page.body) },
+  wait: () => { clock += WAIT },
   field: () => w.place().all.find((e) => e.tagName === 'INPUT')!,
   async types(value: string, ms = 4) { type(w.field(), value); await settle(ms); clock += WAIT },
 }

@@ -1,0 +1,130 @@
+// Entering a team, and what is left of one: the code and what goes with it, a computer with no key store, and the copy of a
+// team that this computer is no longer in. No code typed here is kept once it is in a team, or out of the page.
+
+import { h, type Kid, type Node_ } from './dom'
+import { asks } from './panel-cards'
+import { history, historyPlace } from './panel-history'
+import type { Did } from './requests'
+import { day, hour, line, note, quiet, sec, turn, type Ui } from './ui'
+import type { GoneView, View } from './view'
+
+type Kind = 'team' | 'owner' | 'invite' | 'machine'
+type Typed = { code: string; teamName: string; name: string; label: string; recovery: string }
+const NOTHING: Typed = { code: '', teamName: '', name: '', label: '', recovery: '' }
+
+let typed = { ...NOTHING }
+/** What the last code that was answered about is for. Until the next answer its fields stay, and nothing leaves. */
+let known: { code: string; kind: Kind | null } = { code: '', kind: null }
+/** The history of a team that is gone is read, and whether its copy is to be deleted is asked */
+let [reading, deleting] = [false, false]
+
+export const readsGone = (): boolean => reading
+export const gonePlace = (): string => (deleting ? 'erase' : historyPlace())
+
+/** In a team, or in none that is left: nothing of the screen before stays */
+export function entryLeft(screen: View['screen']): void {
+  if (screen !== 'gone') [reading, deleting] = [false, false]
+  if (screen !== 'team' && screen !== 'gone') return
+  typed = { ...NOTHING }
+  known = { code: '', kind: null }
+}
+
+const again = (ui: Ui): Node_ => asks(ui, 'Try again', { at: 'try', name: 'cc.try', input: {}, target: 'try', kind: 'b go' })
+
+export const locked = (ui: Ui, say: string): Kid[] => [note(say, true), ui.said('try'), again(ui)]
+
+export const noStore = (ui: Ui): Kid[] => [
+  sec('Your computer has no key store'),
+  quiet('Craftar Communication keeps your keys in the key store of your system, and never in a plain file. Orca could not find one.'),
+  note('On Linux, install and turn on a keyring, such as GNOME Keyring or KWallet, and restart Orca.'),
+  ui.said('try'), again(ui),
+]
+
+// Entering
+
+type Words = { title: string; press: string; code: string; fields: Exclude<keyof Typed, 'code'>[]; more: string | null }
+const LABELS = { teamName: 'Name of the team', name: 'Your name, as the team sees it', label: 'Name of this computer', recovery: 'Recovery code of your team' } as const
+const JOIN: Words = {
+  title: 'Join your team', press: 'Join', code: 'Your code', fields: ['name'],
+  more: 'No code? Ask the owner of your team for an invitation. Your messages are encrypted on this computer before they leave it.',
+}
+const WORDS: Record<Kind, Words> = {
+  invite: JOIN,
+  machine: { title: 'Add this computer', press: 'Join', code: 'Your code', fields: ['label'], more: 'This computer joins as you, and reads your history.' },
+  team: { title: 'Create your team', press: 'Create', code: 'Your code', fields: ['teamName', 'name', 'label'], more: null },
+  owner: {
+    title: 'Recover your team', press: 'Recover', code: 'Code from the operator', fields: ['recovery'],
+    more: 'Your lost computers are turned off, and you get a new recovery code.',
+  },
+}
+const WAITS = { create: 'team', join: 'invite', recover: 'owner' } as const
+
+async function look(ui: Ui, code: string): Promise<void> {
+  typed.code = code
+  ui.say('enter', null)
+  const is = await ui.ask<{ kind: Kind | null; label: string }>('cc.code', { code }).catch(() => null)
+  if (is === null || typed.code !== code) return
+  known = { code, kind: is.kind }
+  if (typed.label === '') typed.label = is.label
+  ui.redraw()
+}
+
+export function entry(ui: Ui): Kid[] {
+  const { waiting = null, text = null, stopped = null } = ui.view.enter ?? {}
+  const kind = waiting === null || (waiting === 'join' && known.kind === 'machine') ? known.kind : WAITS[waiting]
+  const words = kind === null ? JOIN : WORDS[kind]
+  // One that waits goes on without what was typed, which is here only until the page closes
+  const shown = waiting === null || (typed.code !== '' && waiting !== 'recover')
+  const field = (name: keyof Typed, label: string, input: (v: string) => void, placeholder?: string) =>
+    h('label', { key: name }, label, h('input', { value: typed[name], placeholder, disabled: waiting !== null, input }))
+  const lacks = [typed.code, ...words.fields.map((f) => typed[f])].some((v) => v.trim() === '')
+  return [
+    sec(words.title),
+    text !== null && note(text, true, 'waits'),
+    shown && field('code', words.code, (v) => void look(ui, v), kind === 'owner' ? undefined : 'Paste the code you received'),
+    ...(shown ? words.fields : []).map((f) => field(f, LABELS[f], (v) => { typed[f] = v; ui.redraw() }, f === 'recovery' ? 'The code you saved' : undefined)),
+    waiting === null && ui.said('enter', stopped), waiting === null && stopped !== null && note(stopped, true, 'stopped'),
+    asks(ui, words.press, {
+      at: 'enter', name: 'cc.enter', target: `enter ${kind}`, kind: 'b go', off: waiting !== null || lacks || known.code !== typed.code,
+      // Only what this kind of code asks for
+      input: () => {
+        const only = (f: (typeof words.fields)[number]) => (words.fields.includes(f) ? typed[f] : null)
+        return { code: typed.code, teamName: only('teamName'), name: only('name'), label: typed.label, recovery: only('recovery') }
+      },
+    }),
+    waiting === null && words.more !== null && quiet(words.more),
+  ]
+}
+
+// A team that is gone
+
+const ends: Record<GoneView['how'], (team: string) => string> = {
+  removed: (team) => `This computer left ${team}`, unknown: (team) => `${team} no longer exists on the server`, deleted: (team) => `${team} was deleted`,
+}
+const erase = (ui: Ui, words: string, g: GoneView, then?: (did: Did) => void): Node_ =>
+  asks(ui, words, { at: 'erase', name: 'cc.erase', input: { press: g.press }, target: g.press, kind: 'b go', then })
+
+export function gone(ui: Ui, g: GoneView): Kid[] {
+  const team = ui.view.teamName
+  const at = g.at === null ? '' : ` on ${day(g.at)}, ${hour(g.at)}`
+  const title = team !== null && sec(ends[g.how](team))
+  if (g.how === 'deleted') return [
+    title,
+    quiet(g.by !== null && `${g.by}, an owner, deleted the team${at}.`, g.erased && `${g.by === null ? '' : ' '}Its messages and keys were deleted from this computer.`),
+    ui.said('erase'), erase(ui, 'Paste a code', g),
+  ]
+  const turnTo = (d: boolean) => () => { deleting = d; ui.say('erase', null) }
+  if (deleting) return [h('div', { class: 'card', key: 'erase' },
+    h('b', {}, 'Delete the copy on this computer?'),
+    quiet(`The messages and keys${team === null ? '' : ` of ${team}`} are deleted from here. This cannot be undone. The other people keep theirs.`),
+    ui.said('erase'), line(erase(ui, 'Delete this copy', g), turn('Keep it', turnTo(false))))]
+  const read = (words: string, kind?: string) => !reading && turn(words, () => { reading = true; ui.go('History') }, kind)
+  const left = g.how === 'removed'
+  return [
+    title,
+    quiet(left ? g.by !== null && `${g.by} removed it${at}. ` : 'The server says it does not know this team. It may have been deleted. Your copy is still on this computer.',
+      left && 'What it had received stays here.', left && g.by !== null && ` To come back, ask ${g.by} for a code.`),
+    line(left && read('Read the history', 'b go'), turn('Delete this copy', turnTo(true), left ? 'b' : 'b go'), !left && read('Keep it')),
+    ...(reading ? history(ui) : []),
+  ]
+}

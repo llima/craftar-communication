@@ -51,6 +51,7 @@ function one(ui: Ui, n: Notice): Kid[] {
     return [
       n.title !== null && sec(n.title), quiet(n.text), toCopy(at, code, 'code'), ui.said(at),
       line(turn('Copy code', () => void copy(ui, at, code), 'b go'), press('I saved it', 'cc.saved', { code })),
+      n.more !== null && quiet(n.more),
     ]
   }
   return [

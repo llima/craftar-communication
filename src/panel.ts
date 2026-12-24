@@ -5,7 +5,9 @@
 import { draw, h, type Kid, type Node_ } from './dom'
 import { PANEL_CSS } from './panel-styles'
 import type { Did } from './requests'
+import { entry, entryLeft, gone, gonePlace, locked, noStore, readsGone } from './panel-entry'
 import { handLeft, measure } from './panel-hand'
+import { notices } from './panel-cards'
 import { history, historyLeft, historyPlace, historyRead, historyScroll, historyHidden } from './panel-history'
 import { inbox, inboxRead } from './panel-inbox'
 import { team, teamLeft, teamPlace, teamRead, teamScroll } from './panel-team'
@@ -55,7 +57,12 @@ async function read(): Promise<void> {
 /** What the tab on the screen asks for by itself */
 function readTab(): Promise<void> {
   const { screen } = view as View
-  if (screen !== 'team') {
+  const was = readsGone()
+  entryLeft(screen)
+  // The next team starts at its first tab
+  if (was && !readsGone()) tab = 'Inbox'
+  const old = screen === 'gone' && readsGone()
+  if (screen !== 'team' && !old) {
     // Not for a moment without an answer of the key store
     if (held && screen !== 'loading' && screen !== 'locked') {
       held = false
@@ -68,6 +75,7 @@ function readTab(): Promise<void> {
     return inboxRead(ui)
   }
   held = true
+  if (old) return historyRead(ui)
   return tab === 'Inbox' ? inboxRead(ui) : tab === 'History' ? historyRead(ui) : teamRead(ui)
 }
 
@@ -115,19 +123,22 @@ function show(): void {
 
 function paint(): void {
   const { screen, teamName, online, count } = view as View
-  const inside = screen === 'team'
+  // A team that was just made shows its recovery code first
+  const made = screen === 'team' && firstCode(view as View)
+  const inside = screen === 'team' && !made
   const words = online ? 'Connected' : 'Offline'
   draw(document.body, [
     h('div', { class: 'p' },
       h('header', {},
-        logo(), h('h1', {}, 'Craftar Communication', teamName !== null && inside && h('span', {}, teamName)),
+        logo(), h('h1', {}, 'Craftar Communication', teamName !== null && screen === 'team' && h('span', {}, teamName)),
         h('i', { class: online ? 'dot' : 'dot off', role: 'img', label: words, title: words })),
-      inside && h('nav', { class: 'tabs' }, h('div', { class: 'vt' }, ...TABS.map((t) =>
+      (inside || screen === 'locked') && h('nav', { class: 'tabs' }, h('div', { class: 'vt' }, ...TABS.map((t) =>
         h('button', { key: t, pressed: t === tab, click: () => ui.go(t) }, t, t === 'Inbox' && count > 0 && h('i', {}, ` ${count}`))))),
-      h('div', { class: 'c', key: inside ? `${tab} ${place()}` : screen, read: 'page', scroll: scrolled }, ...body())),
+      h('div', { class: 'c', key: inside ? `${tab} ${place()}` : made ? 'made' : screen === 'gone' && readsGone() ? `gone ${gonePlace()}` : screen, read: 'page', scroll: scrolled }, ...body())),
   ])
 }
 
+const firstCode = (v: View) => v.notices.some((n) => n.kind === 'recovery_code' && n.more !== null)
 const place = () => (tab === 'History' ? historyPlace() : tab === 'Team' ? teamPlace() : '')
 const scrolled = () => {
   if (tab === 'History') historyScroll(ui, true)
@@ -135,9 +146,14 @@ const scrolled = () => {
 }
 
 function body(): Kid[] {
-  const { say, screen, inbox: waits, team: its } = view as View
+  const { say, screen, inbox: waits, team: its, gone: left } = view as View
+  if (screen === 'locked' && say !== null) return locked(ui, say)
   if (say !== null) return [note(say)]
+  if (screen === 'no_store') return noStore(ui)
+  if (screen === 'enter') return entry(ui)
+  if (screen === 'gone') return left === null ? [] : gone(ui, left)
   if (screen !== 'team') return []
+  if (firstCode(view as View)) return notices(ui, (view as View).notices)
   if (tab === 'History') return history(ui)
   if (tab === 'Team') return its === null ? [] : team(ui, its)
   return waits === null ? [] : inbox(ui, waits)

@@ -1,0 +1,228 @@
+import { after, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { button, press, type } from '../test-support/dom'
+import { notice, sent, settle, w } from '../test-support/panel'
+import { NOTICE, notDone } from './sentences'
+import type { EnterView, GoneView, View } from './view'
+
+type Known = { kind: string | null; label: string }
+let known: Record<string, string> = {}
+let slow: Record<string, Promise<void>> = {}
+let did: (i: any) => unknown = () => ({ ok: true })
+const out = (o: Partial<View>) => w.show({}, { teamName: null, inbox: null, team: null, online: false, ...o })
+const enter = (o: Partial<EnterView> = {}) => out({ screen: 'enter', enter: { waiting: null, text: null, stopped: null, ...o } })
+const gone = (o: Partial<GoneView> = {}, team: string | null = 'acme') =>
+  out({ screen: 'gone', teamName: team, gone: { how: 'removed', by: 'Ana', at: '2020-12-24T14:10:00', erased: false, press: 'gone', ...o } })
+const input = (words: string) => {
+  const l = w.place().all.find((e) => e.tagName === 'LABEL' && e.textContent === words)
+  assert.ok(l, `${words} in: ${w.words()}`)
+  return l.all.find((e) => e.tagName === 'INPUT')!
+}
+const labels = () => w.place().all.filter((e) => e.tagName === 'LABEL').map((e) => e.textContent)
+const write = async (words: string, value: string) => { type(input(words), value); await settle(); w.wait() }
+const tabs = () => w.page.body.all.some((e) => e.className === 'tabs')
+const [CODE, NAME, HERE] = ['Your code', 'Your name, as the team sees it', 'Name of this computer']
+
+beforeEach(async () => {
+  known = { c1: 'invite', c2: 'machine', c3: 'team', c4: 'owner' }
+  slow = {}
+  did = () => ({ ok: true })
+  w.answer = async (name, i) => {
+    if (name === 'cc.code') { await slow[i.code]; return { kind: known[i.code] ?? null, label: 'Computer 1' } satisfies Known }
+    if (name === 'cc.enter') return did(i)
+    return name === 'cc.history' ? { items: [sent()], before: null, say: null } : { ok: true }
+  }
+  await import('./panel')
+  await w.show()
+  await enter()
+  w.asked = []
+})
+after(() => out({ screen: 'closed', say: NOTICE.closed }))
+
+test('no team: one field for every code, and where one comes from', async () => {
+  assert.ok(!tabs())
+  assert.deepEqual(labels(), [CODE, NAME])
+  assert.equal(input(CODE).getAttribute('placeholder'), 'Paste the code you received')
+  assert.equal(w.words(), `Join your team${CODE}${NAME}JoinNo code? Ask the owner of your team for an invitation. Your messages are encrypted on this computer before they leave it.`)
+  assert.deepEqual(w.buttons(), ['-Join'])
+  await write(CODE, 'c1')
+  assert.deepEqual(w.buttons(), ['-Join'])
+  await write(NAME, 'Ben')
+  await w.click('Join')
+  assert.deepEqual(w.of('cc.enter'), [{ code: 'c1', teamName: null, name: 'Ben', label: 'Computer 1', recovery: null }])
+})
+
+test('the fields follow the code, and the field of the code stays', async () => {
+  const field = input(CODE)
+  await write(CODE, 'c2')
+  assert.equal(input(CODE), field)
+  assert.equal(w.words(), `Add this computer${CODE}${HERE}JoinThis computer joins as you, and reads your history.`)
+  assert.equal(input(HERE).value, 'Computer 1')
+  await write(HERE, 'Laptop')
+  await w.click('Join')
+  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c2', teamName: null, name: null, label: 'Laptop', recovery: null })
+
+  await write(CODE, 'c3')
+  w.says('Create your team')
+  assert.deepEqual(labels(), [CODE, 'Name of the team', NAME, HERE])
+  await write('Name of the team', 'acme')
+  assert.deepEqual(w.buttons(), ['-Create'])
+  await write(NAME, 'Ana')
+  await w.click('Create')
+  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c3', teamName: 'acme', name: 'Ana', label: 'Laptop', recovery: null })
+
+  await write(CODE, 'c4')
+  w.says('Recover your team', 'Your lost computers are turned off, and you get a new recovery code.')
+  assert.deepEqual(labels(), ['Code from the operator', 'Recovery code of your team'])
+  assert.equal(input('Code from the operator'), field)
+  await write('Recovery code of your team', 'r1')
+  await w.click('Recover')
+  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c4', teamName: null, name: null, label: 'Laptop', recovery: 'r1' })
+})
+
+test('nothing leaves while what the code is for is not known, and a late answer about another says nothing', async () => {
+  let go = () => {}
+  await write(NAME, 'Ben')
+  slow.c3 = new Promise((r) => { go = r })
+  await write(CODE, 'c3')
+  assert.deepEqual(w.buttons(), ['-Join'])
+  await write(CODE, 'c1')
+  assert.deepEqual(w.buttons(), ['Join'])
+  go()
+  await settle()
+  w.says('Join your team')
+})
+
+test('a code that is not right, or was refused, says so and what was typed stays', async () => {
+  did = () => ({ ok: false, say: 'This code is not right. Copy it again, whole.', marked: null })
+  await write(CODE, 'no')
+  await write(NAME, 'Ben')
+  await w.click('Join')
+  w.says('This code is not right. Copy it again, whole.')
+  assert.deepEqual([input(CODE).value, input(NAME).value], ['no', 'Ben'])
+  // It was about the code before
+  await write(CODE, 'c1')
+  w.not('This code is not right.')
+  await enter({ stopped: 'This code no longer works. Ask for a new one.' })
+  w.says('This code no longer works. Ask for a new one.')
+})
+
+test('while it waits, nothing is pressed or typed again, a restart of the page included', async () => {
+  for (const [code, waiting, title] of [['c1', 'join', 'Join your team'], ['c3', 'create', 'Create your team'], ['c4', 'recover', 'Recover your team']] as const) {
+    await w.show()
+    await enter()
+    if (code !== 'c4') { await write(CODE, code); await write(NAME, 'Ben') }
+    await enter({ waiting, text: notDone(waiting) })
+    w.says(title, notDone(waiting))
+    assert.ok(w.buttons().every((b) => b.startsWith('-')) && w.buttons().length === 1)
+    assert.ok(w.place().all.filter((e) => e.tagName === 'INPUT').every((e) => e.disabled))
+    assert.equal(labels().length > 0, code !== 'c4')
+    await w.show()
+    await enter({ waiting, text: notDone(waiting) })
+    assert.deepEqual(labels(), [], 'nothing is held here')
+  }
+})
+
+test('once in the team, no code typed here is kept', async () => {
+  await write(CODE, 'c4')
+  await write('Recovery code of your team', 'r1')
+  await w.show()
+  await enter()
+  assert.deepEqual([labels(), input(CODE).value], [[CODE, NAME], ''])
+})
+
+test('no key store, one that is locked, and a service that is not open: no field for a code', async () => {
+  await out({ screen: 'no_store' })
+  assert.ok(!tabs())
+  assert.equal(w.words(), 'Your computer has no key storeCraftar Communication keeps your keys in the key store of your system, and never in a plain file. Orca could not find one.On Linux, install and turn on a keyring, such as GNOME Keyring or KWallet, and restart Orca.Try again')
+  await w.click('Try again')
+  await out({ screen: 'locked', say: NOTICE.locked })
+  assert.ok(tabs())
+  assert.equal(w.words(), NOTICE.locked + 'Try again')
+  await w.click('Try again')
+  assert.equal(w.of('cc.try').length, 2)
+  await out({ screen: 'closed', say: NOTICE.closed })
+  assert.equal(w.words(), NOTICE.closed)
+  assert.deepEqual([labels(), w.buttons()], [[], []])
+})
+
+test('the team that was just made: its recovery code alone, until it was saved, a restart included', async () => {
+  const code = notice({ kind: 'recovery_code', id: 'recovery_code', title: 'Team acme is ready', text: NOTICE.created, more: NOTICE.created_more, act: 'saved', code: 'R-1' })
+  for (let i = 0; i < 2; i++) {
+    await w.show({}, { notices: [code] })
+    assert.ok(!tabs())
+    assert.equal(w.words(), 'Team acme is readyYou are its owner. Keep this recovery code somewhere safe. It is shown only now.R-1Copy codeI saved itIf every computer of the team is lost, this code and one from the operator open the history again.')
+  }
+  // A warning is never hidden by it
+  await w.show({}, { notices: [notice({ kind: 'hidden_change', text: NOTICE.hidden_change, act: 'check' }), code] })
+  w.says(NOTICE.hidden_change)
+  await w.click('Copy code')
+  assert.equal(w.copied.at(-1), 'R-1')
+  await w.click('I saved it')
+  assert.deepEqual(w.of('cc.saved'), [{ code: 'R-1' }])
+  await w.show()
+  assert.ok(tabs())
+})
+
+test('this computer left: who did it, its history to read, and the copy deleted only after a question', async () => {
+  await gone()
+  assert.ok(!tabs())
+  assert.equal(w.words(), 'This computer left acmeAna removed it on 24 Dec, 14:10. What it had received stays here. To come back, ask Ana for a code.Read the historyDelete this copy')
+  assert.equal(w.of('cc.history').length, 0)
+  await w.click('Read the history')
+  await settle()
+  w.says('This computer left acme', 'Search', 'one')
+  assert.deepEqual(w.buttons().filter((b) => /copy|Read/.test(b)), ['Delete this copy'])
+  await w.click('Delete this copy')
+  assert.equal(w.words(), 'Delete the copy on this computer?The messages and keys of acme are deleted from here. This cannot be undone. The other people keep theirs.Delete this copyKeep it')
+  await w.click('Keep it')
+  w.says('Search', 'one')
+  assert.equal(w.of('cc.erase').length, 0)
+  press(button(w.place(), 'Delete this copy'))
+  await settle()
+  press(button(w.place(), 'Delete this copy'))
+  assert.equal(w.of('cc.erase').length, 0, 'the second press waits')
+  await settle()
+  await gone()
+  await w.click('Delete this copy')
+  assert.deepEqual(w.of('cc.erase'), [{ press: 'gone' }])
+  // Another team can then be joined
+  await enter()
+  w.says('Join your team')
+  w.not('one')
+})
+
+test('nothing of a history that is left can be changed or handed over, or asked of the service', async () => {
+  await gone()
+  const asks = w.answer
+  const item = { id: 'm1', mine: true, from: { id: 'Ana', name: 'Ana', short: null }, at: '2020-12-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'd' }
+  w.texts = { m1: 'Hi', m2: 'Fine' }
+  w.answer = (name, i) => (name === 'cc.conversation'
+    ? { title: 'one', person: null, state: 'answered', more: true, say: null, items: [item, { ...item, id: 'm2', mine: false, canHand: true, press: null }] } : asks(name, i))
+  await w.click('Read the history')
+  await settle()
+  await w.click('one')
+  await settle(20)
+  w.says('Hi', 'Fine')
+  assert.deepEqual(w.buttons(), ['Delete this copy', 'Back to History'])
+  assert.deepEqual(w.of('cc.conversation').filter((i) => i.older === 1), [])
+})
+
+test('the service does not know the team: nothing goes without a press', async () => {
+  await gone({ how: 'unknown', by: null, at: null })
+  assert.equal(w.words(), 'acme no longer exists on the serverThe server says it does not know this team. It may have been deleted. Your copy is still on this computer.Delete this copyKeep it')
+  await w.click('Keep it')
+  await settle()
+  w.says('Search', 'one')
+  assert.equal(w.of('cc.erase').length, 0)
+})
+
+test('the team was deleted: who did it, and what is gone from here only once it is', async () => {
+  const first = 'acme was deletedAna, an owner, deleted the team on 24 Dec, 14:10.'
+  await gone({ how: 'deleted' })
+  assert.equal(w.words(), first + 'Paste a code')
+  await gone({ how: 'deleted', erased: true })
+  assert.equal(w.words(), first + ' Its messages and keys were deleted from this computer.Paste a code')
+  await w.click('Paste a code')
+  assert.deepEqual(w.of('cc.erase'), [{ press: 'gone' }])
+})
