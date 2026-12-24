@@ -1363,7 +1363,331 @@ function generateLogJson() {
   // the runner builds the state: every place taken, and a long history of epochs
   addCase({ name: 'a rekey for 500 machines after 10000 epochs', op: 'largeEpoch', in: { persons: 100, machines: 500, epochs: 10000 }, out: { accepted: true, fits: true } })
 
-  return { actors, records: pool, cases }
+  const world = { actors, machine, person, teamKey, four, three, gone: carolGone, later }
+  return { world, file: { actors, records: pool, cases } }
+}
+
+// Messages, over the teams that log.json builds
+function generateMessageJson({ actors, machine, person, teamKey, four, three, gone, later }) {
+  const cases = []
+  const digest = label => sha256(Buffer.from('acme ' + label))
+  const id = label => toB64(digest(label).slice(0, 16))
+  const hashesOf = t => t.records.map(r => toB64(sha256(fromB64(r.payload))))
+  // four: Alice (owner, alice1), Bob (bob1 from 3, bob2 from 5), Carol (carol1 from 7). gone: Carol removed at 8, with epoch 2
+  const states = {}
+  for (const [name, t] of Object.entries({ four, three, gone, later })) states[name] = { state: t.st, hashes: hashesOf(t) }
+  const add = c => cases.push(c)
+  const labels = { alice1: 'alice', bob1: 'bob', bob2: 'bob', carol1: 'carol' }
+
+  function header(t, from, to, o = {}) {
+    const seq = o.seq ?? t.st.seq
+    const h = { team: t.st.team, id: id('message 1'), conversation: id('conversation 1') }
+    if (o.reply) h.inReplyTo = id('message 0')
+    return { ...h, from: { person: person(labels[from]).id, machine: machine(from).id }, to: person(to).id, epoch: o.epoch ?? t.st.epochs.length,
+      head: { seq, hash: hashesOf(t)[seq - 1] ?? toB64(digest('a record to come')) }, at: '2026-01-05T11:00:00Z' }
+  }
+  const nonce = digest('message nonce').slice(0, 12)
+  function sealed(h, text, key = teamKey(h.epoch)) {
+    return { v: 1, ...h, nonce: toB64(nonce), ct: toB64(seal(messageKey(key, h.id), nonce, Buffer.from(text), aadMessage(h))) }
+  }
+  const first = JSON.stringify({ title: 'Lunch', text: 'At noon?' })
+  const answer = JSON.stringify({ text: 'Yes' })
+  const wire = (from, payload) => {
+    const { payload: p, sig } = signPayload('message', actors[from].sign, payload)
+    return { payload: p, sig }
+  }
+
+  // ---- what checkSent and checkReceived say of one message
+  function sent(name, state, t, from, to, o = {}) {
+    const payload = sealed(header(t, from, to, o), o.reply ? answer : first)
+    o.tweak?.(payload)
+    let message = wire(o.signer ?? from, payload)
+    if (o.wire) message = o.wire(message)
+    add({ name: `checkSent: ${name}`, op: 'checkSent', in: { state, message }, ...(o.refuse ? { refuse: o.refuse } : { out: { message: payload } }) })
+  }
+  function received(name, state, t, me, from, to, o = {}) {
+    const payload = sealed(header(t, from, to, o), o.reply ? answer : first)
+    o.tweak?.(payload)
+    let message = wire(o.signer ?? from, payload)
+    if (o.wire) message = o.wire(message)
+    const verdict = o.refuse ? { refuse: o.refuse, ...(o.where ? { where: o.where } : {}) } : { out: { message: payload } }
+    add({ name: `checkReceived: ${name}`, op: 'checkReceived', in: { state, me: person(me).id, message }, ...verdict })
+  }
+  const otherHash = p => { p.head.hash = toB64(digest('another record')) }
+  const zero32 = toB64(Buffer.alloc(32))
+
+  sent('a first message', 'four', four, 'alice1', 'bob')
+  sent('a reply', 'four', four, 'bob2', 'alice', { reply: true })
+  sent('a head older than the log, in the same epoch', 'later', later, 'alice1', 'bob', { seq: 8 })
+  sent('an older epoch with its own head', 'gone', gone, 'alice1', 'bob', { epoch: 1, seq: 7, refuse: 'stale_epoch' })
+  sent('an older epoch to a person now removed', 'gone', gone, 'alice1', 'carol', { epoch: 1, seq: 7, refuse: 'stale_epoch' })
+  sent('an epoch above the current one', 'four', four, 'alice1', 'bob', { epoch: 2, refuse: 'invalid' })
+  sent('to a removed person', 'gone', gone, 'alice1', 'carol', { refuse: 'not_a_member' })
+  sent('to a person never seen', 'four', four, 'alice1', 'mallory', { refuse: 'not_a_member' })
+  sent('to oneself', 'four', four, 'bob1', 'bob', { refuse: 'invalid' })
+  sent('a head beyond the log', 'four', four, 'alice1', 'bob', { seq: 8, refuse: 'invalid' })
+  sent('a head with another hash', 'four', four, 'alice1', 'bob', { tweak: otherHash, refuse: 'invalid' })
+  sent('a head older than the current epoch', 'gone', gone, 'alice1', 'bob', { seq: 7, refuse: 'invalid' })
+  sent('a head before the sending machine entered', 'four', four, 'bob2', 'alice', { seq: 4, refuse: 'invalid' })
+  sent('a machine of another person in from', 'four', four, 'alice1', 'carol', { tweak: p => { p.from.person = person('bob').id }, refuse: 'unauthenticated' })
+  sent('a removed machine', 'gone', gone, 'carol1', 'bob', { refuse: 'unauthenticated' })
+  sent('a machine never seen', 'four', four, 'alice1', 'bob', { tweak: p => { p.from.machine = id('nobody') }, refuse: 'unauthenticated' })
+  sent('another machine\'s signature', 'four', four, 'alice1', 'bob', { signer: 'bob1', refuse: 'unauthenticated' })
+  sent('order: the signature before the epoch', 'gone', gone, 'alice1', 'bob', { epoch: 1, seq: 7, signer: 'bob1', refuse: 'unauthenticated' })
+  sent('a signature made for the log', 'four', four, 'alice1', 'bob', {
+    wire: m => ({ ...m, sig: signPayload('log', actors.alice1.sign, JSON.parse(fromB64(m.payload))).sig }), refuse: 'unauthenticated' })
+
+  received('a first message', 'four', four, 'bob', 'alice1', 'bob')
+  received('a reply', 'four', four, 'alice', 'bob1', 'alice', { reply: true })
+  received('one\'s own message, on their other machine', 'four', four, 'bob', 'bob2', 'alice')
+  received('a head older than the log, in the same epoch', 'later', later, 'bob', 'alice1', 'bob', { seq: 8 })
+  received('a machine removed later, its head just before', 'gone', gone, 'alice', 'carol1', 'alice', { epoch: 1, seq: 7 })
+  received('a machine at the record that removed it', 'gone', gone, 'alice', 'carol1', 'alice', { seq: 8, refuse: 'unauthenticated' })
+  received('a machine before it entered', 'four', four, 'alice', 'bob2', 'alice', { seq: 4, refuse: 'unauthenticated' })
+  received('a head beyond the log', 'four', gone, 'bob', 'alice1', 'bob', { refuse: 'head_ahead', where: 'signed' })
+  received('a head beyond the log, by a machine not known', 'three', four, 'alice', 'carol1', 'alice', { refuse: 'head_ahead', where: 'unsigned' })
+  received('a machine not known, its head in the log', 'three', four, 'alice', 'carol1', 'alice', { seq: 5, refuse: 'unauthenticated' })
+  received('a head beyond the log, with a bad signature', 'four', gone, 'bob', 'alice1', 'bob', { signer: 'bob1', refuse: 'unauthenticated' })
+  received('another hash', 'four', four, 'bob', 'alice1', 'bob', { tweak: otherHash, refuse: 'log_split' })
+  received('another hash, with a bad signature', 'four', four, 'bob', 'alice1', 'bob', { tweak: otherHash, signer: 'bob1', refuse: 'unauthenticated' })
+  received('an older epoch than the one at its head', 'gone', gone, 'bob', 'alice1', 'bob', { epoch: 1, seq: 8, refuse: 'invalid' })
+  received('a newer epoch than the one at its head', 'gone', gone, 'bob', 'alice1', 'bob', { epoch: 2, seq: 7, refuse: 'invalid' })
+  received('a machine of another person in from', 'four', four, 'carol', 'alice1', 'carol', { tweak: p => { p.from.person = person('bob').id }, refuse: 'unauthenticated' })
+  received('a message of two others', 'four', four, 'carol', 'alice1', 'bob', { refuse: 'invalid' })
+  received('a sender who writes to themselves', 'four', four, 'bob', 'bob1', 'bob', { refuse: 'invalid' })
+
+  // ---- the shape, the same for both
+  const shape = (name, refuse, o) => {
+    sent(name, 'four', four, 'alice1', 'bob', { ...o, refuse })
+    received(name, 'four', four, 'bob', 'alice1', 'bob', { ...o, refuse })
+  }
+  shape('another team', 'invalid', { tweak: p => { p.team = zero32 } })
+  shape('v 2', 'unknown_version', { tweak: p => { p.v = 2; p.extra = 1 } })
+  shape('an extra field', 'unknown_field', { tweak: p => { p.extra = 1 } })
+  shape('a title in the header', 'unknown_field', { tweak: p => { p.title = 'Lunch' } })
+  shape('an extra field in from', 'unknown_field', { tweak: p => { p.from.name = 'Alice' } })
+  shape('an extra field in head', 'unknown_field', { tweak: p => { p.head.at = 1 } })
+  shape('an extra field beside payload and sig', 'unknown_field', { wire: m => ({ ...m, machineSig: m.sig }) })
+  shape('an empty inReplyTo', 'invalid', { tweak: p => { p.inReplyTo = '' } })
+  shape('an id of 15 bytes', 'invalid', { tweak: p => { p.id = toB64(digest('x').slice(0, 15)) } })
+  shape('no conversation', 'invalid', { tweak: p => { delete p.conversation } })
+  shape('epoch 0', 'invalid', { tweak: p => { p.epoch = 0 } })
+  shape('a head at 0', 'invalid', { tweak: p => { p.head.seq = 0 } })
+  shape('a time that does not exist', 'invalid', { tweak: p => { p.at = '2026-02-30T10:00:00Z' } })
+  shape('a nonce of 11 bytes', 'invalid', { tweak: p => { p.nonce = toB64(Buffer.alloc(11)) } })
+  shape('a list in place of one person', 'invalid', { tweak: p => { p.to = [p.to] } })
+
+  // sizes, signed over the whole text and written short
+  function sized(name, refuse, parts) {
+    const text = parts.map(p => (typeof p === 'string' ? p : p.$repeat[0].repeat(p.$repeat[1]))).join('')
+    const sig = toB64(ed25519Sign(ed25519FromSeed(fromB64(actors.alice1.sign)).privateKey, Buffer.from(`${PREFIX}message\n${text}`)))
+    const message = { payload: { $b64: { $concat: parts } }, sig }
+    for (const [op, more] of [['checkSent', {}], ['checkReceived', { me: person('bob').id }]]) {
+      add({ name: `${op}: ${name}`, op, in: { state: 'four', ...more, message }, ...(refuse ? { refuse } : { out: { message: null } }) })
+    }
+    return text
+  }
+  const plain = JSON.stringify(sealed(header(four, 'alice1', 'bob'), first))
+  const [before, after] = plain.split(/(?<="ct":")[^"]*/)
+  sized('a ct of 73728 bytes', null, [before, { $repeat: ['A', 98304] }, after])
+  sized('a ct of 73729 bytes', 'too_large', [before, { $repeat: ['A', 98306] }, after])
+  sized('a payload of 102401 bytes', 'too_large', ['{', { $repeat: [' ', 102401 - plain.length] }, plain.slice(1)])
+  sized('a payload of 102400 bytes, padded', 'invalid', ['{', { $repeat: [' ', 102400 - plain.length] }, plain.slice(1)])
+
+  // ---- content
+  const content = (name, value, text) => add({ name: `writeContent: ${name}`, op: 'writeContent', in: { content: value }, ...(text ? { out: { text } } : {}) })
+  content('the title comes first', { text: 'b', title: 'a' }, '{"title":"a","text":"b"}')
+  content('no title', { text: 'b' }, '{"text":"b"}')
+  content('only the escapes JSON requires', { text: 'a"\\/\n\t\u2028é' }, '{"text":"a\\"\\\\/\\n\\t\u2028é"}')
+
+  const h1 = header(four, 'alice1', 'bob')
+  const h2 = header(four, 'bob1', 'alice', { reply: true })
+  const seals = (name, from, h, c, verdict) => add({
+    name: `sealMessage: ${name}`, op: 'sealMessage',
+    in: { header: h, content: c, key: toB64(teamKey(1)), seed: actors[from].sign, nonce: toB64(nonce) }, ...verdict
+  })
+  seals('a first message', 'alice1', h1, { title: 'Lunch', text: 'At noon?' }, { out: { signed: wire('alice1', sealed(h1, first)) } })
+  seals('a reply', 'bob1', h2, { text: 'Yes' }, { out: { signed: wire('bob1', sealed(h2, answer)) } })
+  seals('a first message with no title', 'alice1', h1, { text: 'Yes' }, { refuse: 'invalid' })
+  seals('a reply with a title', 'bob1', h2, { title: 'Lunch', text: 'Yes' }, { refuse: 'invalid' })
+  seals('a text of 32769 bytes', 'alice1', h1, { title: 'Lunch', text: { $repeat: ['a', 32769] } }, { refuse: 'too_large' })
+  seals('a text with a carriage return', 'alice1', h1, { title: 'Lunch', text: 'a\r\nb' }, { refuse: 'invalid' })
+
+  const opens = (name, message, verdict, key = toB64(teamKey(1))) => add({ name: `openMessage: ${name}`, op: 'openMessage', in: { message, key }, ...verdict })
+  const good = sealed(h1, first)
+  opens('a first message', good, { out: { content: { title: 'Lunch', text: 'At noon?' } } })
+  opens('a reply', sealed(h2, answer), { out: { content: { text: 'Yes' } } })
+  opens('the key not held', good, { refuse: 'key_not_held' }, null)
+  opens('another key', good, { refuse: 'invalid' }, toB64(teamKey(2)))
+  const flip = text => toB64(Buffer.from(fromB64(text).map((b, i) => (i === 0 ? b ^ 1 : b))))
+  const altered = {
+    ct: m => { m.ct = flip(m.ct) }, nonce: m => { m.nonce = flip(m.nonce) }, team: m => { m.team = flip(m.team) }, id: m => { m.id = flip(m.id) },
+    conversation: m => { m.conversation = flip(m.conversation) }, 'from.person': m => { m.from.person = flip(m.from.person) },
+    'from.machine': m => { m.from.machine = flip(m.from.machine) }, to: m => { m.to = flip(m.to) }, epoch: m => { m.epoch += 1 }
+  }
+  for (const [name, change] of Object.entries(altered)) {
+    const m = JSON.parse(JSON.stringify(good))
+    change(m)
+    opens(`another ${name}`, m, { refuse: 'invalid' })
+  }
+  opens('a ct of 15 bytes', { ...good, ct: toB64(Buffer.alloc(15)) }, { refuse: 'invalid' })
+  const bad = {
+    'an unknown field': [h1, '{"title":"a","text":"b","x":1}'], 'a carriage return': [h1, '{"title":"a","text":"b\\r\\n"}'],
+    'a first message with no title': [h1, answer], 'a reply with a title': [h2, first], 'an empty text': [h1, '{"title":"a","text":""}'],
+    'no text': [h1, '{"title":"a"}'], 'a title with a newline': [h1, '{"title":"a\\nb","text":"b"}'], 'a space between tokens': [h1, '{"title":"a", "text":"b"}'],
+    'a name twice': [h1, '{"title":"a","text":"b","text":"c"}'], 'text that is not JSON': [h1, 'hello'], 'a list': [h1, '[]'],
+    'a text of 32769 bytes': [h1, JSON.stringify({ title: 'a', text: 'a'.repeat(32769) })]
+  }
+  for (const [name, [h, text]] of Object.entries(bad)) opens(name, sealed(h, text), { refuse: 'invalid' })
+
+  add({ name: 'the largest contents fit', op: 'largestMessage', in: { header: h1, key: toB64(teamKey(1)), seed: actors.alice1.sign, nonce: toB64(nonce),
+    contents: [{ title: { $repeat: ['"', 200] }, text: { $repeat: ['\n', 32768] } }, { title: { $repeat: ['😀', 200] }, text: { $repeat: ['"', 32768] } }] },
+    out: { ct: [65974, 66374], opened: [true, true] } })
+  return { actors, states, cases }
+}
+
+// Frames, the signed connection and the host
+function generateFramesJson({ actors, machine, four }) {
+  const cases = []
+  const digest = label => sha256(Buffer.from('acme ' + label))
+  const id = label => toB64(digest(label).slice(0, 16))
+  const signedText = { payload: 'e30', sig: toB64(Buffer.alloc(64)) }
+  const wrap = { nonce: toB64(Buffer.alloc(12)), ct: toB64(Buffer.alloc(48)) }
+  const time = '2026-01-05T10:00:00Z'
+  const frame = (side, name, value, out = value) => cases.push({ name: `${side}: ${name}`, op: side, in: { text: JSON.stringify(value) }, out: { frame: out } })
+  const refuse = (side, name, value, n, reason = 'invalid') =>
+    cases.push({ name: `${side}: ${name}`, op: side, in: { text: typeof value === 'string' ? value : JSON.stringify(value) }, refuse: reason, ...(n ? { n } : {}) })
+  const C = 'readClientFrame'
+  const V = 'readServerFrame'
+
+  frame(C, 'auth', { type: 'auth', ...signedText })
+  frame(C, 'log', { type: 'log', n: 1, after: 0 })
+  frame(C, 'the largest n', { type: 'log', n: 2 ** 53 - 1, after: 12 })
+  frame(C, 'sync', { type: 'sync', n: 2, after: 40 })
+  frame(C, 'append', { type: 'append', n: 3, record: signedText })
+  frame(C, 'append with a wrap', { type: 'append', n: 3, record: signedText, wrap })
+  frame(C, 'append of a lost join', { type: 'append', n: 3, record: { ...signedText, machineSig: signedText.sig }, lost: true })
+  frame(C, 'keys-stored', { type: 'keys-stored', n: 4 })
+  frame(C, 'machines', { type: 'machines', n: 5 })
+  frame(C, 'send', { type: 'send', n: 6, message: signedText })
+  frame(C, 'ack', { type: 'ack', n: 7, ids: [id('a'), id('b')] })
+  frame(C, 'history', { type: 'history', n: 8 })
+  frame(C, 'history with all its fields', { type: 'history', n: 8, conversation: id('a'), before: 9, limit: 50 })
+  frame(C, 'delete', { type: 'delete', n: 9, id: id('a') })
+  frame(C, 'retention-preview', { type: 'retention-preview', n: 10, days: 30 })
+  frame(C, 'an unknown field is dropped', { type: 'log', n: 1, after: 0, extra: 1 }, { type: 'log', n: 1, after: 0 })
+  frame(C, 'a field of another type is dropped', { type: 'keys-stored', n: 1, after: 0 }, { type: 'keys-stored', n: 1 })
+  frame(C, 'an unknown field of a signed object stays, for its own reader', { type: 'send', n: 1, message: { ...signedText, extra: 1 } })
+  for (const [name, n] of [['0', 0], ['1.5', 1.5], ['a string', '1'], ['2^53', 2 ** 53], ['null', null], ['negative', -1]]) refuse(C, `n of ${name}`, { type: 'log', n, after: 0 })
+  refuse(C, 'no n', { type: 'log', after: 0 })
+  refuse(C, 'an unknown type', { type: 'archive', n: 7 }, 7)
+  refuse(C, 'a type that is a name of the language', { type: 'constructor', n: 7 }, 7)
+  refuse(C, 'no type', { n: 7 }, 7)
+  refuse(C, 'text that is not JSON', '{"type"')
+  for (const [name, text] of [['a list', '[]'], ['null', 'null'], ['a number', '7'], ['the empty text', '']]) refuse(C, name, text)
+  const wrong = {
+    'log with no after': { type: 'log' }, 'log after -1': { type: 'log', after: -1 }, 'log after 1.5': { type: 'log', after: 1.5 },
+    'append with no record': { type: 'append' }, 'append of a record with no sig': { type: 'append', record: { payload: 'e30' } },
+    'append with lost false': { type: 'append', record: signedText, lost: false }, 'append with a wrap of an 11 byte nonce': { type: 'append', record: signedText, wrap: { ...wrap, nonce: toB64(Buffer.alloc(11)) } },
+    'append with an empty wrap': { type: 'append', record: signedText, wrap: {} }, 'send with no message': { type: 'send' }, 'ack with no ids': { type: 'ack' },
+    'ack of an id of 15 bytes': { type: 'ack', ids: [toB64(Buffer.alloc(15))] }, 'ack of a list in the list': { type: 'ack', ids: [[id('a')]] },
+    'history with limit 0': { type: 'history', limit: 0 }, 'history with limit 51': { type: 'history', limit: 51 }, 'history before 0': { type: 'history', before: 0 },
+    'history of a conversation that is no id': { type: 'history', conversation: 'a' }, 'delete with no id': { type: 'delete' },
+    'retention-preview of 29 days': { type: 'retention-preview', days: 29 }, 'retention-preview of 36501 days': { type: 'retention-preview', days: 36501 },
+    'retention-preview of null': { type: 'retention-preview', days: null }
+  }
+  for (const [name, value] of Object.entries(wrong)) refuse(C, name, { n: 7, ...value }, 7)
+  const wrapHead = `{"type":"append","n":7,"record":${JSON.stringify(signedText)},"wrap":{"nonce":"${wrap.nonce}","ct":"`
+  cases.push({ name: `${C}: a wrap of 524289 bytes`, op: C, in: { text: { $concat: [wrapHead, { $repeat: ['A', 699052] }, '"}}'] } }, refuse: 'too_large', n: 7 })
+  // two bytes each in UTF-8, so the text has fewer characters than bytes
+  const wide = size => {
+    const [head, tail] = ['{"type":"log","n":7,"after":0,"extra":"', '"}']
+    const left = size - head.length - tail.length
+    return { $concat: [head, left % 2 ? 'a' : '', { $repeat: ['é', Math.floor(left / 2)] }, tail] }
+  }
+  cases.push({ name: `${C}: a frame of 1048576 bytes`, op: C, in: { text: wide(1048576) }, out: { frame: { type: 'log', n: 7, after: 0 } } })
+  cases.push({ name: `${C}: a frame of 1048577 bytes`, op: C, in: { text: wide(1048577) }, refuse: 'too_large' })
+  cases.push({ name: `${V}: a frame of 1048577 bytes`, op: V, in: { text: wide(1048577) }, refuse: 'too_large' })
+
+  const hello = { type: 'hello', nonce: toB64(digest('nonce')), time, versions: [1], incarnation: id('incarnation') }
+  frame(V, 'hello', hello)
+  frame(V, 'ready', { type: 'ready', seq: 7, event: 30, wrap: null })
+  frame(V, 'ready with a wrap', { type: 'ready', seq: 7, event: 30, wrap })
+  const events = {
+    record: { event: 1, kind: 'record', record: signedText }, message: { event: 2, kind: 'message', message: signedText, receivedAt: time },
+    delivered: { event: 3, kind: 'delivered', id: id('a'), at: time }, deleted: { event: 4, kind: 'deleted', id: id('a') }
+  }
+  for (const [kind, event] of Object.entries(events)) frame(V, `event ${kind}`, { type: 'event', ...event })
+  frame(V, 'events', { type: 'events', n: 2, events: Object.values(events), upTo: 9, more: false })
+  frame(V, 'records', { type: 'records', n: 1, records: [signedText], more: true })
+  frame(V, 'messages', { type: 'messages', n: 8, more: false, messages: [
+    { event: 2, message: signedText, receivedAt: time, deliveredAt: null }, { event: 1, message: signedText, receivedAt: time, deliveredAt: time }] })
+  frame(V, 'count', { type: 'count', n: 10, count: 0 })
+  frame(V, 'machines', { type: 'machines', n: 5, machines: [{ id: machine('alice1').id, label: 'Computer 1', lastSeen: null }, { id: machine('bob1').id, label: 'Computer 2', lastSeen: time }] })
+  frame(V, 'ok', { type: 'ok', n: 4 })
+  frame(V, 'ok of a record', { type: 'ok', n: 3, seq: 8 })
+  frame(V, 'ok of a message', { type: 'ok', n: 6, event: 31, receivedAt: time })
+  frame(V, 'an unknown field is dropped', { type: 'ok', n: 4, extra: 1 }, { type: 'ok', n: 4 })
+  frame(V, 'an unknown field of an event is dropped', { type: 'events', n: 2, events: [{ ...events.deleted, extra: 1 }], upTo: 9, more: false }, { type: 'events', n: 2, events: [events.deleted], upTo: 9, more: false })
+  const codes = ['unsupported_version', 'unauthenticated', 'removed', 'team_deleted', 'forbidden', 'not_found', 'invalid', 'too_large', 'log_conflict', 'stale_epoch', 'id_conflict',
+    'conversation_gone', 'not_a_member', 'clock', 'invite_closed', 'code_invalid', 'limit_reached', 'rate_limited', 'restoring', 'internal']
+  for (const code of codes) frame(V, `error ${code}`, { type: 'error', n: 1, code })
+  frame(V, 'an error that answers no frame', { type: 'error', code: 'removed' })
+  frame(V, 'an error with retryAfter', { type: 'error', code: 'rate_limited', retryAfter: 60 })
+  frame(V, 'an error with versions', { type: 'error', code: 'unsupported_version', versions: [1] })
+  const badServer = {
+    'an unknown error code': { type: 'error', code: 'unknown_field' }, 'retryAfter 0': { type: 'error', code: 'rate_limited', retryAfter: 0 },
+    'hello with a nonce of 31 bytes': { ...hello, nonce: toB64(Buffer.alloc(31)) }, 'hello with no versions': { ...hello, versions: [] }, 'hello with a bad time': { ...hello, time: 'now' },
+    'hello with an incarnation of 15 bytes': { ...hello, incarnation: toB64(Buffer.alloc(15)) }, 'ready with no wrap field': { type: 'ready', seq: 7, event: 30 },
+    'an event of an unknown kind': { type: 'event', event: 5, kind: 'moved' }, 'an event with no number': { type: 'event', kind: 'deleted', id: id('a') }, 'an event at 0': { type: 'event', ...events.deleted, event: 0 },
+    'an unknown type': { type: 'archive' }
+  }
+  for (const [name, value] of Object.entries(badServer)) refuse(V, name, value)
+  refuse(V, 'records with no more', { type: 'records', n: 1, records: [] }, 1)
+  refuse(V, 'records with no n', { type: 'records', records: [], more: false })
+  refuse(V, 'events with one that is not whole', { type: 'events', n: 2, events: [{ event: 1, kind: 'deleted' }], upTo: 1, more: false }, 2)
+  refuse(V, 'messages with no deliveredAt', { type: 'messages', n: 2, messages: [{ event: 1, message: signedText, receivedAt: time }], more: false }, 2)
+  refuse(V, 'count of 1.5', { type: 'count', n: 2, count: 1.5 }, 2)
+  refuse(V, 'machines with no lastSeen', { type: 'machines', n: 2, machines: [{ id: id('a'), label: 'Computer 1' }] }, 2)
+  cases.push({ name: 'writeFrame', op: 'writeFrame', in: { frame: { type: 'log', n: 1, after: 0 } }, out: { text: '{"type":"log","n":1,"after":0}' } })
+
+  // ---- auth
+  const base = { v: 1, nonce: hello.nonce, team: four.st.team, host: 'chat.acme.example' }
+  const auths = {
+    machine: [{ ...base, role: 'machine', id: machine('alice1').id }, actors.alice1.sign],
+    invite: [{ ...base, role: 'invite', id: actors['invite bob'].id }, actors['invite bob'].sign],
+    recovery: [{ ...base, role: 'recovery', code: 'ccm1-owner.acme' }, actors['recovery 1'].sign]
+  }
+  const signAuth = (payload, seed) => { const { payload: p, sig } = signPayload('auth', seed, payload); return { payload: p, sig } }
+  for (const [role, [auth, seed]] of Object.entries(auths)) {
+    cases.push({ name: `signAuth: ${role}`, op: 'signAuth', in: { auth, seed }, out: { signed: signAuth(auth, seed) } })
+    cases.push({ name: `readAuth: ${role}`, op: 'readAuth', in: { signed: signAuth(auth, seed) }, out: { auth } })
+  }
+  const badAuth = (name, role, change, reason = 'invalid') => {
+    const auth = { ...auths[role][0] }
+    change(auth)
+    cases.push({ name: `readAuth: ${name}`, op: 'readAuth', in: { signed: signAuth(auth, auths[role][1]) }, refuse: reason })
+  }
+  badAuth('an invite with no id', 'invite', a => { delete a.id })
+  badAuth('a machine with no id', 'machine', a => { delete a.id })
+  badAuth('a machine with a code', 'machine', a => { a.code = 'ccm1-owner.acme' })
+  badAuth('an invite with a code', 'invite', a => { a.code = 'ccm1-owner.acme' })
+  badAuth('a recovery with an id', 'recovery', a => { a.id = id('a') })
+  badAuth('a recovery with no code', 'recovery', a => { delete a.code })
+  badAuth('an unknown role', 'machine', a => { a.role = 'operator' })
+  badAuth('an unknown field', 'machine', a => { a.extra = 1 }, 'unknown_field')
+  badAuth('v 2', 'machine', a => { a.v = 2; a.extra = 1 }, 'unknown_version')
+  badAuth('a nonce of 31 bytes', 'machine', a => { a.nonce = toB64(Buffer.alloc(31)) })
+  badAuth('no host', 'machine', a => { delete a.host })
+  badAuth('an empty host', 'machine', a => { a.host = '' })
+  cases.push({ name: 'readAuth: an extra field beside payload and sig', op: 'readAuth', in: { signed: { ...signAuth(...auths.machine), extra: 1 } }, refuse: 'unknown_field' })
+
+  for (const [url, host] of [['wss://Chat.Acme.Example:443/v1', 'chat.acme.example'], ['ws://127.0.0.1:8787/', '127.0.0.1:8787'], ['wss://[::1]:8787/', '[::1]:8787'],
+    ['ws://acme.example:443/', 'acme.example:443'], ['https://acme.example/v1/teams/x', 'acme.example'], ['http://acme.example:80', 'acme.example']]) {
+    cases.push({ name: `hostOf: ${url}`, op: 'hostOf', in: { url }, out: { host } })
+  }
+  for (const url of ['acme', '', 'file:///tmp/acme', 'acme.example:443']) cases.push({ name: `hostOf: "${url}"`, op: 'hostOf', in: { url }, refuse: 'invalid' })
+  return { actors, cases }
 }
 
 // Write a file, checking in --check mode
@@ -1388,4 +1712,7 @@ function writeFile(name, content) {
 // Main
 writeFile('keys.json', generateKeysJson())
 writeFile('codes.json', generateCodesJson())
-writeFile('log.json', generateLogJson())
+const { world, file } = generateLogJson()
+writeFile('log.json', file)
+writeFile('message.json', generateMessageJson(world))
+writeFile('frames.json', generateFramesJson(world))

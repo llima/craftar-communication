@@ -35,6 +35,9 @@ import {
   openEpoch,
   openRecovery
 } from '../epoch'
+import { writeContent, sealMessage, readMessage, checkSent, checkReceived, openMessage, type Content, type MessagePayload } from '../message'
+import { readClientFrame, readServerFrame, writeFrame, type ClientFrame } from '../frames'
+import { signAuth, readAuth, hostOf, type Auth } from '../auth'
 import { FRAME_BYTES } from '../limits'
 
 export type Case = { file: string; name: string; run(): Promise<void> }
@@ -45,11 +48,14 @@ type VectorCase = {
   in: Record<string, unknown>
   out?: Record<string, unknown>
   refuse?: Reason
-  at?: number
+  at?: number      // chain: the place of the record refused
+  n?: number       // frames: the n that the refusal carries
+  where?: string   // head_ahead: signed or unsigned
 }
 
 type VectorFile = {
   actors?: Record<string, unknown>
+  states?: Record<string, unknown>   // message.json: a name in `state` is one of these
   records?: unknown[]   // log.json: a number in a chain is a place here
   cases: VectorCase[]
 }
@@ -395,6 +401,50 @@ async function runOp(op: string, input: Record<string, unknown>): Promise<unknow
     }
     case 'largeEpoch':
       return largeEpoch(input['persons'] as number, input['machines'] as number, input['epochs'] as number)
+    case 'writeContent':
+      return { text: fromUtf8(writeContent(input['content'] as Content)) }
+    case 'sealMessage': {
+      const key = await signKey(fromB64(input['seed'], 32))
+      const header = input['header'] as Omit<MessagePayload, 'v' | 'nonce' | 'ct'>
+      return { signed: await sealMessage(header, input['content'] as Content, fromB64(input['key'], 32), key, fromB64(input['nonce'], 12)) }
+    }
+    case 'largestMessage': {
+      const key = await signKey(fromB64(input['seed'], 32))
+      const team = fromB64(input['key'], 32)
+      const ct: number[] = []
+      const opened: boolean[] = []
+      for (const content of input['contents'] as Content[]) {
+        const signed = await sealMessage(input['header'] as Omit<MessagePayload, 'v' | 'nonce' | 'ct'>, content, team, key, fromB64(input['nonce'], 12))
+        const message = readMessage(signed)
+        ct.push(fromB64(message.ct).length)
+        const back = await openMessage(message, team)
+        opened.push(back.text === content.text && back.title === content.title)
+      }
+      return { ct, opened }
+    }
+    case 'checkSent':
+    case 'checkReceived': {
+      const { state, hashes } = input['state'] as { state: LogState; hashes: string[] }
+      const hashAt = (seq: number) => hashes[seq - 1]
+      const message = op === 'checkSent'
+        ? await checkSent(deepFreeze(state), input['message'], hashAt)
+        : await checkReceived(deepFreeze(state), input['me'] as string, input['message'], hashAt)
+      return { message }
+    }
+    case 'openMessage':
+      return { content: await openMessage(input['message'] as MessagePayload, input['key'] === null ? null : fromB64(input['key'], 32)) }
+    case 'readClientFrame':
+      return { frame: readClientFrame(input['text'] as string) }
+    case 'readServerFrame':
+      return { frame: readServerFrame(input['text'] as string) }
+    case 'writeFrame':
+      return { text: writeFrame(input['frame'] as ClientFrame) }
+    case 'signAuth':
+      return { signed: await signAuth(input['auth'] as Auth, await signKey(fromB64(input['seed'], 32))) }
+    case 'readAuth':
+      return { auth: readAuth(input['signed']) }
+    case 'hostOf':
+      return { host: hostOf(input['url'] as string) }
     default:
       throw new Error(`unknown op: ${op}`)
   }
@@ -403,7 +453,7 @@ async function runOp(op: string, input: Record<string, unknown>): Promise<unknow
 export function cases(load: (file: string) => unknown): Case[] {
   const result: Case[] = []
 
-  const files = ['encoding.json', 'keys.json', 'codes.json', 'log.json']
+  const files = ['encoding.json', 'keys.json', 'codes.json', 'log.json', 'message.json', 'frames.json']
   for (const file of files) {
     const data = load(file) as VectorFile
     for (const c of data.cases) {
@@ -412,6 +462,7 @@ export function cases(load: (file: string) => unknown): Case[] {
         name: c.name,
         async run() {
           const input = expandValue(c.in) as Record<string, unknown>
+          if (typeof input['state'] === 'string') input['state'] = structuredClone(data.states![input['state']])
           if (c.op === 'chain') {
             input['records'] = (input['records'] as unknown[]).map(r => (typeof r === 'number' ? data.records![r] : r))
           }
@@ -424,6 +475,8 @@ export function cases(load: (file: string) => unknown): Case[] {
                 if (e.reason !== c.refuse) {
                   throw new Error(`expected ${c.refuse}, got ${e.reason}`)
                 }
+                if (e.n !== c.n) throw new Error(`expected n ${c.n}, got ${e.n}`)
+                if (c.where !== undefined && e.where !== c.where) throw new Error(`expected where ${c.where}, got ${e.where}`)
                 if (refusedAt.get(e) !== c.at) {
                   throw new Error(`expected the refusal at ${c.at}, got ${refusedAt.get(e)}`)
                 }
@@ -433,7 +486,9 @@ export function cases(load: (file: string) => unknown): Case[] {
             }
           } else {
             const got = await runOp(c.op, input)
-            const expected = expandValue(c.out)
+            const expected = expandValue(c.out) as Record<string, unknown>
+            // a message too long to write twice in the file: what was sent is what must come back
+            if (expected?.['message'] === null) expected['message'] = JSON.parse(fromUtf8(fromB64((input['message'] as { payload: string }).payload)))
             if (JSON.stringify(sorted(got)) !== JSON.stringify(sorted(expected))) {
               throw new Error(
                 `mismatch:\n  got: ${JSON.stringify(got)}\n  expected: ${JSON.stringify(expected)}`

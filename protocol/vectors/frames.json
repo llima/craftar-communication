@@ -1,0 +1,1936 @@
+{
+  "actors": {
+    "recovery 1": {
+      "id": null,
+      "sign": "KKBOSe2FZhO1rkczOXg6ThBNtEDl1Cz_f1onUDOK6Zg",
+      "box": "FnF9wcyPclDznppMx7HmSnpS1PP5C7on-jyicuShBWY"
+    },
+    "recovery 2": {
+      "id": null,
+      "sign": "RT-qJfgbEtDrFg8Jp4fXb51f-3w9ToOrZNEehR8FvQM",
+      "box": "igoGlmEnZ6wZwZAW4lL2m-KFyUgAPCMptVA2vyQLRIY"
+    },
+    "recovery 3": {
+      "id": null,
+      "sign": "wF73nu9ibPgRMxzH7pcMYvCsapfHs2tkePKSCxhLl4k",
+      "box": "YIFQrXYxh7QLzIInYVI5Z53dHQq6gxUFXU6o3q34moY"
+    },
+    "alice1": {
+      "id": "noM8T8L1ezDssHaUXMMWVg",
+      "sign": "bo3YtbDjM37yrxT0qDdlF1KjVW_X7T353wuiyZigRS4",
+      "box": "zSvtMIpyf-3gMemN8joQ1poPzNDgq8Hgp8cTrgPBas4"
+    },
+    "invite bob": {
+      "id": "QSGguPsJlgQSHuOxVI6d9Q",
+      "sign": "Evz8kEe87sMPfWYJLcD1n0oFuXnuwQqkl4rMTZP1DUA",
+      "box": null
+    },
+    "bob1": {
+      "id": "E0n5cNupj03P9G-1GtdJrg",
+      "sign": "8MimLYHtBX_9_0oXsVEk4elLSaCOWk7t5maFjepPhNk",
+      "box": "6MbLunjGhVMC5eNLjsIwjhH1FQKiACOXpoOvxeWevP0"
+    },
+    "invite bob2": {
+      "id": "M7tbmCzcoFbql42Mi2saxw",
+      "sign": "35nC5Z7qKxpfRkfRJ_IIRA2kcB8V2iCWYNw8WDi_l4s",
+      "box": null
+    },
+    "bob2": {
+      "id": "8geTYbAeUngK_nkuG8JBDg",
+      "sign": "0HO5VQe4eZN4NX_A3fxWZig2SMIznDSPPQ2WgrTzbJk",
+      "box": "0rL8hMRj7kWd3yRlyl_zF8P21hlhj1_hiiuU_rayXNA"
+    },
+    "invite carol": {
+      "id": "GjQdwvRHTCs5_JT819RRpg",
+      "sign": "hamwWCLxMRvIDTCAqVaHufOmRaYDVPogZq83dhdRLCo",
+      "box": null
+    },
+    "carol1": {
+      "id": "9dYWuPOrRTX_STIn4SrDSA",
+      "sign": "Squsdfx02TH3ghO8cb_h7UmgKtbmoFJfRW2Lq3a1zIE",
+      "box": "-vqZRW_H-v8juBfFW-mu1gVbW7HFYUO_KrwNCb0rrBs"
+    },
+    "invite bob3": {
+      "id": "d9DADKldTRjZPuXBWjT11w",
+      "sign": "xpmUVEe7pQSSsd_263By12JSXu6_-7Tkjkq72h-kNu4",
+      "box": null
+    },
+    "bob3": {
+      "id": "ZBR6LaHY89hQ32lAofDZTg",
+      "sign": "wS4_iNAxUetNBRWvDvdAsuuAfmUI-MVi4a67_8hJNzo",
+      "box": "lRGq2eymlW9PvrygYXqa3zjElDEfKgcovXZp0hRxGLM"
+    },
+    "alice2": {
+      "id": "fHoulM0tuQDyhbIjICQJYg",
+      "sign": "jGr3FxI2WqMe-d5fEPT1L96HeAr3GIBzHGtGK6ML6Tc",
+      "box": "uwQ57yaGyHRpF9fez0CiKoduUowsSdmWtBwGOFserds"
+    },
+    "alice3": {
+      "id": "EcEop3D-bPf9vZYZll_WYA",
+      "sign": "9H5AjaliqU57nD0kaH8M3Urg3yX8B5lPqq4tPUuWThk",
+      "box": "h7rVyOyfvHI6j1BzIqElIAda6-Tf-VeAU3Cw3Z4szB4"
+    },
+    "invite x": {
+      "id": "IZwjBstouEV9Th2mpmQklQ",
+      "sign": "j7CBJiC2m3bOUpJ5Ocgebs4IE8baD7mbkySDrEtkXcM",
+      "box": null
+    },
+    "mallory1": {
+      "id": "fZiDNEgm3cnf9ECyC6c6Bw",
+      "sign": "mkGgvdY5JB7wE0X9fllQrA1mRTb9cfZtXXbyRnwI7UY",
+      "box": "hCA-GZApXNY5dEsE1bo-t-B1vY156anrXYdcXd-uK4Y"
+    },
+    "invite nobody": {
+      "id": "E6dlgkFhzRTYDDvaTQc7NA",
+      "sign": "Td-ukUeuGmdMVja9s12tfIPcuYWEXhab9fYXzLBFnms",
+      "box": null
+    },
+    "invite old": {
+      "id": "rNBWobA9XZc5-dfvFiNH9A",
+      "sign": "PvwhfZVwiq4PJDBcpYFnra1sNy7iuO0xjXY25vxiJ9g",
+      "box": null
+    },
+    "invite gone": {
+      "id": "qMZO-BrCj1SlrbEu_pniWA",
+      "sign": "z7bUjKoHzF4cgpLReB7B_dpX_TtAKWECEXnyZOX87Cs",
+      "box": null
+    }
+  },
+  "cases": [
+    {
+      "name": "readClientFrame: auth",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"auth\",\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "auth",
+          "payload": "e30",
+          "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: log",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":1,\"after\":0}"
+      },
+      "out": {
+        "frame": {
+          "type": "log",
+          "n": 1,
+          "after": 0
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: the largest n",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":9007199254740991,\"after\":12}"
+      },
+      "out": {
+        "frame": {
+          "type": "log",
+          "n": 9007199254740991,
+          "after": 12
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: sync",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"sync\",\"n\":2,\"after\":40}"
+      },
+      "out": {
+        "frame": {
+          "type": "sync",
+          "n": 2,
+          "after": 40
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: append",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"append\",\"n\":3,\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "out": {
+        "frame": {
+          "type": "append",
+          "n": 3,
+          "record": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: append with a wrap",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"append\",\"n\":3,\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"wrap\":{\"nonce\":\"AAAAAAAAAAAAAAAA\",\"ct\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "out": {
+        "frame": {
+          "type": "append",
+          "n": 3,
+          "record": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "wrap": {
+            "nonce": "AAAAAAAAAAAAAAAA",
+            "ct": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: append of a lost join",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"append\",\"n\":3,\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"machineSig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"lost\":true}"
+      },
+      "out": {
+        "frame": {
+          "type": "append",
+          "n": 3,
+          "record": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "machineSig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "lost": true
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: keys-stored",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"keys-stored\",\"n\":4}"
+      },
+      "out": {
+        "frame": {
+          "type": "keys-stored",
+          "n": 4
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: machines",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"machines\",\"n\":5}"
+      },
+      "out": {
+        "frame": {
+          "type": "machines",
+          "n": 5
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: send",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"send\",\"n\":6,\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "out": {
+        "frame": {
+          "type": "send",
+          "n": 6,
+          "message": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: ack",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"ack\",\"n\":7,\"ids\":[\"mcbZLjs4aEy1UBaTTFvatQ\",\"Smalyyi6KvZAoIOemH4IpQ\"]}"
+      },
+      "out": {
+        "frame": {
+          "type": "ack",
+          "n": 7,
+          "ids": [
+            "mcbZLjs4aEy1UBaTTFvatQ",
+            "Smalyyi6KvZAoIOemH4IpQ"
+          ]
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: history",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"history\",\"n\":8}"
+      },
+      "out": {
+        "frame": {
+          "type": "history",
+          "n": 8
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: history with all its fields",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"history\",\"n\":8,\"conversation\":\"mcbZLjs4aEy1UBaTTFvatQ\",\"before\":9,\"limit\":50}"
+      },
+      "out": {
+        "frame": {
+          "type": "history",
+          "n": 8,
+          "conversation": "mcbZLjs4aEy1UBaTTFvatQ",
+          "before": 9,
+          "limit": 50
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: delete",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"delete\",\"n\":9,\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "delete",
+          "n": 9,
+          "id": "mcbZLjs4aEy1UBaTTFvatQ"
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: retention-preview",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"retention-preview\",\"n\":10,\"days\":30}"
+      },
+      "out": {
+        "frame": {
+          "type": "retention-preview",
+          "n": 10,
+          "days": 30
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: an unknown field is dropped",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":1,\"after\":0,\"extra\":1}"
+      },
+      "out": {
+        "frame": {
+          "type": "log",
+          "n": 1,
+          "after": 0
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: a field of another type is dropped",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"keys-stored\",\"n\":1,\"after\":0}"
+      },
+      "out": {
+        "frame": {
+          "type": "keys-stored",
+          "n": 1
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: an unknown field of a signed object stays, for its own reader",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"send\",\"n\":1,\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"extra\":1}}"
+      },
+      "out": {
+        "frame": {
+          "type": "send",
+          "n": 1,
+          "message": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "extra": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: n of 0",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":0,\"after\":0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: n of 1.5",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":1.5,\"after\":0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: n of a string",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":\"1\",\"after\":0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: n of 2^53",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":9007199254740992,\"after\":0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: n of null",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":null,\"after\":0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: n of negative",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"n\":-1,\"after\":0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: no n",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"log\",\"after\":0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: an unknown type",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"archive\",\"n\":7}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: a type that is a name of the language",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\":\"constructor\",\"n\":7}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: no type",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: text that is not JSON",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"type\""
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: a list",
+      "op": "readClientFrame",
+      "in": {
+        "text": "[]"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: null",
+      "op": "readClientFrame",
+      "in": {
+        "text": "null"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: a number",
+      "op": "readClientFrame",
+      "in": {
+        "text": "7"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: the empty text",
+      "op": "readClientFrame",
+      "in": {
+        "text": ""
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readClientFrame: log with no after",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"log\"}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: log after -1",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"log\",\"after\":-1}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: log after 1.5",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"log\",\"after\":1.5}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: append with no record",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"append\"}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: append of a record with no sig",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"append\",\"record\":{\"payload\":\"e30\"}}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: append with lost false",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"append\",\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"lost\":false}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: append with a wrap of an 11 byte nonce",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"append\",\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"wrap\":{\"nonce\":\"AAAAAAAAAAAAAAA\",\"ct\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: append with an empty wrap",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"append\",\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"wrap\":{}}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: send with no message",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"send\"}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: ack with no ids",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"ack\"}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: ack of an id of 15 bytes",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"ack\",\"ids\":[\"AAAAAAAAAAAAAAAAAAAA\"]}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: ack of a list in the list",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"ack\",\"ids\":[[\"mcbZLjs4aEy1UBaTTFvatQ\"]]}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: history with limit 0",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"history\",\"limit\":0}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: history with limit 51",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"history\",\"limit\":51}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: history before 0",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"history\",\"before\":0}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: history of a conversation that is no id",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"history\",\"conversation\":\"a\"}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: delete with no id",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"delete\"}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: retention-preview of 29 days",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"retention-preview\",\"days\":29}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: retention-preview of 36501 days",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"retention-preview\",\"days\":36501}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: retention-preview of null",
+      "op": "readClientFrame",
+      "in": {
+        "text": "{\"n\":7,\"type\":\"retention-preview\",\"days\":null}"
+      },
+      "refuse": "invalid",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: a wrap of 524289 bytes",
+      "op": "readClientFrame",
+      "in": {
+        "text": {
+          "$concat": [
+            "{\"type\":\"append\",\"n\":7,\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"wrap\":{\"nonce\":\"AAAAAAAAAAAAAAAA\",\"ct\":\"",
+            {
+              "$repeat": [
+                "A",
+                699052
+              ]
+            },
+            "\"}}"
+          ]
+        }
+      },
+      "refuse": "too_large",
+      "n": 7
+    },
+    {
+      "name": "readClientFrame: a frame of 1048576 bytes",
+      "op": "readClientFrame",
+      "in": {
+        "text": {
+          "$concat": [
+            "{\"type\":\"log\",\"n\":7,\"after\":0,\"extra\":\"",
+            "a",
+            {
+              "$repeat": [
+                "é",
+                524267
+              ]
+            },
+            "\"}"
+          ]
+        }
+      },
+      "out": {
+        "frame": {
+          "type": "log",
+          "n": 7,
+          "after": 0
+        }
+      }
+    },
+    {
+      "name": "readClientFrame: a frame of 1048577 bytes",
+      "op": "readClientFrame",
+      "in": {
+        "text": {
+          "$concat": [
+            "{\"type\":\"log\",\"n\":7,\"after\":0,\"extra\":\"",
+            "",
+            {
+              "$repeat": [
+                "é",
+                524268
+              ]
+            },
+            "\"}"
+          ]
+        }
+      },
+      "refuse": "too_large"
+    },
+    {
+      "name": "readServerFrame: a frame of 1048577 bytes",
+      "op": "readServerFrame",
+      "in": {
+        "text": {
+          "$concat": [
+            "{\"type\":\"log\",\"n\":7,\"after\":0,\"extra\":\"",
+            "",
+            {
+              "$repeat": [
+                "é",
+                524268
+              ]
+            },
+            "\"}"
+          ]
+        }
+      },
+      "refuse": "too_large"
+    },
+    {
+      "name": "readServerFrame: hello",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"hello\",\"nonce\":\"6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM\",\"time\":\"2026-01-05T10:00:00Z\",\"versions\":[1],\"incarnation\":\"dnUuEnmMbCL5RGjE4D1KnQ\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "hello",
+          "nonce": "6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM",
+          "time": "2026-01-05T10:00:00Z",
+          "versions": [
+            1
+          ],
+          "incarnation": "dnUuEnmMbCL5RGjE4D1KnQ"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: ready",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ready\",\"seq\":7,\"event\":30,\"wrap\":null}"
+      },
+      "out": {
+        "frame": {
+          "type": "ready",
+          "seq": 7,
+          "event": 30,
+          "wrap": null
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: ready with a wrap",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ready\",\"seq\":7,\"event\":30,\"wrap\":{\"nonce\":\"AAAAAAAAAAAAAAAA\",\"ct\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "out": {
+        "frame": {
+          "type": "ready",
+          "seq": 7,
+          "event": 30,
+          "wrap": {
+            "nonce": "AAAAAAAAAAAAAAAA",
+            "ct": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: event record",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"event\",\"event\":1,\"kind\":\"record\",\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "out": {
+        "frame": {
+          "type": "event",
+          "event": 1,
+          "kind": "record",
+          "record": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: event message",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"event\",\"event\":2,\"kind\":\"message\",\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"receivedAt\":\"2026-01-05T10:00:00Z\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "event",
+          "event": 2,
+          "kind": "message",
+          "message": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "receivedAt": "2026-01-05T10:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: event delivered",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"event\",\"event\":3,\"kind\":\"delivered\",\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\",\"at\":\"2026-01-05T10:00:00Z\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "event",
+          "event": 3,
+          "kind": "delivered",
+          "id": "mcbZLjs4aEy1UBaTTFvatQ",
+          "at": "2026-01-05T10:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: event deleted",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"event\",\"event\":4,\"kind\":\"deleted\",\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "event",
+          "event": 4,
+          "kind": "deleted",
+          "id": "mcbZLjs4aEy1UBaTTFvatQ"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: events",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"events\",\"n\":2,\"events\":[{\"event\":1,\"kind\":\"record\",\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}},{\"event\":2,\"kind\":\"message\",\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"receivedAt\":\"2026-01-05T10:00:00Z\"},{\"event\":3,\"kind\":\"delivered\",\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\",\"at\":\"2026-01-05T10:00:00Z\"},{\"event\":4,\"kind\":\"deleted\",\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\"}],\"upTo\":9,\"more\":false}"
+      },
+      "out": {
+        "frame": {
+          "type": "events",
+          "n": 2,
+          "events": [
+            {
+              "event": 1,
+              "kind": "record",
+              "record": {
+                "payload": "e30",
+                "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+              }
+            },
+            {
+              "event": 2,
+              "kind": "message",
+              "message": {
+                "payload": "e30",
+                "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+              },
+              "receivedAt": "2026-01-05T10:00:00Z"
+            },
+            {
+              "event": 3,
+              "kind": "delivered",
+              "id": "mcbZLjs4aEy1UBaTTFvatQ",
+              "at": "2026-01-05T10:00:00Z"
+            },
+            {
+              "event": 4,
+              "kind": "deleted",
+              "id": "mcbZLjs4aEy1UBaTTFvatQ"
+            }
+          ],
+          "upTo": 9,
+          "more": false
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: records",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"records\",\"n\":1,\"records\":[{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}],\"more\":true}"
+      },
+      "out": {
+        "frame": {
+          "type": "records",
+          "n": 1,
+          "records": [
+            {
+              "payload": "e30",
+              "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            }
+          ],
+          "more": true
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: messages",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"messages\",\"n\":8,\"more\":false,\"messages\":[{\"event\":2,\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"receivedAt\":\"2026-01-05T10:00:00Z\",\"deliveredAt\":null},{\"event\":1,\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"receivedAt\":\"2026-01-05T10:00:00Z\",\"deliveredAt\":\"2026-01-05T10:00:00Z\"}]}"
+      },
+      "out": {
+        "frame": {
+          "type": "messages",
+          "n": 8,
+          "more": false,
+          "messages": [
+            {
+              "event": 2,
+              "message": {
+                "payload": "e30",
+                "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+              },
+              "receivedAt": "2026-01-05T10:00:00Z",
+              "deliveredAt": null
+            },
+            {
+              "event": 1,
+              "message": {
+                "payload": "e30",
+                "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+              },
+              "receivedAt": "2026-01-05T10:00:00Z",
+              "deliveredAt": "2026-01-05T10:00:00Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: count",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"count\",\"n\":10,\"count\":0}"
+      },
+      "out": {
+        "frame": {
+          "type": "count",
+          "n": 10,
+          "count": 0
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: machines",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"machines\",\"n\":5,\"machines\":[{\"id\":\"noM8T8L1ezDssHaUXMMWVg\",\"label\":\"Computer 1\",\"lastSeen\":null},{\"id\":\"E0n5cNupj03P9G-1GtdJrg\",\"label\":\"Computer 2\",\"lastSeen\":\"2026-01-05T10:00:00Z\"}]}"
+      },
+      "out": {
+        "frame": {
+          "type": "machines",
+          "n": 5,
+          "machines": [
+            {
+              "id": "noM8T8L1ezDssHaUXMMWVg",
+              "label": "Computer 1",
+              "lastSeen": null
+            },
+            {
+              "id": "E0n5cNupj03P9G-1GtdJrg",
+              "label": "Computer 2",
+              "lastSeen": "2026-01-05T10:00:00Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: ok",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ok\",\"n\":4}"
+      },
+      "out": {
+        "frame": {
+          "type": "ok",
+          "n": 4
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: ok of a record",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ok\",\"n\":3,\"seq\":8}"
+      },
+      "out": {
+        "frame": {
+          "type": "ok",
+          "n": 3,
+          "seq": 8
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: ok of a message",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ok\",\"n\":6,\"event\":31,\"receivedAt\":\"2026-01-05T10:00:00Z\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "ok",
+          "n": 6,
+          "event": 31,
+          "receivedAt": "2026-01-05T10:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: an unknown field is dropped",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ok\",\"n\":4,\"extra\":1}"
+      },
+      "out": {
+        "frame": {
+          "type": "ok",
+          "n": 4
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: an unknown field of an event is dropped",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"events\",\"n\":2,\"events\":[{\"event\":4,\"kind\":\"deleted\",\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\",\"extra\":1}],\"upTo\":9,\"more\":false}"
+      },
+      "out": {
+        "frame": {
+          "type": "events",
+          "n": 2,
+          "events": [
+            {
+              "event": 4,
+              "kind": "deleted",
+              "id": "mcbZLjs4aEy1UBaTTFvatQ"
+            }
+          ],
+          "upTo": 9,
+          "more": false
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error unsupported_version",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"unsupported_version\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "unsupported_version"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error unauthenticated",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"unauthenticated\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "unauthenticated"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error removed",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"removed\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "removed"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error team_deleted",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"team_deleted\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "team_deleted"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error forbidden",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"forbidden\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "forbidden"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error not_found",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"not_found\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "not_found"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error invalid",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"invalid\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "invalid"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error too_large",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"too_large\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "too_large"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error log_conflict",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"log_conflict\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "log_conflict"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error stale_epoch",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"stale_epoch\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "stale_epoch"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error id_conflict",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"id_conflict\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "id_conflict"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error conversation_gone",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"conversation_gone\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "conversation_gone"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error not_a_member",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"not_a_member\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "not_a_member"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error clock",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"clock\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "clock"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error invite_closed",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"invite_closed\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "invite_closed"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error code_invalid",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"code_invalid\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "code_invalid"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error limit_reached",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"limit_reached\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "limit_reached"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error rate_limited",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"rate_limited\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "rate_limited"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error restoring",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"restoring\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "restoring"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: error internal",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"n\":1,\"code\":\"internal\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "n": 1,
+          "code": "internal"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: an error that answers no frame",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"code\":\"removed\"}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "code": "removed"
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: an error with retryAfter",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"code\":\"rate_limited\",\"retryAfter\":60}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "code": "rate_limited",
+          "retryAfter": 60
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: an error with versions",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"code\":\"unsupported_version\",\"versions\":[1]}"
+      },
+      "out": {
+        "frame": {
+          "type": "error",
+          "code": "unsupported_version",
+          "versions": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "readServerFrame: an unknown error code",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"code\":\"unknown_field\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: retryAfter 0",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"error\",\"code\":\"rate_limited\",\"retryAfter\":0}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: hello with a nonce of 31 bytes",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"hello\",\"nonce\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"time\":\"2026-01-05T10:00:00Z\",\"versions\":[1],\"incarnation\":\"dnUuEnmMbCL5RGjE4D1KnQ\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: hello with no versions",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"hello\",\"nonce\":\"6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM\",\"time\":\"2026-01-05T10:00:00Z\",\"versions\":[],\"incarnation\":\"dnUuEnmMbCL5RGjE4D1KnQ\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: hello with a bad time",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"hello\",\"nonce\":\"6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM\",\"time\":\"now\",\"versions\":[1],\"incarnation\":\"dnUuEnmMbCL5RGjE4D1KnQ\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: hello with an incarnation of 15 bytes",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"hello\",\"nonce\":\"6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM\",\"time\":\"2026-01-05T10:00:00Z\",\"versions\":[1],\"incarnation\":\"AAAAAAAAAAAAAAAAAAAA\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: ready with no wrap field",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"ready\",\"seq\":7,\"event\":30}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: an event of an unknown kind",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"event\",\"event\":5,\"kind\":\"moved\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: an event with no number",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"event\",\"kind\":\"deleted\",\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: an event at 0",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"event\",\"event\":0,\"kind\":\"deleted\",\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: an unknown type",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"archive\"}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: records with no more",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"records\",\"n\":1,\"records\":[]}"
+      },
+      "refuse": "invalid",
+      "n": 1
+    },
+    {
+      "name": "readServerFrame: records with no n",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"records\",\"records\":[],\"more\":false}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readServerFrame: events with one that is not whole",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"events\",\"n\":2,\"events\":[{\"event\":1,\"kind\":\"deleted\"}],\"upTo\":1,\"more\":false}"
+      },
+      "refuse": "invalid",
+      "n": 2
+    },
+    {
+      "name": "readServerFrame: messages with no deliveredAt",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"messages\",\"n\":2,\"messages\":[{\"event\":1,\"message\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},\"receivedAt\":\"2026-01-05T10:00:00Z\"}],\"more\":false}"
+      },
+      "refuse": "invalid",
+      "n": 2
+    },
+    {
+      "name": "readServerFrame: count of 1.5",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"count\",\"n\":2,\"count\":1.5}"
+      },
+      "refuse": "invalid",
+      "n": 2
+    },
+    {
+      "name": "readServerFrame: machines with no lastSeen",
+      "op": "readServerFrame",
+      "in": {
+        "text": "{\"type\":\"machines\",\"n\":2,\"machines\":[{\"id\":\"mcbZLjs4aEy1UBaTTFvatQ\",\"label\":\"Computer 1\"}]}"
+      },
+      "refuse": "invalid",
+      "n": 2
+    },
+    {
+      "name": "writeFrame",
+      "op": "writeFrame",
+      "in": {
+        "frame": {
+          "type": "log",
+          "n": 1,
+          "after": 0
+        }
+      },
+      "out": {
+        "text": "{\"type\":\"log\",\"n\":1,\"after\":0}"
+      }
+    },
+    {
+      "name": "signAuth: machine",
+      "op": "signAuth",
+      "in": {
+        "auth": {
+          "v": 1,
+          "nonce": "6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM",
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "host": "chat.acme.example",
+          "role": "machine",
+          "id": "noM8T8L1ezDssHaUXMMWVg"
+        },
+        "seed": "bo3YtbDjM37yrxT0qDdlF1KjVW_X7T353wuiyZigRS4"
+      },
+      "out": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIn0",
+          "sig": "_SIuWMILwqGjWRfjwD6MTXdwlLK87gTHG4up-uhy7MRogPC4XRvikNRRoG4EEhJYqemFnBE7nbDZPv6yMaxIDA"
+        }
+      }
+    },
+    {
+      "name": "readAuth: machine",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIn0",
+          "sig": "_SIuWMILwqGjWRfjwD6MTXdwlLK87gTHG4up-uhy7MRogPC4XRvikNRRoG4EEhJYqemFnBE7nbDZPv6yMaxIDA"
+        }
+      },
+      "out": {
+        "auth": {
+          "v": 1,
+          "nonce": "6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM",
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "host": "chat.acme.example",
+          "role": "machine",
+          "id": "noM8T8L1ezDssHaUXMMWVg"
+        }
+      }
+    },
+    {
+      "name": "signAuth: invite",
+      "op": "signAuth",
+      "in": {
+        "auth": {
+          "v": 1,
+          "nonce": "6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM",
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "host": "chat.acme.example",
+          "role": "invite",
+          "id": "QSGguPsJlgQSHuOxVI6d9Q"
+        },
+        "seed": "Evz8kEe87sMPfWYJLcD1n0oFuXnuwQqkl4rMTZP1DUA"
+      },
+      "out": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJpbnZpdGUiLCJpZCI6IlFTR2d1UHNKbGdRU0h1T3hWSTZkOVEifQ",
+          "sig": "vjzwYth8XjrNCdRsWDT0qzhn4uFWUqq_su2guJplSwzcoemOSQ_wwv4LGaLcgcNWLfYK5Xy0wiGwOIu2GVMuDA"
+        }
+      }
+    },
+    {
+      "name": "readAuth: invite",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJpbnZpdGUiLCJpZCI6IlFTR2d1UHNKbGdRU0h1T3hWSTZkOVEifQ",
+          "sig": "vjzwYth8XjrNCdRsWDT0qzhn4uFWUqq_su2guJplSwzcoemOSQ_wwv4LGaLcgcNWLfYK5Xy0wiGwOIu2GVMuDA"
+        }
+      },
+      "out": {
+        "auth": {
+          "v": 1,
+          "nonce": "6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM",
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "host": "chat.acme.example",
+          "role": "invite",
+          "id": "QSGguPsJlgQSHuOxVI6d9Q"
+        }
+      }
+    },
+    {
+      "name": "signAuth: recovery",
+      "op": "signAuth",
+      "in": {
+        "auth": {
+          "v": 1,
+          "nonce": "6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM",
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "host": "chat.acme.example",
+          "role": "recovery",
+          "code": "ccm1-owner.acme"
+        },
+        "seed": "KKBOSe2FZhO1rkczOXg6ThBNtEDl1Cz_f1onUDOK6Zg"
+      },
+      "out": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJyZWNvdmVyeSIsImNvZGUiOiJjY20xLW93bmVyLmFjbWUifQ",
+          "sig": "PTzAwM3-SiI1Q4CaxKckHWsyqRb58jaZ7H2siGQ7qYvv5Va_Rm8HqzpaBjW9Yl4Zf54smDsvVjpH1bh36kDMCw"
+        }
+      }
+    },
+    {
+      "name": "readAuth: recovery",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJyZWNvdmVyeSIsImNvZGUiOiJjY20xLW93bmVyLmFjbWUifQ",
+          "sig": "PTzAwM3-SiI1Q4CaxKckHWsyqRb58jaZ7H2siGQ7qYvv5Va_Rm8HqzpaBjW9Yl4Zf54smDsvVjpH1bh36kDMCw"
+        }
+      },
+      "out": {
+        "auth": {
+          "v": 1,
+          "nonce": "6e7aDwZWmRCvjibH80GtaWYMAsFzou52LQjuMiHhIVM",
+          "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+          "host": "chat.acme.example",
+          "role": "recovery",
+          "code": "ccm1-owner.acme"
+        }
+      }
+    },
+    {
+      "name": "readAuth: an invite with no id",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJpbnZpdGUifQ",
+          "sig": "hRA9KWhnTq8h1UgEZCdH2Ecrlt8L87gaWHLF6B6-v3F54eLgAanbBp5YKLbmi2ZR8TpGe6QFFi3N8vtUV0HMAA"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: a machine with no id",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIn0",
+          "sig": "Sz7SDKuoLXmbBik6vprWQNEgIf6Jhcp3MTfmPWKwBo5Sa0X95cTCOQiGbBS70ArHlpr-63stbqbzclmGoCipCA"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: a machine with a code",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiY29kZSI6ImNjbTEtb3duZXIuYWNtZSJ9",
+          "sig": "P7fLuVuz-InH6gWUBaJ1oPTiOXhLeai_7_PM8_CXef8VVPmhZct_snHpiWhT6kkTz2gingo0Me3xZ60FT3H4DQ"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: an invite with a code",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJpbnZpdGUiLCJpZCI6IlFTR2d1UHNKbGdRU0h1T3hWSTZkOVEiLCJjb2RlIjoiY2NtMS1vd25lci5hY21lIn0",
+          "sig": "TT3Wvb17ZrKEic3T-w5AYvu3ray9BDydAfibn3i7Vls1qMkvjYrQPk3BTrrgRGgfO--9BJSe8slYg4HW4cSYBw"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: a recovery with an id",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJyZWNvdmVyeSIsImNvZGUiOiJjY20xLW93bmVyLmFjbWUiLCJpZCI6Im1jYlpManM0YUV5MVVCYVRURnZhdFEifQ",
+          "sig": "SEzqRLbuvoijQ6xikzlnaysCaDXUh3PwE2n4O1Wus47B8FiqkxuWExeasIJ3-U-QGpCWW4tQscYuPZtarA3IAA"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: a recovery with no code",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJyZWNvdmVyeSJ9",
+          "sig": "B8dReNIYTD04wJOheXx-euo9nEGNxlE7zIiwkO4hS-iQCXqpQE-bBZyPt3y77nsPf7xhJy4ugP78O_e7xMuTDQ"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: an unknown role",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJvcGVyYXRvciIsImlkIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9",
+          "sig": "7OGsEDAkmg1t26cNzchUPzR-gbHkhj-cVcs40zIHgZl1q5-bnldjkYPuzC69NUvsZpoOSu6DDeJ_qoVYnM0aDw"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: an unknown field",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXh0cmEiOjF9",
+          "sig": "NmuZe3Dj5IJFVfDaMZSggNavbYjoBG-4n2qeefvADQgz8819YC0g6tt5cHNTVHWyP4BvXNpapwyeNxzo3hzUDA"
+        }
+      },
+      "refuse": "unknown_field"
+    },
+    {
+      "name": "readAuth: v 2",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoyLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIiwiZXh0cmEiOjF9",
+          "sig": "KGl631-I4dUzGiFSLgcPN3DPSQAhxEJDm59X35XtwOYMxRziXZcRHkrftmvdKDKs8l0SZ6xLs49_JiXbPR5gCQ"
+        }
+      },
+      "refuse": "unknown_version"
+    },
+    {
+      "name": "readAuth: a nonce of 31 bytes",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQSIsInRlYW0iOiJwaEZGa0xtdGxTODYtVHotTTVWQ1M0aDdIVC1PS0dPLTNMVEJqcEt2MjlzIiwiaG9zdCI6ImNoYXQuYWNtZS5leGFtcGxlIiwicm9sZSI6Im1hY2hpbmUiLCJpZCI6Im5vTThUOEwxZXpEc3NIYVVYTU1XVmcifQ",
+          "sig": "CEP0UDVR73uQqhSa5C-6B-0HogBauR286RKY144hNdjynxbP3YQlQsdllmh3WEuQvBLerVjDA5ovay4vWLptCA"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: no host",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIn0",
+          "sig": "uJxm4xBRqIiHfojUwZshdFNwpUGoTRvTf8i_XNKDCxEjPMFakZ9IT4RyCaQB28a5PxND2zmpiYtqFxik0XYODQ"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: an empty host",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiIiLCJyb2xlIjoibWFjaGluZSIsImlkIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9",
+          "sig": "Lc9KmxmejXCuamP-WrNDp2gB193teLaXD6o5H-0YAcbQfxBJRNFtuxuwfMPDAAZkivZuGA4iZqxQsCF8FtwoAA"
+        }
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readAuth: an extra field beside payload and sig",
+      "op": "readAuth",
+      "in": {
+        "signed": {
+          "payload": "eyJ2IjoxLCJub25jZSI6IjZlN2FEd1pXbVJDdmppYkg4MEd0YVdZTUFzRnpvdTUyTFFqdU1pSGhJVk0iLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImhvc3QiOiJjaGF0LmFjbWUuZXhhbXBsZSIsInJvbGUiOiJtYWNoaW5lIiwiaWQiOiJub004VDhMMWV6RHNzSGFVWE1NV1ZnIn0",
+          "sig": "_SIuWMILwqGjWRfjwD6MTXdwlLK87gTHG4up-uhy7MRogPC4XRvikNRRoG4EEhJYqemFnBE7nbDZPv6yMaxIDA",
+          "extra": 1
+        }
+      },
+      "refuse": "unknown_field"
+    },
+    {
+      "name": "hostOf: wss://Chat.Acme.Example:443/v1",
+      "op": "hostOf",
+      "in": {
+        "url": "wss://Chat.Acme.Example:443/v1"
+      },
+      "out": {
+        "host": "chat.acme.example"
+      }
+    },
+    {
+      "name": "hostOf: ws://127.0.0.1:8787/",
+      "op": "hostOf",
+      "in": {
+        "url": "ws://127.0.0.1:8787/"
+      },
+      "out": {
+        "host": "127.0.0.1:8787"
+      }
+    },
+    {
+      "name": "hostOf: wss://[::1]:8787/",
+      "op": "hostOf",
+      "in": {
+        "url": "wss://[::1]:8787/"
+      },
+      "out": {
+        "host": "[::1]:8787"
+      }
+    },
+    {
+      "name": "hostOf: ws://acme.example:443/",
+      "op": "hostOf",
+      "in": {
+        "url": "ws://acme.example:443/"
+      },
+      "out": {
+        "host": "acme.example:443"
+      }
+    },
+    {
+      "name": "hostOf: https://acme.example/v1/teams/x",
+      "op": "hostOf",
+      "in": {
+        "url": "https://acme.example/v1/teams/x"
+      },
+      "out": {
+        "host": "acme.example"
+      }
+    },
+    {
+      "name": "hostOf: http://acme.example:80",
+      "op": "hostOf",
+      "in": {
+        "url": "http://acme.example:80"
+      },
+      "out": {
+        "host": "acme.example"
+      }
+    },
+    {
+      "name": "hostOf: \"acme\"",
+      "op": "hostOf",
+      "in": {
+        "url": "acme"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "hostOf: \"\"",
+      "op": "hostOf",
+      "in": {
+        "url": ""
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "hostOf: \"file:///tmp/acme\"",
+      "op": "hostOf",
+      "in": {
+        "url": "file:///tmp/acme"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "hostOf: \"acme.example:443\"",
+      "op": "hostOf",
+      "in": {
+        "url": "acme.example:443"
+      },
+      "refuse": "invalid"
+    }
+  ]
+}
