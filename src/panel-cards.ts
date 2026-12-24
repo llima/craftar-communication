@@ -6,11 +6,14 @@ import { line, note, quiet, turn, type Ui } from './ui'
 import type { Notice, SetupView } from './view'
 
 /** A press that asks the worker: through `guard`, and what it said is drawn by `ui.said(at)` */
-export type Ask = { at: string; name: string; input: Record<string, string | number | null>; target: string; kind?: string; off?: boolean; seen?: string; label?: string; then?: (did: Did) => void }
+type Input = Record<string, string | number | null>
+/** `input` as a function is made when the button is pressed: what is typed draws nothing */
+export type Ask = { at: string; name: string; input: Input | (() => Input); target: string; kind?: string; off?: boolean; seen?: string; label?: string; then?: (did: Did) => void }
 export const asks = (ui: Ui, words: string, a: Ask): Node_ =>
   h('button', {
-    key: `${a.at} ${words}`, class: a.kind ?? 'b', label: a.label,
-    press: { target: a.target, off: a.off, seen: a.seen, act: async () => { const did = await ui.act(a.at, a.name, a.input); a.then?.(did) } },
+    // By what it does: a coordinator that changes its name keeps its button, and the end that was read
+    key: `${a.at} ${a.name} ${typeof a.input === 'function' ? '' : (a.input.act ?? a.input.terminal ?? '')}`, class: a.kind ?? 'b', label: a.label,
+    press: { target: a.target, off: a.off, seen: a.seen, act: async () => { const did = await ui.act(a.at, a.name, typeof a.input === 'function' ? a.input() : a.input); a.then?.(did) } },
   }, words)
 
 /** To the clipboard. When that is refused the text on the page is selected, for the person's keyboard. */
@@ -38,7 +41,7 @@ export function notices(ui: Ui, of: Notice[]): Kid[] {
 
 function one(ui: Ui, n: Notice): Kid[] {
   const at = 'notice ' + n.id
-  const press = (words: string, name: string, input: Ask['input'], kind = 'b') => asks(ui, words, { at, name, input, target: `${at} ${n.press ?? ''}`, kind })
+  const press = (words: string, name: string, input: Input, kind = 'b') => asks(ui, words, { at, name, input, target: `${at} ${n.press ?? ''} ${n.code ?? ''}`, kind })
   if (n.kind === 'recovery_code') {
     const code = n.code ?? ''
     return [
@@ -78,8 +81,8 @@ const setupAct = (ui: Ui, act: 'install' | 'update', words: string): Node_ => {
 }
 const later = (ui: Ui, card: string, words: string): Node_ => asks(ui, words, { at: 'setup', name: 'cc.later', input: { card }, target: card })
 
-/** The insides of the card of *Set up*, which also opens from a message that waits */
-export function setupCard(ui: Ui, no: Node_): Kid[] {
+/** The insides of the card of *Set up* */
+function setupCard(ui: Ui, no: Node_): Kid[] {
   const { setup } = ui.view
   const stopped = blocked(setup)
   return [
@@ -94,18 +97,25 @@ export function setupCard(ui: Ui, no: Node_): Kid[] {
   ]
 }
 
+function updateCard(ui: Ui, no: Node_): Kid[] {
+  const { setup } = ui.view
+  return [
+    title('Update the agents\u2019 files'),
+    setup.state !== 'no_node' && quiet('This version of Craftar Communication brings a new skill and program. It replaces only the files that Set up wrote and nobody changed.'),
+    ...blocked(setup), ...nodeNotes(setup), setup.state === 'no_node' && runsWith(setup), ui.said('setup'),
+    line(setupAct(ui, 'update', 'Update'), no),
+  ]
+}
+/** Set up writes nothing over what is there: a Node that is gone, and files too old, are an update */
+export const repairCard = (ui: Ui, words: 'Not now' | 'Later', no: () => void): Kid[] =>
+  (['no_node', 'update'].includes(ui.view.setup.state) ? updateCard : setupCard)(ui, turn(words, no))
+export const WINDOWS = 'Agents cannot use Craftar Communication on Windows yet. You can still read your messages here.'
+
 export function agentCard(ui: Ui): Node_ | null {
   const { setup } = ui.view
   const card = (...kids: Kid[]) => h('div', { class: 'card', key: 'card ' + setup.card }, ...kids)
   if (setup.card === 'setup') return card(...setupCard(ui, later(ui, 'setup', 'Not now')))
-  if (setup.card === 'update') {
-    return card(
-      title('Update the agents\u2019 files'),
-      setup.state !== 'no_node' && quiet('This version of Craftar Communication brings a new skill and program. It replaces only the files that Set up wrote and nobody changed.'),
-      ...blocked(setup), ...nodeNotes(setup), setup.state === 'no_node' && runsWith(setup), ui.said('setup'),
-      line(setupAct(ui, 'update', 'Update'), later(ui, 'update', 'Later')),
-    )
-  }
+  if (setup.card === 'update') return card(...updateCard(ui, later(ui, 'update', 'Later')))
   if (setup.card === 'rule' && setup.rule !== null) {
     const { rule } = setup
     return card(

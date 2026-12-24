@@ -63,12 +63,13 @@ const ui: Ui = {
     }
     return did
   },
-  said: (at) => { const s = says.get(at); return s === undefined ? null : note(s, true, 'said') },
+  said: (at, known = null) => { const s = says.get(at); return s === undefined || s === known ? null : note(s, true, 'said ' + at) },
   say(at, text) {
     if (text === null) says.delete(at)
     else says.set(at, text)
     show()
   },
+  keep: (stays) => { for (const at of says.keys()) if (!stays(at)) says.delete(at) },
   redraw: show,
   read,
   go(to) {

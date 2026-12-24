@@ -159,6 +159,58 @@ test('Edit: exactly what is in the field, and hidden characters are shown first'
   assert.deepEqual(buttons(), ['Send', 'Edit', 'Discard'])
 })
 
+test('Edit: what leaves is what is in the field when Send is pressed, with no other drawing between', async () => {
+  await show({ drafts: [draft()] })
+  await click('Edit')
+  const field = () => place().all.find((e) => e.tagName === 'TEXTAREA')!
+  type(field(), 'my corrected text')
+  answer = (): Did => {
+    // It goes on being typed while the answer is on its way
+    type(field(), 'my corrected text, and more')
+    return { ok: false, say: 'Codes.', marked: 'my corrected text[U+200B]' }
+  }
+  await click('Send')
+  assert.equal(asked[0][1].text, 'my corrected text')
+  assert.equal(field().value, 'my corrected text, and more')
+})
+
+test('Edit: a moment without the inbox forgets nothing, and leaving the team does', async () => {
+  await show({ drafts: [draft()] })
+  await click('Edit')
+  type(place().all.find((e) => e.tagName === 'TEXTAREA')!, 'mine')
+  const without = async (screen: View['screen']) => { view = { ...view, screen, inbox: null }; posted.get('cc.changed')?.(); await settle() }
+  await without('locked')
+  await without('loading')
+  await show({ drafts: [draft()] })
+  assert.equal(place().all.find((e) => e.tagName === 'TEXTAREA')?.value, 'mine')
+  await without('gone')
+  await show({ drafts: [draft()] })
+  assert.deepEqual(buttons(), ['Send', 'Edit', 'Discard'])
+})
+
+test('what a press said leaves with what it was pressed on', async () => {
+  answer = () => ({ ok: false, say: 'Orca did not answer. Try again.', marked: null })
+  await show({ toHand: [incoming()] })
+  await click('Hand over to COORDINATOR in acme-api')
+  says('Orca did not answer. Try again.')
+  await show({})
+  await show({ toHand: [incoming()] })
+  not('Orca did not answer. Try again.')
+  // The worker gives the same reason for the delivery: it is said once
+  await click('Hand over to COORDINATOR in acme-api')
+  await show({ toHand: [incoming({ failed: 'Orca did not answer. Try again.' })] })
+  assert.equal(words().split('Orca did not answer. Try again.').length, 2)
+})
+
+test('a tab that changes its name keeps its button', async () => {
+  rows.m1 = { ...listed(agent()), chosen: 't1' }
+  await show({ toHand: [incoming()] })
+  const was = button(place(), 'Hand over to COORDINATOR')
+  rows.m1 = { ...listed(agent({ name: 'COORDINATOR 2' })), chosen: 't1' }
+  await show({ toHand: [incoming()] })
+  assert.equal(button(place(), 'Hand over to COORDINATOR 2'), was)
+})
+
 test('offline: what was sent waits, and may be taken back', async () => {
   await show(
     { leaving: [{ id: 'l1', to: person('Ben'), title: TITLE, pressedAt: today(10, 42), canCancel: true }, { id: 'l2', to: person('Cora'), title: 'x', pressedAt: today(10, 43), canCancel: false }] },
@@ -205,7 +257,7 @@ test('a message with no key, one whose question is gone, and names that look ali
 
 test('agents that cannot be handed to say why, and same looking ones since when', async () => {
   rows.m1 = {
-    ...listed(agent({ since: today(9, 12) }), agent({ terminal: 't2', state: 'waits', off: 'Answer its question first.' }), agent({ terminal: 't3', state: 'none', off: "Orca cannot notify it. Turn on agent status in Orca's settings." })), cut: true,
+    ...listed(agent({ since: today(9, 12) }), agent({ terminal: 't2', state: 'waits', off: 'Answer its question first.' }), agent({ terminal: 't3', state: 'none', off: "Orca cannot notify it. Turn on agent status in Orca\u2019s settings." })), cut: true,
   }
   await show({ toHand: [incoming()] })
   says('acme-api \u00b7 idlesince 09:12', 'waits for youAnswer its question first.', 'no statusOrca cannot notify it.', 'Some agents are not in this list.')
@@ -224,6 +276,50 @@ test('agents not set up: everything is read, and Set up shows its card before it
   says('It writes only here:~/a\n~/bThe program runs with /usr/bin/node.')
   await click('Set up')
   assert.deepEqual(asked, [['cc.setup', { act: 'install', seen: 'set' }]])
+})
+
+test('two presses that failed in one message are both said', async () => {
+  const setup: SetupView = { ...ready, state: 'none', hand: false, rule: null }
+  answer = (n) => (n === 'cc.setup' ? { did: { ok: false, say: 'Second.', marked: null }, ruleToDelete: null, kept: [] } : { ok: false, say: 'First.', marked: null })
+  await show({ toHand: [incoming()] })
+  await click('Hand over to COORDINATOR in acme-api')
+  await show({ toHand: [incoming()] }, { setup })
+  await click('Set up')
+  await click('Set up')
+  says('First.', 'Second.')
+  await show({ drafts: [draft()], toHand: [incoming()] }, { setup })
+  says('To send')
+})
+
+test('a Node that is gone, or files too old: the message opens the card that repairs them', async () => {
+  for (const state of ['no_node', 'update'] as const) {
+    await show({ toHand: [incoming()] }, { setup: { ...ready, state, hand: false, rule: null } })
+    await click('Set up')
+    says('Update the agents\u2019 files')
+    await click('Update')
+    assert.deepEqual(asked.pop(), ['cc.setup', { act: 'update', seen: 'set' }])
+    await show({})
+  }
+})
+
+test('on Windows it says that agents cannot use it, once, and offers no Set up', async () => {
+  const off = 'Your agents cannot read messages yet.'
+  rows.m1 = listed(agent({ off }), agent({ terminal: 't2', off }))
+  await show({ toHand: [incoming()] }, { setup: { ...ready, state: 'unsupported', hand: false, rule: null } })
+  says('Agents cannot use Craftar Communication on Windows yet. You can still read your messages here.')
+  not(off)
+  assert.deepEqual(buttons(), ['-Hand over', '-Hand over', 'Set aside, without handing over'])
+})
+
+test('another recovery code is another press', async () => {
+  await show({}, { notices: [notice({ kind: 'recovery_code', act: 'saved', code: 'AAA' })] })
+  view = { ...view, notices: [notice({ kind: 'recovery_code', act: 'saved', code: 'BBB' })] }
+  posted.get('cc.changed')?.()
+  await settle()
+  await click('I saved it')
+  assert.deepEqual(asked, [])
+  await click('I saved it')
+  assert.deepEqual(asked, [['cc.saved', { code: 'BBB' }]])
 })
 
 test('the cards of the agents\u2019 files', async () => {

@@ -1,7 +1,7 @@
 // The inbox (Spec 69 sections 4 and 5): what waits for the person, and what went out today.
 
 import { h, scrolls, type Kid, type Node_ } from './dom'
-import { agentCard, asks, notices, setupCard } from './panel-cards'
+import { WINDOWS, agentCard, asks, notices, repairCard } from './panel-cards'
 import type { Did, RowView, Rows, Text } from './requests'
 import { line, note, quiet, sec, turn, type Ui } from './ui'
 import type { DraftView, HandView, Inbox, SentState, Sent, Who } from './view'
@@ -40,14 +40,18 @@ export async function inboxRead(ui: Ui): Promise<void> {
 }
 
 async function load(ui: Ui): Promise<void> {
-  const { inbox } = ui.view
+  const { inbox, screen } = ui.view
   timers.forEach(clearTimeout)
   timers = []
+  // Only for a moment: what is being typed waits
+  if (screen === 'loading' || screen === 'locked') return
   const drafts = inbox?.drafts.map((d) => d.id) ?? []
   const hand = inbox?.toHand.filter((m) => m.closed === null).map((m) => m.id) ?? []
   const wanted = new Set([...drafts, ...hand])
   for (const held of [texts, rows, edits]) for (const id of held.keys()) if (!wanted.has(id)) held.delete(id)
   for (const held of [choosing, long]) for (const id of held) if (!wanted.has(id)) held.delete(id)
+  const here = new Set([...drafts.map((id) => 'draft ' + id), ...hand.map((id) => 'hand ' + id), ...(inbox?.leaving ?? []).map((l) => 'leaving ' + l.id)])
+  ui.keep((at) => !/^(draft|hand|leaving) /.test(at) || here.has(at))
   if (settingUp !== null && (!wanted.has(settingUp) || ui.view.setup.hand)) settingUp = null
 
   const got = async <T>(name: string, input: Record<string, string>, put: (t: T) => void) => {
@@ -141,12 +145,14 @@ function draft(ui: Ui, d: DraftView): Node_ {
     h('div', { class: 't' }, h('b', {}, `To ${who(d.to)}`), h('span', { class: 'chip attn' }, d.reply ? 'reply' : 'new')),
     (d.title !== null || d.by !== null) && quiet(d.title, d.title !== null && d.by !== null && h('br'), d.by !== null && `Written by ${d.by}`),
   ]
+  let sent: string | null = null
   const why = d.why !== null && note(d.why, true, 'why')
-  const send = (text: string | null, seen: string, target: string) => asks(ui, 'Send', {
-    at, name: 'cc.send', input: { draft: d.id, press: t?.press ?? '', text }, target, seen, kind: 'b go', off: !d.canSend || !t?.press,
+  const send = (text: () => string | null, seen: string, target: string) => asks(ui, 'Send', {
+    at, name: 'cc.send', input: () => ({ draft: d.id, press: t?.press ?? '', text: sent = text() }), target, seen, kind: 'b go', off: !d.canSend || !t?.press,
     then: (did) => {
       if (did.ok) edits.delete(d.id)
-      else if (edit && did.marked !== null) edits.set(d.id, { text: did.marked, fresh: edit.fresh + 1 })
+      // What was typed since it left is not lost
+      else if (edit && did.marked !== null && edit.text === sent) edits.set(d.id, { text: did.marked, fresh: edit.fresh + 1 })
       forget(ui, d.id)(did)
       ui.redraw()
     },
@@ -156,12 +162,12 @@ function draft(ui: Ui, d: DraftView): Node_ {
     return h('div', { class: 'card', key: at }, ...head, why,
       h('label', {}, 'Message', h('textarea', { key: 'field', value: edit.text, fresh: String(edit.fresh), read: field, input: (v) => { edit.text = v } })),
       ui.said(at),
-      h('div', { class: 'fr', key: 'edit' }, send(edit.text, field, `edit ${t?.press} ${edit.fresh}`), turn('Cancel', () => { edits.delete(d.id); ui.say(at, null) })))
+      h('div', { class: 'fr', key: 'edit' }, send(() => edit.text, field, `edit ${t?.press} ${edit.fresh}`), turn('Cancel', () => { edits.delete(d.id); ui.say(at, null) })))
   }
   return h('div', { class: 'card', key: at }, ...head, textOf(d.id),
-    long.has(d.id) && h('p', { class: 'm', key: 'long' }, `${d.counts.lines} lines. Scroll to the end to send.`),
+    long.has(d.id) && h('p', { class: 'm', key: 'long' }, `${d.counts.lines} ${d.counts.lines === 1 ? 'line' : 'lines'}. Scroll to the end to send.`),
     why, ui.said(at),
-    line(send(null, 'text ' + d.id, `send ${t?.press}`),
+    line(send(() => null, 'text ' + d.id, `send ${t?.press}`),
       t !== undefined && turn('Edit', () => { edits.set(d.id, { text: t.edit, fresh: 0 }); ui.say(at, null) }),
       asks(ui, 'Discard', { at, name: 'cc.discard', input: { id: d.id }, target: d.id })))
 }
@@ -181,7 +187,7 @@ function incoming(ui: Ui, m: HandView): Node_ {
   if (m.closed !== null) return h('div', { class: 'card', key: at }, head, note(m.closed))
   return h('div', { class: 'card', key: at }, head,
     m.title !== null && quiet(m.title),
-    textOf(m.id), m.orphan !== null && note(m.orphan, false, 'orphan'), m.alike !== null && note(m.alike, false, 'alike'), m.failed !== null && note(m.failed, true, 'failed'), ui.said(at),
+    textOf(m.id), m.orphan !== null && note(m.orphan, false, 'orphan'), m.alike !== null && note(m.alike, false, 'alike'), m.failed !== null && note(m.failed, true, 'failed'), ui.said(at, m.failed),
     ...agents(ui, m, at),
     asks(ui, 'Set aside, without handing over', { at, name: 'cc.aside', input: { id: m.id }, target: m.id, kind: 'lk' }))
 }
@@ -190,10 +196,12 @@ function agents(ui: Ui, m: HandView, at: string): Kid[] {
   const { setup, notices: said } = ui.view
   const other = said.some((n) => n.kind === 'other_orca')
   const r = rows.get(m.id)
-  const off = !setup.hand && !other && setup.state !== 'unsupported'
+  const windows = setup.state === 'unsupported'
+  const off = !setup.hand && !other && !windows
   const out: Kid[] = []
-  if (off && settingUp === m.id) out.push(...setupCard(ui, turn('Not now', () => { settingUp = null; ui.redraw() })))
-  else if (off) out.push(note('Your agents cannot read messages yet.', false, 'off'), setup.card !== 'setup' && turn('Set up', () => { settingUp = m.id; ui.redraw() }, 'b go'))
+  if (windows) out.push(note(WINDOWS, false, 'off'))
+  if (off && settingUp === m.id) out.push(...repairCard(ui, 'Not now', () => { settingUp = null; ui.redraw() }))
+  else if (off) out.push(note('Your agents cannot read messages yet.', false, 'off'), setup.card !== 'setup' && setup.card !== 'update' && turn('Set up', () => { settingUp = m.id; ui.redraw() }, 'b go'))
   if (!r) return out
 
   const chosen = r.rows.find((x) => x.terminal === r.chosen)
@@ -203,7 +211,7 @@ function agents(ui: Ui, m: HandView, at: string): Kid[] {
       turn('Choose another coordinator', () => { choosing.add(m.id); ui.redraw() }, 'lk')]
   }
   if (r.gone !== null) out.push(note(`The coordinator that asked, in ${r.gone}, is closed. Choose another one, or open a new one and it shows up here.`, true, 'gone'))
-  out.push(r.rows.length > 0 && h('div', { key: 'agents' }, ...r.rows.map((x) => agent(ui, m, x, at, off || other))))
+  out.push(r.rows.length > 0 && h('div', { key: 'agents' }, ...r.rows.map((x) => agent(ui, m, x, at, off || other || windows))))
   out.push(r.cut && h('p', { class: 'm', key: 'cut' }, 'Some agents are not in this list.'))
   return out
 }

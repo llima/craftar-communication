@@ -12,7 +12,7 @@ import { NOTICE, SAY, cameBack, notDone, notRead, refusedMessage, why, whyStoppe
 import { ServiceError } from './connection'
 import { service } from './service'
 import { WHY } from './setup'
-import type { Look, Seen } from './setup'
+import type { Look } from './setup'
 import { addresses, alike, counts, shown, type Address } from './shown-text'
 
 /** A hash of what a button stands on, as it was drawn (Spec 69 section 6.4) */
@@ -72,7 +72,10 @@ export const pressOf = (...values: (string | null)[]): Press => createHash('sha2
 export const countsOf = (text: string): Counts => ({ ...counts(text), bytes: Buffer.byteLength(text, 'utf8') })
 export const sendPress = (d: Pick<Draft, 'id' | 'to' | 'conversation' | 'title' | 'text'>): Press => pressOf('send', d.id, d.to, d.conversation, d.title, d.text)
 export const actPress = (changes: Changes, act: Act, target: string | null): Press => pressOf('act', changes.view(act, target))
-export const setupPress = (s: Seen): Press => pressOf('setup', s.node?.path ?? null, ...s.folders)
+/** A folder that cannot be used hides the rest of the card: once it can, the whole card is shown before anything is written */
+export const setupPress = (s: Pick<Look, 'node' | 'folders' | 'notes'>): Press =>
+  pressOf('setup', s.node?.path ?? null, ...s.folders, ...s.notes.filter(ofFolder).flatMap((n) => [n.path, n.why]))
+const ofFolder = (n: Look['notes'][number]) => n.why !== 'old' && n.why !== 'node'
 /** *Delete this copy*, of that team and for that reason. `null` while the team is there. */
 export function gonePress(p: Plugin): Press | null {
   const [g, s] = [p.team.gone(), p.team.state()]
@@ -343,7 +346,7 @@ function setupView(p: Plugin, look: Look): SetupView {
     : state === 'ready' && look.rule !== null && !rule ? 'rule' : null
   return {
     state, hand: look.hand, node: look.node && shown(look.node.path), folders: look.folders.map((f) => shown(p.setup.fromHome(f))),
-    notes: look.notes.map((n) => ({ path: shown(p.setup.fromHome(n.path)), why: WHY[n.why], folder: n.why !== 'old' && n.why !== 'node' })), rule: look.rule,
+    notes: look.notes.map((n) => ({ path: shown(p.setup.fromHome(n.path)), why: WHY[n.why], folder: ofFolder(n) })), rule: look.rule,
     card: p.entering.inTeam() ? card : null, press: setupPress(look),
   }
 }

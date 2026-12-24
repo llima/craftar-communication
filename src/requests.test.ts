@@ -1,6 +1,6 @@
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { invitation } from '../test-support/acme-computer'
 import { nonJsonPath } from '../test-support/orca-json'
@@ -165,6 +165,19 @@ test('a long list shows its first ones and how many more there are', async () =>
   await until(() => w.plugin.mail.toHand().length === 53)
   const { inbox, count } = await view(w)
   assert.deepEqual([inbox!.toHand.length, inbox!.more.toHand, count], [50, 3, 53])
+})
+
+test('Set up: once a folder that was in the way is gone, the whole card is shown before anything is written', async () => {
+  const w = await member(await acme())
+  mkdirSync(join(w.home, BASE), { recursive: true })
+  writeFileSync(join(w.home, BASE, 'other'), 'x')
+  await w.plugin.setup.check()
+  const v = await view(w)
+  assert.deepEqual(v.setup.notes.map((n) => n.folder), [true])
+  rmSync(join(w.home, BASE), { recursive: true })
+  assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen: v.setup.press })).did, CHANGED)
+  assert.equal(existsSync(join(w.home, BASE)), false)
+  assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen: (await view(w)).setup.press })).did, { ok: true })
 })
 
 test('Hand over: right after Set up, to the agent that was shown, and to no other', async () => {
