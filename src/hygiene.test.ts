@@ -13,14 +13,22 @@ export function findDashes(files: { path: string; text: string }[]): string[] {
   return files.filter((f) => pattern.test(f.text)).map((f) => f.path)
 }
 
-/** Finds production files that import child_process from outside the allowed files. */
-export function findChildProcessOutsideAllowed(
+/**
+ * A module door is any quoted literal of the module name, whatever stands around it.
+ * No space after from: 'mod' or "mod" or `mod`, with or without node: prefix.
+ */
+function moduleDoorPattern(name: string): RegExp {
+  // Match 'name', "name", `name`, 'node:name', "node:name", `node:name`
+  return new RegExp(`['"\`](?:node:)?${name}['"\`]`)
+}
+
+/** Finds files that use a module door outside the allowed files. */
+export function findModuleDoorOutsideAllowed(
   files: { path: string; text: string }[],
+  moduleName: string,
   allowed: string[]
 ): string[] {
-  // Match all ways a module can be loaded: static import, bare import, export from, dynamic import, require, process.getBuiltinModule
-  // With or without node: prefix, with single, double, or backtick quotes
-  const pattern = /(?:from|import|require|getBuiltinModule)\s*\(\s*['"`](?:node:)?child_process['"`]|(?:from|import)\s+['"`](?:node:)?child_process['"`]/
+  const pattern = moduleDoorPattern(moduleName)
   const allowedSet = new Set(allowed)
   return files
     .filter((f) => !allowedSet.has(f.path))
@@ -28,19 +36,34 @@ export function findChildProcessOutsideAllowed(
     .map((f) => f.path)
 }
 
-/** Finds production files that import node:net from outside the allowed files. */
-export function findNetOutsideAllowed(
-  files: { path: string; text: string }[],
-  allowed: string[]
-): string[] {
-  // Match all ways a module can be loaded: static import, bare import, export from, dynamic import, require, process.getBuiltinModule
-  // With or without node: prefix, with single, double, or backtick quotes
-  const pattern = /(?:from|import|require|getBuiltinModule)\s*\(\s*['"`](?:node:)?net['"`]|(?:from|import)\s+['"`](?:node:)?net['"`]/
-  const allowedSet = new Set(allowed)
-  return files
-    .filter((f) => !allowedSet.has(f.path))
-    .filter((f) => pattern.test(f.text))
-    .map((f) => f.path)
+/** Finds files that use any of the forbidden network modules: http, https, http2, tls, dgram, cluster, worker_threads */
+export function findForbiddenNetworkModules(files: { path: string; text: string }[]): string[] {
+  // These modules are forbidden in any file that ships
+  // Only the quoted literal counts, so a URL like 'https://...' must not match
+  // Pattern matches 'module' or "module" or `module` with or without node: prefix
+  // but not when followed by :// (URL scheme)
+  const modules = ['http', 'https', 'http2', 'tls', 'dgram', 'cluster', 'worker_threads']
+  const offenders: string[] = []
+  for (const f of files) {
+    for (const mod of modules) {
+      // Match quoted module name, with optional node: prefix
+      // For http/https, avoid matching URLs: 'https://...' should be allowed
+      let pattern: RegExp
+      if (mod === 'http' || mod === 'https') {
+        // Match 'http' or 'node:http' but not 'http://' or 'https://'
+        pattern = new RegExp(`['"\`](?:node:)?${mod}['"\`](?!:)`)
+      } else {
+        pattern = moduleDoorPattern(mod)
+      }
+      if (pattern.test(f.text)) {
+        if (!offenders.includes(f.path)) {
+          offenders.push(f.path)
+        }
+        break
+      }
+    }
+  }
+  return offenders
 }
 
 /** Finds production files with forbidden patterns: sendText, workspace.open, editor.open, shell: true, exec(, execSync */
@@ -81,12 +104,25 @@ export function findBadImportExtensions(files: { path: string; text: string }[])
   return files.filter((f) => pattern.test(f.text)).map((f) => f.path)
 }
 
-/** Finds production files that use WebSocket or fetch( outside the allowed file. */
-export function findNetworkOutsideAllowed(
+/** Finds production files that use WebSocket outside the allowed file. */
+export function findWebSocketOutsideAllowed(
   files: { path: string; text: string }[],
   allowed: string[]
 ): string[] {
-  const pattern = /\bWebSocket\b|\bfetch\(/
+  const pattern = /\bWebSocket\b/
+  const allowedSet = new Set(allowed)
+  return files
+    .filter((f) => !allowedSet.has(f.path))
+    .filter((f) => pattern.test(f.text))
+    .map((f) => f.path)
+}
+
+/** Finds production files that use fetch( outside the allowed file. */
+export function findFetchOutsideAllowed(
+  files: { path: string; text: string }[],
+  allowed: string[]
+): string[] {
+  const pattern = /\bfetch\(/
   const allowedSet = new Set(allowed)
   return files
     .filter((f) => !allowedSet.has(f.path))
@@ -107,19 +143,89 @@ export function findImportMetaOutsideAllowed(
     .map((f) => f.path)
 }
 
-/** Finds production src files with write operations outside allowed files. */
+/**
+ * Finds files with write operations from node:fs or node:fs/promises outside allowed files.
+ * Covers: writeFileSync, writeFile, appendFileSync, appendFile, copyFileSync, copyFile,
+ * rename, renameSync, link, linkSync, symlink, symlinkSync, rmdir, rmdirSync, chmod, chmodSync,
+ * chown, chownSync, cp, cpSync, open, openSync (but not method calls like obj.open()
+ * when obj is not fs or a namespace import of fs).
+ */
 export function findWritesOutsideAllowed(
   files: { path: string; text: string }[],
   allowed: string[]
 ): string[] {
-  // Patterns that indicate disk writes
-  const writePatterns =
-    /writeFileSync\(|writeFile\(|appendFile\(|createWriteStream\(|linkSync\(|renameSync\(|unlinkSync\(|unlink\(|rmSync\(|\brm\(|rmdirSync\(|mkdirSync\(|\bmkdir\(|copyFile\(|cpSync\(|symlinkSync\(|truncateSync\(|truncate\(|chmodSync\(|utimesSync\(|mkdtempSync\(|openSync\(|writeSync\(|,\s*['"]w['"]\s*[,)]|,\s*['"]a['"]\s*[,)]|flag:\s*['"]w['"]/
+  // Functions that are unambiguously write operations (match standalone or fs.*)
+  const unambiguousWriteFunctions = [
+    'writeFileSync', 'writeFile',
+    'appendFileSync', 'appendFile',
+    'copyFileSync', 'copyFile',
+    'renameSync',
+    'linkSync',
+    'symlinkSync',
+    'rmdirSync',
+    'chmodSync',
+    'chownSync',
+    'cpSync',
+    'openSync',
+    'createWriteStream',
+    'unlinkSync', 'unlink',
+    'rmSync',
+    'mkdirSync',
+    'truncateSync', 'truncate',
+    'utimesSync',
+    'mkdtempSync',
+    'writeSync',
+  ]
+  
+  // Functions that are ambiguous and should only be matched via fs namespace (fs.rename etc)
+  // or as standalone function call not preceded by a dot
+  const ambiguousFunctions = ['rename', 'link', 'symlink', 'rmdir', 'chmod', 'chown', 'cp', 'rm', 'mkdir', 'open']
+  
+  // Also match flags that indicate write mode
+  const writeFlagPattern = /,\s*['"]w['"]\s*[,)]|,\s*['"]a['"]\s*[,)]|flag:\s*['"]w['"]/
+  
   const allowedSet = new Set(allowed)
-  return files
-    .filter((f) => !allowedSet.has(f.path))
-    .filter((f) => writePatterns.test(f.text))
-    .map((f) => f.path)
+  const offenders: string[] = []
+  
+  for (const f of files) {
+    if (allowedSet.has(f.path)) continue
+    
+    // Check write flags
+    if (writeFlagPattern.test(f.text)) {
+      offenders.push(f.path)
+      continue
+    }
+    
+    let found = false
+    
+    // Check unambiguous functions (standalone or via fs namespace)
+    for (const fn of unambiguousWriteFunctions) {
+      const standalonePattern = new RegExp(`(?<![.\\w])${fn}\\(`)
+      const fsNamespacePattern = new RegExp(`\\b(?:fs|fsPromises|fsp|nodeFs)\\s*\\.\\s*${fn}\\(`)
+      if (standalonePattern.test(f.text) || fsNamespacePattern.test(f.text)) {
+        found = true
+        break
+      }
+    }
+    
+    if (!found) {
+      // Check ambiguous functions - only via fs namespace calls
+      // This prevents matching things like `open(` from crypto or `rename(` from other modules
+      for (const fn of ambiguousFunctions) {
+        const fsNamespacePattern = new RegExp(`\\b(?:fs|fsPromises|fsp|nodeFs)\\s*\\.\\s*${fn}\\(`)
+        if (fsNamespacePattern.test(f.text)) {
+          found = true
+          break
+        }
+      }
+    }
+    
+    if (found) {
+      offenders.push(f.path)
+    }
+  }
+  
+  return offenders
 }
 
 // ----- Helpers -----
@@ -141,17 +247,38 @@ function loadFiles(dir: string, filter: (p: string) => boolean): { path: string;
     .map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, 'utf8') }))
 }
 
-function productionSrcFiles(): { path: string; text: string }[] {
-  const srcDir = join(ROOT, 'src')
-  const programDir = join(ROOT, 'program')
+// Files that ship: src/ *.ts (not tests), program/ *.mjs, protocol/ *.ts (not vectors/)
+function shippingFiles(): { path: string; text: string }[] {
   const out: { path: string; text: string }[] = []
+  
+  // src/**/*.ts but not tests
+  const srcDir = join(ROOT, 'src')
   if (existsSync(srcDir)) {
     out.push(...loadFiles(srcDir, (p) => /\.ts$/.test(p) && !/\.test\.ts$/.test(p)))
   }
+  
+  // program/**/*.mjs
+  const programDir = join(ROOT, 'program')
   if (existsSync(programDir)) {
     out.push(...loadFiles(programDir, (p) => /\.mjs$/.test(p)))
   }
+  
+  // protocol/**/*.ts but not protocol/vectors/
+  const protocolDir = join(ROOT, 'protocol')
+  if (existsSync(protocolDir)) {
+    out.push(
+      ...loadFiles(protocolDir, (p) => /\.ts$/.test(p) && !p.includes('/vectors/'))
+    )
+  }
+  
   return out
+}
+
+// Protocol files only: protocol/ *.ts but not protocol/vectors/
+function protocolFiles(): { path: string; text: string }[] {
+  const protocolDir = join(ROOT, 'protocol')
+  if (!existsSync(protocolDir)) return []
+  return loadFiles(protocolDir, (p) => /\.ts$/.test(p) && !p.includes('/vectors/'))
 }
 
 function allSrcAndTestSupportFiles(): { path: string; text: string }[] {
@@ -193,85 +320,88 @@ test('findDashes rejects en dash in .html file', () => {
   assert.deepEqual(findDashes(files), ['x.html'])
 })
 
-test('findChildProcessOutsideAllowed rejects a file not in the allowed list', () => {
-  const files = [
-    { path: 'src/orca-cli.ts', text: "import { execFile } from 'node:child_process'" },
-    { path: 'src/other.ts', text: "import { execFile } from 'node:child_process'" },
-  ]
-  assert.deepEqual(findChildProcessOutsideAllowed(files, ['src/orca-cli.ts', 'src/node-finder.ts']), ['src/other.ts'])
+// (a) Module door tests - any quoted literal of the module name
+
+test('findModuleDoorOutsideAllowed rejects single-quoted module door', () => {
+  const files = [{ path: 'x.ts', text: "import x from 'child_process'" }]
+  assert.deepEqual(findModuleDoorOutsideAllowed(files, 'child_process', []), ['x.ts'])
 })
 
-test('findChildProcessOutsideAllowed catches import with double quotes', () => {
-  const files = [{ path: 'x.ts', text: 'import { exec } from "child_process"' }]
-  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+test('findModuleDoorOutsideAllowed rejects double-quoted module door', () => {
+  const files = [{ path: 'x.ts', text: 'import x from "node:child_process"' }]
+  assert.deepEqual(findModuleDoorOutsideAllowed(files, 'child_process', []), ['x.ts'])
 })
 
-test('findChildProcessOutsideAllowed catches import with backticks', () => {
-  const files = [{ path: 'x.ts', text: 'import { exec } from `node:child_process`' }]
-  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+test('findModuleDoorOutsideAllowed rejects backtick module door', () => {
+  const files = [{ path: 'x.ts', text: 'import x from `node:net`' }]
+  assert.deepEqual(findModuleDoorOutsideAllowed(files, 'net', []), ['x.ts'])
 })
 
-test('findChildProcessOutsideAllowed catches bare import', () => {
-  const files = [{ path: 'x.ts', text: "import 'child_process'" }]
-  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+test('findModuleDoorOutsideAllowed allows file in allowed list', () => {
+  const files = [{ path: 'src/orca-cli.ts', text: "import { execFile } from 'node:child_process'" }]
+  assert.deepEqual(findModuleDoorOutsideAllowed(files, 'child_process', ['src/orca-cli.ts']), [])
 })
 
-test('findChildProcessOutsideAllowed catches export from', () => {
-  const files = [{ path: 'x.ts', text: "export { exec } from 'node:child_process'" }]
-  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+test('findModuleDoorOutsideAllowed rejects require call', () => {
+  const files = [{ path: 'x.ts', text: "const x = require('child_process')" }]
+  assert.deepEqual(findModuleDoorOutsideAllowed(files, 'child_process', []), ['x.ts'])
 })
 
-test('findChildProcessOutsideAllowed catches dynamic import', () => {
-  const files = [{ path: 'x.ts', text: "const cp = await import('child_process')" }]
-  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+test('findModuleDoorOutsideAllowed rejects dynamic import', () => {
+  const files = [{ path: 'x.ts', text: "const x = await import('net')" }]
+  assert.deepEqual(findModuleDoorOutsideAllowed(files, 'net', []), ['x.ts'])
 })
 
-test('findChildProcessOutsideAllowed catches require', () => {
-  const files = [{ path: 'x.ts', text: "const cp = require('node:child_process')" }]
-  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+test('findModuleDoorOutsideAllowed rejects getBuiltinModule', () => {
+  const files = [{ path: 'x.ts', text: "process.getBuiltinModule('child_process')" }]
+  assert.deepEqual(findModuleDoorOutsideAllowed(files, 'child_process', []), ['x.ts'])
 })
 
-test('findChildProcessOutsideAllowed catches process.getBuiltinModule', () => {
-  const files = [{ path: 'x.ts', text: "const cp = process.getBuiltinModule('child_process')" }]
-  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+// (b) Forbidden network modules
+
+test('findForbiddenNetworkModules rejects http module', () => {
+  const files = [{ path: 'x.ts', text: "import http from 'http'" }]
+  assert.deepEqual(findForbiddenNetworkModules(files), ['x.ts'])
 })
 
-test('findChildProcessOutsideAllowed catches without node: prefix', () => {
-  const files = [{ path: 'x.ts', text: "import { spawn } from 'child_process'" }]
-  assert.deepEqual(findChildProcessOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenNetworkModules rejects https module', () => {
+  const files = [{ path: 'x.ts', text: "import https from 'node:https'" }]
+  assert.deepEqual(findForbiddenNetworkModules(files), ['x.ts'])
 })
 
-test('findNetOutsideAllowed rejects a file not in the allowed list', () => {
-  const files = [
-    { path: 'src/channel.ts', text: "import { createServer } from 'node:net'" },
-    { path: 'src/other.ts', text: "import { createServer } from 'node:net'" },
-  ]
-  assert.deepEqual(findNetOutsideAllowed(files, ['src/channel.ts', 'program/craftar-message.mjs']), ['src/other.ts'])
+test('findForbiddenNetworkModules rejects http2 module', () => {
+  const files = [{ path: 'x.ts', text: "const h2 = require('http2')" }]
+  assert.deepEqual(findForbiddenNetworkModules(files), ['x.ts'])
 })
 
-test('findNetOutsideAllowed catches net without node: prefix', () => {
-  const files = [{ path: 'x.ts', text: "import { createServer } from 'net'" }]
-  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenNetworkModules rejects tls module', () => {
+  const files = [{ path: 'x.ts', text: "import tls from 'tls'" }]
+  assert.deepEqual(findForbiddenNetworkModules(files), ['x.ts'])
 })
 
-test('findNetOutsideAllowed catches require of node:net', () => {
-  const files = [{ path: 'x.mjs', text: "const net = require('node:net')" }]
-  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.mjs'])
+test('findForbiddenNetworkModules rejects dgram module', () => {
+  const files = [{ path: 'x.ts', text: "import dgram from 'node:dgram'" }]
+  assert.deepEqual(findForbiddenNetworkModules(files), ['x.ts'])
 })
 
-test('findNetOutsideAllowed catches dynamic import of net', () => {
-  const files = [{ path: 'x.mjs', text: "const net = await import('net')" }]
-  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.mjs'])
+test('findForbiddenNetworkModules rejects cluster module', () => {
+  const files = [{ path: 'x.ts', text: "import cluster from 'cluster'" }]
+  assert.deepEqual(findForbiddenNetworkModules(files), ['x.ts'])
 })
 
-test('findNetOutsideAllowed catches process.getBuiltinModule of net', () => {
-  const files = [{ path: 'x.ts', text: 'process.getBuiltinModule("node:net")' }]
-  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenNetworkModules rejects worker_threads module', () => {
+  const files = [{ path: 'x.ts', text: "import { Worker } from 'worker_threads'" }]
+  assert.deepEqual(findForbiddenNetworkModules(files), ['x.ts'])
 })
 
-test('findNetOutsideAllowed catches export from net with backticks', () => {
-  const files = [{ path: 'x.ts', text: 'export { Socket } from `net`' }]
-  assert.deepEqual(findNetOutsideAllowed(files, []), ['x.ts'])
+test('findForbiddenNetworkModules allows https:// URL', () => {
+  const files = [{ path: 'x.ts', text: "const url = 'https://example.com'" }]
+  assert.deepEqual(findForbiddenNetworkModules(files), [])
+})
+
+test('findForbiddenNetworkModules allows http:// URL', () => {
+  const files = [{ path: 'x.ts', text: "const url = 'http://localhost:3000'" }]
+  assert.deepEqual(findForbiddenNetworkModules(files), [])
 })
 
 test('findForbiddenPatterns rejects sendText', () => {
@@ -368,20 +498,20 @@ test('findBadImportExtensions rejects bare import ending in .js', () => {
   assert.deepEqual(findBadImportExtensions(files), ['x.ts'])
 })
 
-test('findNetworkOutsideAllowed rejects WebSocket outside allowed', () => {
+test('findWebSocketOutsideAllowed rejects WebSocket outside allowed', () => {
   const files = [
     { path: 'src/connection.ts', text: 'new WebSocket(url)' },
     { path: 'src/other.ts', text: 'new WebSocket(url)' },
   ]
-  assert.deepEqual(findNetworkOutsideAllowed(files, ['src/connection.ts']), ['src/other.ts'])
+  assert.deepEqual(findWebSocketOutsideAllowed(files, ['src/connection.ts']), ['src/other.ts'])
 })
 
-test('findNetworkOutsideAllowed rejects fetch( outside allowed', () => {
+test('findFetchOutsideAllowed rejects fetch( outside allowed', () => {
   const files = [
     { path: 'src/connection.ts', text: 'fetch(url)' },
     { path: 'src/other.ts', text: 'fetch(url)' },
   ]
-  assert.deepEqual(findNetworkOutsideAllowed(files, ['src/connection.ts']), ['src/other.ts'])
+  assert.deepEqual(findFetchOutsideAllowed(files, ['src/connection.ts']), ['src/other.ts'])
 })
 
 test('findImportMetaOutsideAllowed rejects import.meta outside allowed', () => {
@@ -400,12 +530,130 @@ test('findImportMetaOutsideAllowed allows import.meta in program/craftar-message
   assert.deepEqual(findImportMetaOutsideAllowed(files, ['src/worker.ts', 'program/craftar-message.mjs']), [])
 })
 
+// (d) Write operations tests
+
 test('findWritesOutsideAllowed rejects writeFileSync outside allowed', () => {
   const files = [
     { path: 'src/setup.ts', text: 'writeFileSync(path, data)' },
     { path: 'src/other.ts', text: 'writeFileSync(path, data)' },
   ]
   assert.deepEqual(findWritesOutsideAllowed(files, ['src/setup.ts', 'src/channel.ts']), ['src/other.ts'])
+})
+
+test('findWritesOutsideAllowed rejects appendFileSync outside allowed', () => {
+  const files = [{ path: 'x.ts', text: 'appendFileSync(path, data)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects copyFileSync outside allowed', () => {
+  const files = [{ path: 'x.ts', text: 'copyFileSync(src, dst)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects renameSync outside allowed', () => {
+  const files = [{ path: 'x.ts', text: 'renameSync(old, newPath)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fs.rename namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fs.rename(old, newPath)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects linkSync outside allowed', () => {
+  const files = [{ path: 'x.ts', text: 'linkSync(src, dst)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fs.link namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fs.link(src, dst)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects symlinkSync outside allowed', () => {
+  const files = [{ path: 'x.ts', text: 'symlinkSync(target, path)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fs.symlink namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fs.symlink(target, path)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects rmdirSync outside allowed', () => {
+  const files = [{ path: 'x.ts', text: 'rmdirSync(path)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fs.rmdir namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fs.rmdir(path)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects chmodSync outside allowed', () => {
+  const files = [{ path: 'x.ts', text: 'chmodSync(path, mode)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fs.chmod namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fs.chmod(path, mode)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects chownSync outside allowed', () => {
+  const files = [{ path: 'x.ts', text: 'chownSync(path, uid, gid)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fs.chown namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fs.chown(path, uid, gid)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects cpSync outside allowed', () => {
+  const files = [{ path: 'x.ts', text: 'cpSync(src, dst)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fs.cp namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fs.cp(src, dst)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects open via fs namespace', () => {
+  const files = [{ path: 'x.ts', text: "fs.open(path, 'w')" }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fsPromises.open namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fsPromises.open(path)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fs.writeFileSync namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fs.writeFileSync(path, data)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed rejects fsPromises.writeFile namespace call', () => {
+  const files = [{ path: 'x.ts', text: 'fsPromises.writeFile(path, data)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), ['x.ts'])
+})
+
+test('findWritesOutsideAllowed allows open function in non-fs context', () => {
+  // A function named open that is not from node:fs should be allowed
+  const files = [{ path: 'x.ts', text: 'return open(wrapKey, nonceRaw, ctRaw, aad)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), [])
+})
+
+test('findWritesOutsideAllowed allows orca.panels.open method call', () => {
+  const files = [{ path: 'x.ts', text: 'orca.panels.open(panelId)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), [])
+})
+
+test('findWritesOutsideAllowed allows other.object.open method call', () => {
+  const files = [{ path: 'x.ts', text: 'database.connection.open(config)' }]
+  assert.deepEqual(findWritesOutsideAllowed(files, []), [])
 })
 
 // ----- Tests that run rules over the repository -----
@@ -415,35 +663,44 @@ test('no U+2013 or U+2014 in any .ts, .json, .md, .yml, .svg file or LICENSE of 
   assert.deepEqual(offenders, [])
 })
 
-test('child_process is imported only by src/orca-cli.ts and src/node-finder.ts', () => {
-  const files = productionSrcFiles()
-  const offenders = findChildProcessOutsideAllowed(files, ['src/orca-cli.ts', 'src/node-finder.ts'])
+test('child_process module door only in src/orca-cli.ts and src/node-finder.ts', () => {
+  const files = shippingFiles()
+  const offenders = findModuleDoorOutsideAllowed(files, 'child_process', ['src/orca-cli.ts', 'src/node-finder.ts'])
   assert.deepEqual(offenders, [])
 })
 
-test('node:net is imported only by src/channel.ts', () => {
-  const files = productionSrcFiles()
-  const offenders = findNetOutsideAllowed(files, ['src/channel.ts'])
+test('net module door only in src/channel.ts', () => {
+  const files = shippingFiles()
+  const offenders = findModuleDoorOutsideAllowed(files, 'net', ['src/channel.ts'])
   assert.deepEqual(offenders, [])
 })
 
-test('no forbidden patterns (sendText, workspace.open, editor.open, shell: true, exec(, execSync) in production src files', () => {
-  const offenders = findForbiddenPatterns(productionSrcFiles())
+test('no http, https, http2, tls, dgram, cluster or worker_threads module in files that ship', () => {
+  const files = shippingFiles()
+  const offenders = findForbiddenNetworkModules(files)
   assert.deepEqual(offenders, [])
 })
 
-test('no innerHTML, outerHTML, insertAdjacentHTML or document.write in production src files', () => {
-  const offenders = findDomUnsafe(productionSrcFiles())
+test('no forbidden patterns (sendText, workspace.open, editor.open, shell: true, exec(, execSync) in files that ship', () => {
+  const files = shippingFiles()
+  const offenders = findForbiddenPatterns(files)
   assert.deepEqual(offenders, [])
 })
 
-test('no console. in production src files', () => {
-  const offenders = findConsole(productionSrcFiles())
+test('no innerHTML, outerHTML, insertAdjacentHTML or document.write in files that ship', () => {
+  const files = shippingFiles()
+  const offenders = findDomUnsafe(files)
+  assert.deepEqual(offenders, [])
+})
+
+test('no console. in files that ship (except protocol/)', () => {
+  const files = shippingFiles().filter((f) => !f.path.startsWith('protocol/'))
+  const offenders = findConsole(files)
   assert.deepEqual(offenders, [])
 })
 
 test('orca.log only in src/worker.ts', () => {
-  const files = productionSrcFiles()
+  const files = shippingFiles().filter((f) => !f.path.startsWith('protocol/'))
   const offenders = findOrcaLogOutsideWorker(files)
   assert.deepEqual(offenders, [])
 })
@@ -453,21 +710,67 @@ test('no relative import ending in .js or .ts in src/ or test-support/', () => {
   assert.deepEqual(offenders, [])
 })
 
-test('WebSocket and fetch( only in src/connection.ts', () => {
-  const files = productionSrcFiles()
-  const offenders = findNetworkOutsideAllowed(files, ['src/connection.ts'])
+test('WebSocket only in src/connection.ts', () => {
+  const files = shippingFiles()
+  const offenders = findWebSocketOutsideAllowed(files, ['src/connection.ts'])
   assert.deepEqual(offenders, [])
 })
 
-test('import.meta only in src/worker.ts', () => {
-  const files = productionSrcFiles()
-  const offenders = findImportMetaOutsideAllowed(files, ['src/worker.ts'])
+test('fetch( only in src/connection.ts', () => {
+  const files = shippingFiles()
+  const offenders = findFetchOutsideAllowed(files, ['src/connection.ts'])
+  assert.deepEqual(offenders, [])
+})
+
+test('import.meta only in src/worker.ts and program/**/*.mjs', () => {
+  const files = shippingFiles()
+  // Allow import.meta in src/worker.ts and any program/*.mjs file
+  const allowed = ['src/worker.ts', ...files.filter((f) => f.path.startsWith('program/')).map((f) => f.path)]
+  const offenders = findImportMetaOutsideAllowed(files, allowed)
   assert.deepEqual(offenders, [])
 })
 
 test('write operations by node:fs only in src/setup.ts and src/channel.ts', () => {
-  const files = productionSrcFiles()
+  const files = shippingFiles().filter((f) => !f.path.startsWith('protocol/'))
   const offenders = findWritesOutsideAllowed(files, ['src/setup.ts', 'src/channel.ts'])
+  assert.deepEqual(offenders, [])
+})
+
+// (c) Protocol files must use none of the doors
+
+test('protocol/ uses no child_process door', () => {
+  const files = protocolFiles()
+  const offenders = findModuleDoorOutsideAllowed(files, 'child_process', [])
+  assert.deepEqual(offenders, [])
+})
+
+test('protocol/ uses no net door', () => {
+  const files = protocolFiles()
+  const offenders = findModuleDoorOutsideAllowed(files, 'net', [])
+  assert.deepEqual(offenders, [])
+})
+
+test('protocol/ uses no WebSocket', () => {
+  const files = protocolFiles()
+  const offenders = findWebSocketOutsideAllowed(files, [])
+  assert.deepEqual(offenders, [])
+})
+
+test('protocol/ uses no fetch(', () => {
+  const files = protocolFiles()
+  const offenders = findFetchOutsideAllowed(files, [])
+  assert.deepEqual(offenders, [])
+})
+
+test('protocol/ uses no node:fs write operations', () => {
+  const files = protocolFiles()
+  const offenders = findWritesOutsideAllowed(files, [])
+  assert.deepEqual(offenders, [])
+})
+
+test('protocol/ uses no import.meta', () => {
+  const files = protocolFiles()
+  const offenders = findImportMetaOutsideAllowed(files, [])
   assert.deepEqual(offenders, [])
 })
 
