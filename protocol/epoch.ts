@@ -1,5 +1,6 @@
 // Epoch creation and opening
 
+import { Refused } from './refused'
 import { type Bytes } from './bytes'
 import { type BoxKey } from './crypto'
 import { type Epoch } from './log'
@@ -16,10 +17,8 @@ export type MakeEpochParams = {
 }
 
 export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
-  // Calculate check for the new key
   const check = await keyCheck(p.key, p.number)
   
-  // Build wraps for each machine
   const wraps: ({ machine: string } & BoxWrap)[] = []
   for (const m of p.machines) {
     const machineAad = aad.machine(p.team, p.number, m.id)
@@ -29,19 +28,14 @@ export async function makeEpoch(p: MakeEpochParams): Promise<Epoch> {
     wraps.push({ machine: m.id, ...wrap })
   }
   
-  // Build recovery wrap - all keys packed together
   const recoveryAad = aad.recovery(p.team, p.number)
-  const keyList = packKeys(p.keys)
+  const allKeys = [...p.keys, p.key]
+  const keyList = packKeys(allKeys)
   const recoveryEph = p.random(32)
   const recoveryNonce = p.random(12)
   const recoveryWrap = await wrapForBox(p.recoveryBox, keyList, recoveryAad, recoveryEph, recoveryNonce)
   
-  return {
-    number: p.number,
-    check,
-    wraps,
-    recoveryWrap
-  }
+  return { number: p.number, check, wraps, recoveryWrap }
 }
 
 export async function openEpoch(
@@ -50,16 +44,15 @@ export async function openEpoch(
   team: string | 'genesis',
   e: Epoch
 ): Promise<Bytes | null> {
-  // Find the wrap for this machine
   const wrap = e.wraps.find(w => w.machine === machine)
-  if (!wrap) {
-    return null
-  }
+  if (!wrap) return null
   
-  // Build AAD and try to open
   const machineAad = aad.machine(team, e.number, machine)
   try {
     const key = await openBox(own, wrap, machineAad)
+    if (key.length !== 32) return null
+    const check = await keyCheck(key, e.number)
+    if (check !== e.check) return null
     return key
   } catch {
     return null
@@ -72,16 +65,13 @@ export async function openRecovery(
   e: Epoch,
   checks: string[]
 ): Promise<(Bytes | null)[]> {
-  // Derive recovery keys from the first 20 bytes
   const rk = await recoveryKeys(first20)
-  
-  // Build AAD and try to open
   const recoveryAad = aad.recovery(team, e.number)
   try {
     const keyList = await openBox(rk.box, e.recoveryWrap, recoveryAad)
-    return unpackKeys(keyList, checks)
-  } catch {
-    // If opening fails, return all nulls
-    return checks.map(() => null)
+    return await unpackKeys(keyList, checks)
+  } catch (err) {
+    if (err instanceof Refused) return checks.map(() => null)
+    throw err
   }
 }
