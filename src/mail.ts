@@ -257,7 +257,6 @@ export class Mail {
     const { lowest, more } = await this.page(null, reading.before)
     // What has no room is read again once there is: as with an event, no timer asks for it. What this person sent may be what
     // holds it, and leaves only when the whole history said what the service has: until then its text may be here alone.
-    reading.full ||= this.waitsForRoom
     const holds = (cursor.redo as Redo).lost.length > 0 || this.ownPinned().length > 0
     if (reading.full && !holds) throw new ServiceError('lost')
     if (more) {
@@ -271,15 +270,20 @@ export class Mail {
       if (this.store.messages.pinned(x)) await this.store.messages.unpin(x)
       this.ids.lost = { ...this.ids.lost, [x]: this.today() }
       this.dirty.add('ids')
+      // It is said from here on: a later try of the others does not say it again
+      await this.commit()
+      const left = cursor.redo as Redo
+      left.lost = left.lost.filter((y) => y !== x)
+      this.dirty.add('cursor')
     }
     // What is left is of the history that was read: messages that were deleted, and are there
     const { repeat: there } = cursor.redo as Redo
     // Before it is said to be done: what fails here is done again
     for (const id of this.ownPinned()) await this.unpin(id)
+    this.roomAgain()
     if (!reading.full) return done(there.length ? { repeat: there, from: null, to: redo.to, lost: [], only: true } : null)
     // There is room now: once more, for what had none
     Object.assign(reading, { before: null, full: false })
-    this.roomAgain()
     await done({ repeat: there, from: null, to: redo.to, lost: [] })
   }
 
@@ -967,7 +971,11 @@ export class Mail {
     // Not when its computer left the team: a service that was tampered with could bring in what that one signs now.
     const mine = m.from.person === this.team.me().person
     const news = !!this.cursor?.redo && !this.cursor.redo.only && !mine && i.deliveredAt === null && !this.isKnown(m.id) && this.isRecent(m) && this.isIn(m.from.machine)
-    if (!(await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, news)) && news) return void (this.waitsForRoom = true)
+    if (!(await this.keep(m, i.message, i.event, i.receivedAt, i.deliveredAt, news)) && news) {
+      // Also when the same page makes room after it
+      if (this.redoing) this.redoing.full = true
+      return void (this.waitsForRoom = true)
+    }
     if (!this.store.messages.get(m.id)) {
       // Shown here, though not kept: it is not new later
       if (!mine && this.isRecent(m)) this.received(m.id, false)

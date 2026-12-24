@@ -1295,3 +1295,33 @@ test('a stop between two texts that go back to the person: the first one, which 
   await over(q)
   assert.deepEqual(new Set(back(q).map(([x]) => x)), new Set(ids))
 })
+
+test('what arrives and found no room comes after the reading, though what this person sent left its room in the same page', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  await p.connect()
+  const m = await write(t, ben, ana.person, { text: 'y'.repeat(32_000) })
+  s.message(m)
+  for (let n = 0; n < 45; n++) await sends(a, p, ben.person, String(n).padEnd(32_000, 'x'))
+  const r = await restored(a, s.next() - 1)
+  await p.connect(r.incarnation)
+  await ends(p)
+  assert.deepEqual(p.mail.toHand().map((i) => i.id), [m.id])
+})
+
+test('a text that the person let go does not come back while the others wait for room', async () => {
+  const a = await acme()
+  const { p, s, ben } = a
+  await p.connect()
+  const event = s.next() - 1
+  for (let n = 0; n < 40; n++) await sends(a, p, ben.person, String(n).padEnd(32_000, 'x'))
+  const r = await restored(a, event)
+  await p.connect(r.incarnation)
+  await soon(200)
+  const gone = back(p).map(([x]) => x as string)
+  assert.ok(gone.length > 0 && gone.length < 40)
+  for (const x of gone) await p.outbox.discard(x)
+  p.timers.splice(0).forEach((run) => run())
+  await soon(200)
+  assert.deepEqual([back(p).length > 0, back(p).filter(([x]) => gone.includes(x as string))], [true, []])
+})
