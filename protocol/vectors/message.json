@@ -645,6 +645,92 @@
         "XB5WN1IyIQKMwcOnjRY1kWGzG04y_Hxj3UIH5l1YJlQ",
         "ejZJoChSX2ihN8qEtzQ1nay_QfGMbH2viKKC8SUvlQc"
       ]
+    },
+    "deleted": {
+      "state": {
+        "team": "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "teamName": "Acme",
+        "seq": 4,
+        "hash": "3EY7ntrgseYUXHEFmgjdoIUhg1sB00vI70Nq_yaOpKM",
+        "retentionDays": 365,
+        "deleted": true,
+        "recoveryKeys": {
+          "sign": "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+          "box": "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs"
+        },
+        "epochs": [
+          {
+            "number": 1,
+            "seq": 1,
+            "check": "jzYG7smNgAwtHWaZYESlR9k-z9a-TF_y8hA5UOKKor4"
+          }
+        ],
+        "persons": [
+          {
+            "id": "N2A8eZ4NeIDq87TSjhAuHw",
+            "name": "Alice Acme",
+            "role": "owner",
+            "from": 1,
+            "to": null
+          },
+          {
+            "id": "vV_ZZr_IQxxHHeuFLNIvEA",
+            "name": "Bob Acme",
+            "role": "member",
+            "from": 3,
+            "to": null
+          }
+        ],
+        "machines": [
+          {
+            "id": "noM8T8L1ezDssHaUXMMWVg",
+            "person": "N2A8eZ4NeIDq87TSjhAuHw",
+            "label": "Computer 1",
+            "sign": "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+            "box": "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+            "invite": null,
+            "from": 1,
+            "to": null
+          },
+          {
+            "id": "E0n5cNupj03P9G-1GtdJrg",
+            "person": "vV_ZZr_IQxxHHeuFLNIvEA",
+            "label": "Computer 1",
+            "sign": "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+            "box": "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino",
+            "invite": "QSGguPsJlgQSHuOxVI6d9Q",
+            "from": 3,
+            "to": null
+          }
+        ],
+        "invites": [
+          {
+            "id": "QSGguPsJlgQSHuOxVI6d9Q",
+            "key": "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+            "kind": "member",
+            "person": null,
+            "by": "N2A8eZ4NeIDq87TSjhAuHw",
+            "expiresAt": "2026-01-05T10:59:00Z",
+            "epoch": 1,
+            "state": "used"
+          }
+        ],
+        "usedKeys": [
+          "TOdWQCDhJhmIr1P4gZbnoD4GrA9u3iAv8KjVZAgxSgA",
+          "fCB4Qtfw4QHpHXNeq9QYhhOnGE9v7Hs1zcweh2-9nE0",
+          "v2WTPHoJCQZlTT0HLILTTDGwZT555UOKcQOIbKrjBJ8",
+          "BDVJVpxlV4iAlK7NAa6auZWL3hPrWqevhZ2kFlTh9xs",
+          "UyVYqcf07Veu_QyKIYmB4rJcR_URXBTydqs1EqCIxVc",
+          "FFUWP4EMF_c9gEVSkHT3k2DgrpDZXBGt6YHydZ_8WoQ",
+          "f9StMc1eXl7d7G4uVOOrms83GTIeS3kGf5wXoxKgino"
+        ]
+      },
+      "hashes": [
+        "phFFkLmtlS86-Tz-M5VCS4h7HT-OKGO-3LTBjpKv29s",
+        "FSEC-alMArH4IBAfalNbar7GuV8gx97CGUm1D6IwnX0",
+        "lmEvbBoNQVxWmlJLYfwwtuDhhV4lSQnkfuNXxX_yTFY",
+        "3EY7ntrgseYUXHEFmgjdoIUhg1sB00vI70Nq_yaOpKM"
+      ]
     }
   },
   "cases": [
@@ -936,6 +1022,18 @@
         }
       },
       "refuse": "unauthenticated"
+    },
+    {
+      "name": "checkSent: a deleted team",
+      "op": "checkSent",
+      "in": {
+        "state": "deleted",
+        "message": {
+          "payload": "eyJ2IjoxLCJ0ZWFtIjoicGhGRmtMbXRsUzg2LVR6LU01VkNTNGg3SFQtT0tHTy0zTFRCanBLdjI5cyIsImlkIjoid2Etdnh6Nl9RNW5IRFh5NVJuUk1sdyIsImNvbnZlcnNhdGlvbiI6Ik5VcUFsbHBQWk5MX0xTR3JFemxENmciLCJmcm9tIjp7InBlcnNvbiI6Ik4yQThlWjROZUlEcTg3VFNqaEF1SHciLCJtYWNoaW5lIjoibm9NOFQ4TDFlekRzc0hhVVhNTVdWZyJ9LCJ0byI6InZWX1pacl9JUXh4SEhldUZMTkl2RUEiLCJlcG9jaCI6MSwiaGVhZCI6eyJzZXEiOjQsImhhc2giOiIzRVk3bnRyZ3NlWVVYSEVGbWdqZG9JVWhnMXNCMDB2STcwTnFfeWFPcEtNIn0sImF0IjoiMjAyNi0wMS0wNVQxMTowMDowMFoiLCJub25jZSI6IkstV3VXZlUzaC15WlVpeHEiLCJjdCI6InFqVjVEeV9RZ3M4cUd2OTBKMk9OZlFuNHN4NU4wSzJBOVhIdFB0ektiOW1oN2JYM2J1VkYzVW1QTjdENUE0VFF0cmhXIn0",
+          "sig": "ogZS-8v1BRD6JM6HqXYcnSYmlMt21UXa8cp4ZGhwUM7-UDeGNebO3TczszBW--1ZyuWdDVYT79Ib1UjlRkAYCA"
+        }
+      },
+      "refuse": "team_deleted"
     },
     {
       "name": "checkReceived: a first message",

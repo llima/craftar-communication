@@ -1409,19 +1409,19 @@ function generateLogJson() {
   // the runner builds the state: every place taken, and a long history of epochs
   addCase({ name: 'a rekey for 500 machines after 10000 epochs', op: 'largeEpoch', in: { persons: 100, machines: 500, epochs: 10000 }, out: { accepted: true, fits: true } })
 
-  const world = { actors, machine, person, teamKey, four, three, gone: carolGone, later }
+  const world = { actors, machine, person, teamKey, four, three, gone: carolGone, later, deleted }
   return { world, file: { actors, records: pool, cases } }
 }
 
 // Messages, over the teams that log.json builds
-function generateMessageJson({ actors, machine, person, teamKey, four, three, gone, later }) {
+function generateMessageJson({ actors, machine, person, teamKey, four, three, gone, later, deleted }) {
   const cases = []
   const digest = label => sha256(Buffer.from('acme ' + label))
   const id = label => toB64(digest(label).slice(0, 16))
   const hashesOf = t => t.records.map(r => toB64(sha256(fromB64(r.payload))))
   // four: Alice (owner, alice1), Bob (bob1 from 3, bob2 from 5), Carol (carol1 from 7). gone: Carol removed at 8, with epoch 2
   const states = {}
-  for (const [name, t] of Object.entries({ four, three, gone, later })) states[name] = { state: t.st, hashes: hashesOf(t) }
+  for (const [name, t] of Object.entries({ four, three, gone, later, deleted })) states[name] = { state: t.st, hashes: hashesOf(t) }
   const add = c => cases.push(c)
   const labels = { alice1: 'alice', bob1: 'bob', bob2: 'bob', carol1: 'carol' }
 
@@ -1482,6 +1482,7 @@ function generateMessageJson({ actors, machine, person, teamKey, four, three, go
   sent('order: the signature before the epoch', 'gone', gone, 'alice1', 'bob', { epoch: 1, seq: 7, signer: 'bob1', refuse: 'unauthenticated' })
   sent('a signature made for the log', 'four', four, 'alice1', 'bob', {
     wire: m => ({ ...m, sig: signPayload('log', actors.alice1.sign, JSON.parse(fromB64(m.payload))).sig }), refuse: 'unauthenticated' })
+  sent('a deleted team', 'deleted', deleted, 'alice1', 'bob', { refuse: 'team_deleted' })
 
   received('a first message', 'four', four, 'bob', 'alice1', 'bob')
   received('a reply', 'four', four, 'alice', 'bob1', 'alice', { reply: true })

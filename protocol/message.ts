@@ -158,6 +158,8 @@ export async function checkSent(
   const m = readMessage(s)
   const outer = s as Record<string, unknown>
   
+  if (state.deleted) throw new Refused('team_deleted', 'state')
+  
   if (m.team !== state.team) throw new Refused('invalid', 'team')
   
   const machine = state.machines.find(x => x.id === m.from.machine && isCurrent(x, state.seq))
