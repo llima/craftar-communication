@@ -142,3 +142,31 @@ test('assets/icon.svg exists and contains the logo colours', () => {
   assert.ok(svgContent.includes('#E7ECF1'), 'SVG contains white colour #E7ECF1')
   assert.ok(svgContent.includes('#E9915A'), 'SVG contains orange colour #E9915A')
 })
+
+const size = (path: string) => {
+  const png = readFileSync(join(ROOT, path))
+  assert.equal(png.subarray(1, 4).toString(), 'PNG', path)
+  assert.ok(png.length <= 1024 * 1024, `${path} is ${png.length} bytes`)
+  return [png.readUInt32BE(16), png.readUInt32BE(20)]
+}
+const described = (alt: string) => assert.ok(alt.includes('made-up acme data') && alt.length <= 160, `${alt.length}: ${alt}`)
+
+test('the cover, 3200 x 2000 and at most 1024 KB, on made-up data', () => {
+  assert.equal(manifest.cover?.path, 'assets/cover.png')
+  assert.deepEqual(size('assets/cover.png'), [3200, 2000])
+  described(manifest.cover.alt)
+})
+
+test('four screenshots, 2560 x 1600, with what each shows', () => {
+  const shots = (manifest.screenshots ?? []) as { path: string; alt: string; caption: string }[]
+  assert.deepEqual(shots.map((s) => [s.path, s.caption]), [
+    ['assets/screenshots/1-send.png', 'Read it whole, then send it'],
+    ['assets/screenshots/2-hand-over.png', 'You choose which agent receives it'],
+    ['assets/screenshots/3-history.png', 'Every conversation, searched on your computer'],
+    ['assets/screenshots/4-team.png', 'Who is in, and what changed'],
+  ])
+  for (const s of shots) {
+    assert.deepEqual(size(s.path), [2560, 1600])
+    described(s.alt)
+  }
+})

@@ -5,6 +5,32 @@
   "version": "0.1.0",
   "description": "Messages between people whose agents work on the same project, encrypted end to end. Nothing leaves or reaches an agent without your click. Know before you install: it keeps a connection to its service, and Set up writes a skill and a small program into three folders of yours.",
   "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Craftar Communication beside two of its panels on made-up acme data: a message to send, and one to hand over to an agent"
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshots/1-send.png",
+      "alt": "The inbox on made-up acme data: a message to send, a long one to read to its end first, and those that were sent",
+      "caption": "Read it whole, then send it"
+    },
+    {
+      "path": "assets/screenshots/2-hand-over.png",
+      "alt": "The inbox on made-up acme data: a message with the agents it can be handed to, and one that an agent has not read yet",
+      "caption": "You choose which agent receives it"
+    },
+    {
+      "path": "assets/screenshots/3-history.png",
+      "alt": "The history on made-up acme data: the search over the conversations, and one of them open with its answer",
+      "caption": "Every conversation, searched on your computer"
+    },
+    {
+      "path": "assets/screenshots/4-team.png",
+      "alt": "The team on made-up acme data: its people and computers, an invitation with its code, and the latest changes",
+      "caption": "Who is in, and what changed"
+    }
+  ],
   "author": {
     "name": "Luiz Lima"
   },
