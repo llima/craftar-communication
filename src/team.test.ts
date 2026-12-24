@@ -224,7 +224,7 @@ test('a wrong wrap is told by the machine that got it, naming who signed, and a 
   assert.deepEqual([p.team.key(2), other.team.key(2), other.team.warnings()], [null, t.keys[1], []])
   assert.deepEqual((await p.again()).team.warnings(), p.team.warnings())
   await p.team.record(await t.rekey(ana))
-  assert.deepEqual([p.team.warnings(), p.team.key(3)], [[], t.keys[2]])
+  assert.deepEqual([p.team.warnings(), p.team.key(3)], [[{ kind: 'bad_key', person: ana.person, seq: 6, repaired: true }], t.keys[2]])
 })
 
 test('a machine that joined has no wrap of the epochs before it, and that is no fault of anybody', async () => {
@@ -865,4 +865,46 @@ test('a later reading with no head of its own does not forget the one that ready
   p.team.load()
   await p.team.catchUp().catch(() => {})
   assert.equal((p.team as any).head, t.state.seq + 1)
+})
+
+test('a key that did not open is told until dismissed, also once an owner repaired it and after a restart', async () => {
+  const { t, ana, ben } = await acme()
+  await t.add('role', ana, { person: ben.person, role: 'owner' })
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  await t.rekey(ben, ana.id)
+  const seq = t.state.seq
+  await p.team.catchUp()
+  assert.deepEqual(p.team.warnings(), [{ kind: 'bad_key', person: ben.person, seq }])
+  await p.team.dismiss(p.team.warnings()[0])
+  assert.equal(p.team.warnings().length, 1, 'not while it is so')
+  await t.rekey(ben)
+  await p.team.catchUp()
+  const told = [{ kind: 'bad_key', person: ben.person, seq, repaired: true }]
+  assert.deepEqual(p.team.warnings(), told)
+  p.team.load()
+  assert.deepEqual(p.team.warnings(), told)
+  await p.team.dismiss(told[0] as any)
+  assert.deepEqual(p.team.warnings(), [])
+  p.team.load()
+  assert.deepEqual(p.team.warnings(), [])
+  // One made before this computer came, or that leaves it out, is nobody's fault
+  const cat = await t.join(ana, 'Cat', await newMachine())
+  const q = await plugin(t, cat)
+  await q.team.catchUp()
+  assert.deepEqual(q.team.warnings(), [])
+})
+
+test('a proof of another history is told until dismissed, and a new one tells it again', async () => {
+  const { t, ana, ben } = await acme()
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  const other = P.toB64(P.randomBytes(32))
+  await p.team.warn('two_logs', ben.id, 2, other)
+  const [w] = p.team.warnings()
+  assert.equal(w.kind, 'two_logs')
+  await p.team.dismiss(w)
+  assert.deepEqual(p.team.warnings(), [])
+  await p.team.warn('two_logs', ben.id, 3, other)
+  assert.equal(p.team.warnings().length, 1)
 })

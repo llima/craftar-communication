@@ -13,7 +13,8 @@ import type { Secret, Vault } from './vault'
 /** `bad_log`: what the service shows is shorter than what is held here, or another history, or holds a record nobody may make.
  * `unproved`: it says that this computer, or the team, is out, and shows no signed record of it. */
 export type Warning = 'hidden_change' | 'two_logs' | 'bad_key' | 'bad_log' | 'unproved' | 'update' | 'restoring'
-export type Warned = { kind: Warning; person?: string; seq?: number; hash?: string }
+/** `repaired`: a later epoch opens here */
+export type Warned = { kind: Warning; person?: string; seq?: number; hash?: string; repaired?: true }
 export type Gone = { how: 'removed' | 'deleted' | 'unknown'; by: string | null; at: string | null }
 /** One for each person or computer that a record touched */
 export type Change = { seq: number; at: string; type: LogRecord['type']; by: string | null; person: string | null; machine: string | null }
@@ -26,7 +27,8 @@ export class NotSent extends ServiceError {}
 
 /** What a message proved, by the computer that signed it */
 type Said = { kind: 'two_logs' | 'hidden_change'; machine: string; seq: number; hash: string }
-type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[] }
+/** `bad`: by `seq`, the epochs whose key did not open here, until dismissed */
+type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[]; bad: number[] }
 /** A retention that a longer one replaced at that time */
 export type Period = { days: number; to: string }
 /** `at`: when it came, by the service's time */
@@ -189,7 +191,12 @@ export class Team {
     if (this.unproved && !this.gone()) out.push({ kind: 'unproved' })
     if (!held) return out
     const bad = this.badKey(held.state)
-    if (bad) out.push({ kind: 'bad_key', person: held.changes.find((c) => c.seq === bad)?.by ?? undefined, seq: bad })
+    const by = (seq: number) => held.changes.find((c) => c.seq === seq)?.by ?? undefined
+    if (bad) out.push({ kind: 'bad_key', person: by(bad), seq: bad })
+    // Its key may have come another way
+    const opens = (seq: number) => this.vault.state() === 'ready' && held.state.epochs.some((e) => e.seq === seq && this.key(e.number))
+    // Whoever made it is told of also after another repaired it (Spec 68 section 5.1)
+    for (const seq of held.bad) if (seq !== bad && !opens(seq)) out.push({ kind: 'bad_key', person: by(seq), seq, repaired: true })
     for (const { kind, machine, seq, hash } of held.said) {
       const m = this.machine(machine)
       const here = held.hashes[seq - 1]
@@ -197,6 +204,16 @@ export class Team {
       out.push({ kind: here ? 'two_logs' : kind, person: m.person, seq, hash })
     }
     return out
+  }
+
+  /** The person read it. What is still so is told again. */
+  dismiss(w: Warned): Promise<void> {
+    return this.queue.run(async () => {
+      if (!this.held) return
+      const said = this.held.said.filter((s) => s.kind !== w.kind || s.seq !== w.seq || s.hash !== w.hash)
+      const bad = this.held.bad.filter((seq) => w.kind !== 'bad_key' || !w.repaired || seq !== w.seq)
+      if (said.length + bad.length < this.held.said.length + this.held.bad.length) await this.keep({ ...this.held, said, bad })
+    })
   }
 
   gone(): Gone | null {
@@ -333,6 +350,7 @@ export class Team {
     const [hashes, changes, seen] = [[...(this.held?.hashes ?? [])], [...this.changes()], [] as { seq: number; record: SignedRecord }[]]
     const epochs: { epoch: Epoch; key: Bytes | null }[] = []
     const periods = [...this.periods()]
+    const bad = [...(this.held?.bad ?? [])]
     const now = this.clock.now()
     for (const r of records) {
       try {
@@ -346,7 +364,11 @@ export class Team {
         // The code that this computer entered with names the first record
         if (next.state.team !== secret.team) throw new Refused('log_conflict', 'team')
         const epoch = 'epoch' in next.record && next.record.epoch
-        if (epoch) epochs.push({ epoch, key: await openEpoch(own, secret.machine.id, next.state.team, epoch) })
+        if (epoch) {
+          const key = await openEpoch(own, secret.machine.id, next.state.team, epoch)
+          epochs.push({ epoch, key })
+          if (!key && epoch.wraps.some((w) => w.machine === secret.machine.id)) bad.push(next.record.seq)
+        }
         changes.push(...changesOf(next.record, next.state))
         const [was, is] = [state?.retentionDays, next.state.retentionDays]
         if (was && (is === null || is > was)) periods.push({ days: was, to: now && next.record.at > now ? now : next.record.at })
@@ -363,7 +385,7 @@ export class Team {
       // First: a state that names a key which nobody has could not be read again
       await this.keepKeys(secret, epochs)
       this.same(from)
-      await this.keep({ state, incarnation: from, hashes, changes, said: this.held?.said ?? [], periods })
+      await this.keep({ state, incarnation: from, hashes, changes, said: this.held?.said ?? [], periods, bad })
     }
     await this.keepRecords(seen)
     return stop

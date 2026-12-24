@@ -137,7 +137,7 @@ test('the recovery code is changed, and the team key repaired', async () => {
   await p.mail.event(s.record(await t.rekey(ana, ana.id)))
   assert.equal(p.team.warnings()[0].kind, 'bad_key')
   await press(p, 'repair')
-  assert.deepEqual([p.team.warnings(), p.recovery.pending()], [[], one])
+  assert.deepEqual([p.team.warnings().map((w) => w.repaired), p.recovery.pending()], [[true], one])
   assert.ok(p.team.key(t.state.epochs.length))
 })
 
