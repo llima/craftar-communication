@@ -26,14 +26,14 @@ export class Restorer {
   /** Before anything else of a connection. `false`: nothing more is read or sent on it. */
   async ready(r: { seq: number; event: number }): Promise<boolean> {
     this.stop = false
-    if (!this.team.restoring()) return true
+    if (!this.compares()) return true
     // Each confirmation closes every connection: one that opened stays so to the end of this one
     for (let conflicts = 0; ; ) {
-      if (await this.isOpen(r.event)) return this.goesOn(r.seq)
+      if (await this.isOpen(r.event)) return this.goesOn(r.seq, r.event)
       const how = await this.offer(r.seq)
       if (how === 'forbidden') {
         // The operator refuses it, or the team was opened a moment ago
-        if (await this.isOpen(r.event)) return this.goesOn(r.seq)
+        if (await this.isOpen(r.event)) return this.goesOn(r.seq, r.event)
       } else if (how === 'log_conflict' && ++conflicts < 2) continue
       this.stop = how !== null
       return false
@@ -42,7 +42,12 @@ export class Restorer {
 
   /** The service says that this computer, or the team, is out. It serves the log, and the same one whatever the operator confirms. */
   async refused(): Promise<void> {
-    if (this.team.restoring()) await this.goesOn(Infinity)
+    if (this.compares()) await this.goesOn(Infinity)
+  }
+
+  /** One that was left out looks at each connection whether the log that is here came back */
+  private compares(): boolean {
+    return this.team.restoring() || this.team.out() !== null
   }
 
   private async isOpen(event: number): Promise<boolean> {
@@ -55,9 +60,9 @@ export class Restorer {
     }
   }
 
-  private async goesOn(head: number): Promise<boolean> {
+  private async goesOn(head: number, event?: number): Promise<boolean> {
     const { common, whole } = await this.team.compare(head)
-    await (whole ? this.team.adopt() : this.team.leaveOut(common))
+    await (whole ? this.team.adopt(event) : this.team.leaveOut(common))
     return whole
   }
 

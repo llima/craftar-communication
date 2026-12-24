@@ -210,3 +210,17 @@ test('removed, or deleted, in the log that came back: the signed record is read 
   await b.team.refused('removed')
   assert.deepEqual([b.team.gone()?.how, b.team.gone()?.by], ['removed', ana.person])
 })
+
+test('left out, and then the service of before is there again: it goes on', async () => {
+  const { p, r, t, s, seq } = await lost()
+  const first = p.team.known() as string
+  await r.confirm(0)
+  await p.connect(r.incarnation)
+  assert.equal(p.team.out(), seq)
+  s.events = r.events
+  s.more = 0
+  t.records = [...r.before.records]
+  await t.back(seq + 3)
+  assert.equal(await p.connect(first), true)
+  assert.deepEqual([p.team.out(), p.team.gone(), p.team.following()], [null, null, true])
+})

@@ -32,7 +32,7 @@ export const line = (...kids: Kid[]): Node_ => h('div', { class: 'fr' }, ...kids
 /** Changes the page only */
 export const turn = (words: string, click: () => void, kind = 'b'): Node_ => h('button', { class: kind, key: words, click }, words)
 export const state = (words: string, kind = ''): Node_ => h('span', { class: `st ${kind}`.trim() }, words)
-export const KINDS: Record<SentState, string> = { sent: '', delivered: 'run', answered: 'ok', 'answer delivered': 'run', received: '' }
+export const KINDS: Record<SentState, string> = { sent: '', delivered: 'run', answered: 'ok', 'answer delivered': 'run', received: '', 'not delivered': 'attn' }
 export const row = (key: string, title: Kid, small: string, ...end: Kid[]): Node_ =>
   h('div', { class: 'row', key }, h('div', {}, title, small !== '' && h('small', {}, small)), ...end)
 

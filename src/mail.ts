@@ -29,7 +29,7 @@ export type Item = {
   orphan: boolean
   mine: boolean
   /** `null` when it is not mine */
-  sent: 'sent' | 'delivered' | 'answered' | null
+  sent: 'sent' | 'delivered' | 'answered' | 'lost' | null
   aside: boolean
 }
 
@@ -152,6 +152,7 @@ export class Mail {
       // Beyond what there is: that number was never true, and what came since is read again
       if (this.cursor && this.team.following() && this.cursor.at > r.event) {
         this.cursor.at = Math.min(this.cursor.start, r.event)
+        for (const m of Object.keys(this.cursor.passed)) this.passes(m, r.event)
         this.dirty.add('cursor')
       }
       if (this.readTo > r.event) this.readTo = 0
@@ -167,15 +168,19 @@ export class Mail {
       cursor.of = of
       return void this.dirty.add('cursor')
     }
+    // Of the first connection that found it open, also when a stop came before this
+    const event = Math.min(this.team.opened() ?? r.event, r.event)
     const mine = this.items(this.held().filter((k) => k.from === this.team.me().person && !k.deliveredAt))
     // What only this computer has stays before what comes from now on
-    for (const k of this.held().filter((x) => x.event > r.event)) await this.renumber(k, r.event)
+    for (const k of this.held().filter((x) => x.event > event)) await this.renumber(k, event)
     this.refused = this.refused.map((x, n) => ({ ...x, id: n - this.refused.length }))
     this.dirty.add('refusals')
-    const passed = (this.team.state()?.machines ?? []).filter((m) => m.to !== null && m.to <= r.seq).map((m) => [m.id, r.event])
+    // Whose removal had passed here stays out, whatever the service says that its log holds now
+    const removed = (this.team.state()?.machines ?? []).filter((m) => m.to !== null && m.to <= r.seq).map((m) => m.id)
+    const passed = [...Object.keys(cursor.passed), ...removed].map((id) => [id, event])
     this.cursor = {
-      at: r.event, start: r.event, passed: Object.fromEntries(passed), acks: cursor.acks, of,
-      redo: { repeat: Object.keys(this.ids.own ?? {}), from: 0, to: r.event, lost: mine.filter((i) => i.sent === 'sent').map((i) => i.id) },
+      at: event, start: event, passed: Object.fromEntries(passed), acks: cursor.acks, of,
+      redo: { repeat: Object.keys(this.ids.own ?? {}), from: 0, to: event, lost: mine.filter((i) => i.sent === 'sent').map((i) => i.id) },
     }
     this.dirty.add('cursor')
     this.readTo = 0
@@ -191,7 +196,8 @@ export class Mail {
   private async again(): Promise<void> {
     if (!this.cursor?.redo) return
     const mine = (this.redoing = { before: null })
-    const goes = () => mine === this.redoing && this.live && !!this.cursor?.redo
+    // `live` is still of the connection before, until the next one is read
+    const goes = () => mine === this.redoing && this.live && this.team.following() && this.cursor?.of === this.team.known() && !!this.cursor?.redo
     try {
       while (await this.queue.run(async () => goes() && (await this.part(this.cursor?.redo as Redo, mine), true)));
     } catch (e) {
@@ -251,6 +257,19 @@ export class Mail {
   /** Sent by this person, and lost by the service before anybody was known to have it */
   isLost(id: string): boolean {
     return this.ids.lost?.[id] !== undefined
+  }
+
+  /** Whether what the service has under the id of a lost one is that message: an id alone proves nothing */
+  private async isThere(m: MessagePayload, wire: Signed): Promise<boolean> {
+    const k = this.local(m.id)
+    if (!k || !(this.isLost(m.id) || this.cursor?.redo?.lost.includes(m.id))) return true
+    if (k.wire.payload !== wire.payload || k.wire.sig !== wire.sig) {
+      if (m.from.person !== k.from || m.to !== k.to || m.conversation !== k.conversation || (await this.judge(m, wire)) !== null) return false
+      const [its, own] = [await this.open(m), await this.open(readMessage(k.wire))]
+      if (typeof its === 'string' || typeof own === 'string' || its.text !== own.text || its.title !== own.title) return false
+    }
+    this.found(m.id)
+    return true
   }
 
   /** As it was signed */
@@ -519,7 +538,7 @@ export class Mail {
       return {
         id: k.id, conversation: k.conversation, inReplyTo, from: k.from, to: k.to, at, receivedAt: k.receivedAt,
         key: this.hasKey(epoch) ? 'open' : 'no_key', orphan: inReplyTo !== null && !this.local(inReplyTo),
-        mine, sent: mine ? sent : null, aside: this.isAside(k.id),
+        mine, sent: !mine ? null : this.isLost(k.id) ? 'lost' : sent, aside: this.isAside(k.id),
       }
     })
   }
@@ -631,7 +650,7 @@ export class Mail {
     if (typeof m === 'string') return this.refuse(event, m)
     const mine = m.from.person === this.team.me().person
     if (this.isKnown(m.id)) {
-      if (mine) this.found(m.id)
+      if (mine) await this.isThere(m, wire)
       // One that was not kept here is not told as arrived
       if (!mine && (this.isGone(m.id) || this.store.messages.get(m.id))) this.ack(m.id)
       return true
@@ -828,7 +847,7 @@ export class Mail {
   private async past(i: HistoryItem, conversation: string | null): Promise<void> {
     const m = this.read(i.message)
     if (typeof m === 'string') return void this.refuse(i.event, m)
-    this.found(m.id)
+    if (!(await this.isThere(m, i.message))) return
     if (this.isGone(m.id) || this.expired(i.receivedAt) || (conversation && m.conversation !== conversation)) return
     if (this.local(m.id)) return i.deliveredAt ? this.delivered(m.id, i.deliveredAt) : undefined
     const why = this.isPast(m, i.event) ? 'proof' : (await this.judge(m, i.message)) ?? (await this.between(m, false))

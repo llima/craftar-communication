@@ -49,6 +49,7 @@ test('what the service lost and nobody received comes back to be sent, and nothi
   await over(p)
   assert.deepEqual(back(p), [[lost, 'lost', 'not_delivered']])
   for (const id of [before, lost, delivered, answered, theirs.id]) assert.ok(p.mail.item(id), id)
+  assert.deepEqual([before, lost, delivered, answered].map((id) => p.mail.item(id)?.sent), ['sent', 'lost', 'delivered', 'answered'])
   assert.equal(p.outbox.waiting().length, 0)
   assert.equal(s.events.filter((e) => e.kind === 'message').length, 1, 'nothing left by itself')
   // Also after a restart
@@ -343,5 +344,102 @@ test('a lost message, sent again from another computer of the person, is not ask
   await over(p)
   assert.equal(back(p).length, 1)
   await p.mail.event(s.message({ wire }) as never)
+  assert.deepEqual(back(p), [])
+})
+
+test('whose removal had passed stays out, whatever the restored service says of its log or its events', async () => {
+  for (const lie of ['seq', 'event'] as const) {
+    const a = await acme()
+    const { p, s, t, ana, cat } = a
+    const before = { epoch: 1, head: { seq: t.state.seq, hash: t.state.hash }, key: t.keys[0] }
+    const seq = t.state.seq
+    s.record(await t.remove(ana, { persons: [cat.person] }))
+    await p.connect()
+    const r = await restored(a, s.next() - 1)
+    const ready = s.ready()
+    p.hello(r.incarnation)
+    p.team.served()
+    if (lie === 'seq') {
+      // Cut before the new cursor is there, and the next one says less than its log holds
+      assert.equal(await p.restorer.ready(ready), true)
+    } else {
+      assert.equal(await p.restorer.ready({ ...ready, event: ready.event + 1_000 }), true)
+      await p.mail.resume({ ...ready, event: ready.event + 1_000 })
+    }
+    p.hello(r.incarnation)
+    p.team.served()
+    const next = lie === 'seq' ? { ...ready, seq } : ready
+    assert.equal(await p.restorer.ready(next), true)
+    const m = await write(t, cat, ana.person, before)
+    s.message(m)
+    await p.mail.resume(next)
+    await soon(20)
+    assert.deepEqual([lie, p.news, p.mail.toHand(), p.mail.item(m.id)], [lie, [], [], null])
+  }
+})
+
+test('a stop between the new log and the new cursor: what comes meanwhile is news', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const r = await restored(a, s.next() - 1)
+  p.hello(r.incarnation)
+  p.team.served()
+  assert.equal(await p.restorer.ready(s.ready()), true)
+  const q = await p.again()
+  const m = await write(t, ben, ana.person)
+  s.message(m)
+  await q.connect(r.incarnation)
+  await over(q)
+  assert.deepEqual(q.news.map((i) => i.id), [m.id])
+})
+
+test('what is still to be read is not asked of a team that this computer was left out of', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const m = await write(t, ben, ana.person)
+  s.message(m)
+  await p.connect()
+  const seq = t.state.seq
+  s.record(await t.add('settings', ana, { retentionDays: 40 }))
+  await p.connect()
+  const r = await restored(a, s.next() - 1)
+  s.before = async (f) => { if (f.type === 'history') throw new ServiceError('internal') }
+  await p.connect(r.incarnation)
+  await soon(20)
+  assert.ok(redo(p) !== null)
+  s.before = async () => {}
+  const again = await restore(s, seq)
+  await again.confirm()
+  s.drop(m.id)
+  await p.connect(again.incarnation)
+  assert.equal(p.team.out(), seq)
+  const asked: string[] = []
+  s.before = async (f) => void asked.push(f.type)
+  p.timers.splice(0).forEach((run) => run())
+  await soon(20)
+  assert.deepEqual(asked, [])
+  assert.ok(p.mail.item(m.id))
+})
+
+test('the id of a lost message proves nothing: only what this person signed, and says the same', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben, cat } = a
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  const { conversation } = p.mail.item(id)!
+  const r = await restored(a, event)
+  // Before the history is read, and after
+  s.message(await write(t, ben, ana.person, { id, conversation, sign: P.toB64(P.randomBytes(32)) }))
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual(back(p).map(([x]) => x), [id])
+  for (const forged of [
+    await write(t, ben, ana.person, { id, conversation }),
+    await write(t, ana, ben.person, { id, conversation, title: 'T', text: 'another' }),
+    await write(t, ana, cat.person, { id, conversation, title: 'T', text: 'lost' }),
+    await write(t, ana, ben.person, { id, conversation, title: 'T', text: 'lost', sign: P.toB64(P.randomBytes(32)) }),
+  ]) await p.mail.event(s.message(forged) as never)
+  assert.deepEqual(back(p).map(([x]) => x), [id])
+  await p.mail.event(s.message(await write(t, ana, ben.person, { id, conversation, title: 'T', text: 'lost' })) as never)
   assert.deepEqual(back(p), [])
 })

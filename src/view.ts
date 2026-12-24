@@ -27,7 +27,7 @@ export type NoticeKind =
 export type Notice = {
   id: string; kind: NoticeKind; title: string | null; text: string; more: string | null; act: 'dismiss' | 'check' | 'repair' | 'saved' | 'invite' | 'erase' | null; press: Press | null; code: string | null
 }
-export type SentState = 'sent' | 'delivered' | 'answered' | 'answer delivered' | 'received'
+export type SentState = 'sent' | 'delivered' | 'answered' | 'answer delivered' | 'received' | 'not delivered'
 export type Sent = { conversation: string; person: Who; title: string | null; state: SentState; at: string }
 /** `id`: its newest message that was found, and `event` the place of that one */
 export type FoundView = Sent & { id: string; receivedAt: string; event: number }
@@ -261,7 +261,8 @@ async function inboxView(p: Plugin, state: LogState | null, who: ReturnType<type
     return d ? [{ i, d }] : []
   }))
   const open = new Set(p.mail.toHand().map((i) => i.id))
-  const sent = conversations(all, open)
+  // One that the service lost is above, with its Send
+  const sent = conversations(all, open).filter((s) => s.state !== 'not delivered')
   const [waiting, moreWaiting] = cut(sent.filter((s) => s.waits))
   const [today, moreToday] = cut(sent.filter((s) => !s.waits && isToday(s.last.at, p.now())))
   const sentView = async (s: Talk): Promise<Sent> => ({ conversation: s.last.conversation, person: who(s.other), title: await title(s.last.conversation), state: s.state, at: s.last.at })
@@ -336,6 +337,7 @@ function conversations(all: Item[], open: Set<string>): Talk[] {
 /** As its sender reads it */
 export function stateOf(i: Item): SentState {
   if (!i.mine) return 'received'
+  if (i.sent === 'lost') return 'not delivered'
   return i.sent === 'delivered' && i.inReplyTo !== null ? 'answer delivered' : (i.sent ?? 'sent')
 }
 

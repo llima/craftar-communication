@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { acme, endWorlds, enter, member, orca, quiet, sends, until, type Acme, type Orca } from '../test-support/acme-world'
+import { acme, drafted, endWorlds, enter, member, orca, quiet, sends, until, type Acme, type Orca } from '../test-support/acme-world'
 import { restore } from '../test-support/acme-restore'
 import { newMachine } from '../test-support/acme-team'
 import { nonJsonPath } from '../test-support/orca-json'
@@ -124,4 +124,27 @@ test('a service that says twice that it is restoring, before anything is asked',
   a.s.says = null
   await ready(w)
   await until(async () => (await notices(w)).length === 0)
+})
+
+test('a message that the service lost is above to be sent, in no other part, and leaves by its press', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const service = a.g.service() as Service
+  const event = service.next() - 1
+  const d = await drafted(w.plugin, a.ana.person, 'one', 'x')
+  await w.plugin.outbox.press(d, 'x')
+  await until(() => w.plugin.outbox.waiting().length === 0)
+  const r = await restore(service, a.t.state.seq, event)
+  a.s.incarnation = r.incarnation
+  await r.confirm()
+  a.s.drop()
+  await until(async () => (await view(w)).inbox?.drafts.length === 1)
+  const { inbox, count } = await view(w)
+  assert.equal(inbox!.drafts[0].why, 'Not delivered. The service lost it in a restore. Send it again if you still want to.')
+  assert.deepEqual([inbox!.waiting, inbox!.today, inbox!.leaving, count], [[], [], [], 1])
+  const history = async () => (await asks<{ items: { state: string }[] }>(w, 'cc.history', { words: '', before: null })).items.map((i) => i.state)
+  assert.deepEqual(await history(), ['not delivered'])
+  assert.equal(await w.plugin.outbox.press({ id: d.id }, 'x'), true)
+  await until(() => w.plugin.outbox.waiting().length === 0)
+  assert.deepEqual([(await view(w)).inbox!.drafts, await history(), a.s.count('send')], [[], ['sent'], 2])
 })

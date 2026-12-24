@@ -37,6 +37,9 @@ test('the conversations by month, how long they stay, and none of what is not ap
   assert.equal(w.field().getAttribute('placeholder'), 'Person, title or text')
   await w.show({ retentionDays: null })
   w.not('Messages are kept')
+  list = { ...nothing, items: [sent({ state: 'not delivered' })] }
+  await w.show({ retentionDays: 90 })
+  w.not('not delivered', 'sent')
   await w.show({ retentionDays: 90 })
   w.says('Messages are kept for 90 days, then deleted.')
 })

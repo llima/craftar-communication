@@ -157,8 +157,8 @@ export const kept = (days: number): string => (days === 365 ? '12 months' : `${d
 
 const talkRow = (ui: Ui, s: Sent): Node_ =>
   row(s.conversation, h('button', { class: 'nm', key: 'open', click: () => enter(ui, s.conversation) }, s.title ?? who(s.person)), `${who(s.person)} \u00b7 ${day(s.at)}`, its(s.state, 'st'))
-/** The word for one that nobody here answered is not approved yet */
-const its = (s: Sent['state'], kind: 'st' | 'chip'): Kid => s !== 'received' && (kind === 'st' ? state(s, KINDS[s]) : h('span', { class: `chip ${KINDS[s]}`.trim() }, s))
+/** The words for one that nobody here answered, and for one that the service lost, are not approved yet */
+const its = (s: Sent['state'], kind: 'st' | 'chip'): Kid => s !== 'received' && s !== 'not delivered' && (kind === 'st' ? state(s, KINDS[s]) : h('span', { class: `chip ${KINDS[s]}`.trim() }, s))
 
 // One conversation
 
