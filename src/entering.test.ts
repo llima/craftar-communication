@@ -1257,6 +1257,8 @@ test('the service is restored while an entry waits: its code goes on with the lo
     const press = kind === 'join' ? c.entering.join({ code, name: 'Ben', label: 'Computer 1' }) : c.entering.recover({ code: owner, recovery: await P.writeRecovery(t.recovery.first20, t.state.team), label: 'Computer 1' })
     void c.run(6)
     assert.equal(await press, 'waiting')
+    // No connection is under way when the log goes back
+    await c.run(0)
     // What it read may be more than what the service has now
     if (shorter) await t.back(t.state.seq - 1)
     g.incarnation = P.toB64(P.randomBytes(16))
@@ -1301,6 +1303,8 @@ test('the service is restored while a recovery waits: the keys that followed are
   const press = c.entering.recover({ code: owner, recovery: await P.writeRecovery(t.recovery.first20, t.state.team), label: 'Computer 1' })
   void c.run(6)
   assert.equal(await press, 'waiting')
+  // No connection is under way when the log goes back
+  await c.run(0)
   await t.back(1)
   await t.rekey(ana)
   g.incarnation = P.toB64(P.randomBytes(16))
@@ -1308,4 +1312,28 @@ test('the service is restored while a recovery waits: the keys that followed are
   await c.run(30)
   assert.equal(c.entering.waiting(), null)
   assert.deepEqual(t.state.epochs.filter((e) => !c.team.key(e.number)), [])
+})
+
+for (const offered of ['before it connects', 'a moment later', 'a moment later, but for its own'] as const) test('a restore loses an entry and its invitation: nothing of it is dropped, and it goes on once another computer offered them, ' + offered, async () => {
+  const ana = await newMachine()
+  const t = await AcmeTeam.create(ana)
+  const g = gate({ service: service(t), make: (m) => service(m) })
+  const seq = t.state.seq
+  const { code } = await invitation(g, ana)
+  const wraps = new Map(g.wraps)
+  const c = await computer(g)
+  g.before = async (f) => { if (f.type === 'keys-stored') throw new ServiceError('internal') }
+  void c.entering.join({ code, name: 'Ben', label: 'Computer 1' })
+  await c.run(6)
+  assert.deepEqual([c.entering.waiting(), !!c.team.me().person], ['join', true])
+  const rest = t.records.slice(seq)
+  await t.back(seq)
+  for (const [id, w] of wraps) g.wraps.set(id, w)
+  g.incarnation = P.toB64(P.randomBytes(16))
+  g.before = async () => {}
+  const offer = async () => { for (const r of offered.endsWith('own') ? rest.slice(0, 1) : rest) await t.keep(r) }
+  if (offered === 'before it connects') await offer()
+  await c.run(30)
+  if (offered !== 'before it connects') { await offer(); await c.run(30) }
+  assert.deepEqual([c.entering.waiting(), c.entering.stopped(), c.entering.inTeam(), t.state.persons.length], [null, null, true, 2])
 })

@@ -277,10 +277,12 @@ export class Entering {
     // The record is not in the log: the code is tried again, and when that was refused too, this is the end
     // The log that was verified here names this computer: the service lost it, or lies, and nobody signed that it left. Another
     // reason says nothing of the record. After a restore the service may have lost it: its code is tried again.
+    // That one refused too is no end: another computer may still offer what the service lost, so both are tried in turn.
     const named = this.team.me().person !== null
-    const lost = named && why === 'unauthenticated' && this.team.restoring() && (p.kind === 'join' || (p.kind === 'recover' && !this.refusal))
+    const lost = named && why === 'unauthenticated' && this.team.restoring() && p.kind !== 'create' && !this.refusal
     if ((why !== 'unauthenticated' && why !== 'not_found') || (named && !lost)) {
       this.press?.resolve('waiting')
+      if (named) this.refusal = null
       return this.after(Math.min(1_000 * 2 ** this.failures++, MINUTE), () => void this.asMachine().catch(() => {}))
     }
     if (this.refusal) return this.undo(new ServiceError(this.refusal))

@@ -69,7 +69,7 @@ export async function computer(g: Gate, o: { data?: Map<string, string>; secrets
     await crypto.subtle.digest('SHA-256', new Uint8Array(1))
   }
   /** Connections and waits that are over, until nothing more is due or `most` of them passed */
-  const run = async (most = 12) => {
+  const turns = async (most: number) => {
     let seen = -1
     for (let n = 0, idle = 0; n < most && idle < 25; ) {
       await soon()
@@ -81,6 +81,9 @@ export async function computer(g: Gate, o: { data?: Map<string, string>; secrets
     }
     await soon()
   }
+  /** One after another: two of them would serve the same connection */
+  let last = Promise.resolve()
+  const run = (most = 12) => (last = last.then(() => turns(most)))
   return { vault, store, team, clock, recovery, entering, door, later, waits, run, data, secrets, disk: disk.w, time, again: () => computer(g, { data, secrets }) }
 }
 export type Computer = Awaited<ReturnType<typeof computer>>

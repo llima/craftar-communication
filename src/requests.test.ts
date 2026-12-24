@@ -898,10 +898,12 @@ test('handed over as the retention ends it: it changed, and no disk is said to b
   const m = await sends(a, w, { title: 'q', text: 'which?' })
   await until(() => w.plugin.mail.toHand().some((x) => x.id === m.id))
   const { rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
-  const hold = w.plugin.mail.hold.bind(w.plugin.mail)
-  w.plugin.mail.hold = async (id) => {
-    w.plugin.mail.over = () => true
-    return (await hold(id)) && false
+  // Its time ends between the look at the row and the hold
+  const mail = w.plugin.mail as unknown as { hold(id: string): Promise<boolean>; expired(at: string): boolean }
+  const hold = mail.hold.bind(mail)
+  mail.hold = (id) => {
+    mail.expired = () => true
+    return hold(id)
   }
   assert.deepEqual(await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press }), { ok: false, say: SAY.changed, marked: null })
   assert.equal(w.plugin.deliveries.waiting(m.id), null)
