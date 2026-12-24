@@ -390,6 +390,11 @@ test('a stop between the new log and the new cursor: what comes meanwhile is new
   const q = await p.again()
   const m = await write(t, ben, ana.person)
   s.message(m)
+  // Closed for a while before that cursor is there
+  q.hello(r.incarnation)
+  q.team.served()
+  q.team.shuts()
+  assert.equal(await q.restorer.ready(s.ready()), true)
   await q.connect(r.incarnation)
   await over(q)
   assert.deepEqual(q.news.map((i) => i.id), [m.id])
@@ -664,4 +669,121 @@ test('nothing that waited is changed for a team that this computer is out of', a
   p.timers.splice(0).forEach((run) => run())
   await soon(20)
   assert.deepEqual([asked, p.mail.item(id)?.id], [[], id])
+})
+
+test('a stop before the new cursor, and then a new record: what came meanwhile is still news, and honest', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben, cat } = a
+  const r = await restored(a, s.next() - 1)
+  p.hello(r.incarnation)
+  p.team.served()
+  assert.equal(await p.restorer.ready(s.ready()), true)
+  const q = await p.again()
+  const [m, c] = [await write(t, ben, ana.person), await write(t, cat, ana.person)]
+  s.message(m)
+  s.message(c)
+  s.record(await t.remove(ana, { persons: [cat.person] }))
+  await q.connect(r.incarnation)
+  await over(q)
+  assert.deepEqual([q.news.map((i) => i.id), q.mail.refusals()], [[m.id, c.id], []])
+})
+
+test('closed for a while under the name it had: nothing was replaced, and what came meanwhile is news', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const name = p.team.known() as string
+  for (let n = 0; n < 2; n++) {
+    let shut = true
+    s.closed = async (f) => { if (f.type === 'sync' && shut) throw new ServiceError('restoring'); return null }
+    const m = await write(t, ben, ana.person)
+    s.message(m)
+    assert.equal(await p.connect(name), false)
+    assert.deepEqual(p.team.warnings().map((w) => w.kind), ['restoring'])
+    shut = false
+    assert.equal(await p.connect(name), true)
+    assert.deepEqual([p.news.at(-1)?.id, p.news.length, redo(p), p.team.warnings()], [m.id, n + 1, null, []])
+  }
+})
+
+test('while the log is read, what follows a restore waits, and then goes on', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  const r = await restored(a, event)
+  let [read, given] = [null as Promise<void> | null, () => {}]
+  const held = new Promise<void>((done) => (given = done))
+  s.before = async (f) => {
+    if (f.type === 'log') await held
+    if (f.type === 'sync' && f.after === 0 && !read) {
+      await t.add('settings', ana, { retentionDays: 40 })
+      read = p.team.catchUp(t.state.seq)
+      await soon(5)
+    }
+  }
+  const real = s.before
+  s.before = async (f) => (f.type === 'log' && !read ? undefined : real(f))
+  await p.connect(r.incarnation)
+  await soon(20)
+  assert.ok(read !== null && redo(p) !== null)
+  given()
+  await soon(20)
+  p.timers.splice(0).forEach((run) => run())
+  await over(p)
+  assert.deepEqual(back(p).map(([x]) => x), [id])
+})
+
+test('a changed text that cannot go now leaves the lost message as it is', async () => {
+  const a = await acme()
+  const { p, s, ben } = a
+  const event = s.next() - 1
+  const id = await sends(a, p, ben.person, 'lost')
+  const r = await restored(a, event)
+  await p.connect(r.incarnation)
+  await over(p)
+  await assert.rejects(p.outbox.press({ id }, 'x'.repeat(2_000_000)))
+  assert.deepEqual(back(p), [[id, 'lost', 'not_delivered']])
+  s.before = async (f) => { if (f.type === 'send') throw new ServiceError('rate_limited', 60) }
+  await p.outbox.press({ id }, 'lost')
+  await p.outbox.run()
+  await assert.rejects(p.outbox.press({ id }, 'changed'), (e) => e instanceof ServiceError && e.code === 'rate_limited')
+  assert.deepEqual(back(p), [[id, 'lost', 'refused']])
+})
+
+test('a lost message that is deleted while its Send is on the way is sent no more, and the service keeps none of it', async () => {
+  for (const code of ['clock', 'id_conflict', null] as const) {
+    const a = await acme()
+    const { p, s, ben } = a
+    const event = s.next() - 1
+    const id = await sends(a, p, ben.person, 'lost')
+    const r = await restored(a, event)
+    await p.connect(r.incarnation)
+    await over(p)
+    let sends_ = 0
+    s.before = async (f) => {
+      if (f.type !== 'send') return
+      if (++sends_ > 1) return
+      // The service has it not, and says so
+      await p.mail.remove(id)
+      if (code) throw new ServiceError(code)
+    }
+    await p.outbox.press({ id }, 'lost')
+    await p.outbox.run()
+    assert.deepEqual([code, sends_, back(p), p.outbox.waiting(), p.mail.item(id)], [code, 1, [], [], null])
+    assert.deepEqual([code, s.events.filter((e) => e.kind === 'message').length], [code, 0])
+  }
+})
+
+test('a refusal is told once, also when a restore gives it another number, and a new one is told then', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const bad = () => write(t, ben, ana.person, { sign: P.toB64(P.randomBytes(32)) })
+  s.message(await bad())
+  await p.connect()
+  await p.mail.dismiss(p.mail.refusals()[0].id)
+  s.message(await bad())
+  const r = await restored(a, s.next() - 1)
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.equal(p.mail.refusals().length, 1)
 })

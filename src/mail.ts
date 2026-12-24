@@ -42,7 +42,8 @@ type Redo = { repeat: string[]; from: number | null; to: number; lost: string[] 
 /** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. `own`: deleted by a
  * press here. `lost`: sent by this person, and gone from the service. */
 type Ids = { seen: Record<string, number>; gone: Record<string, number>; own?: Record<string, number>; lost?: Record<string, number>; floor: number }
-type KeptRefusal = RefusedOne & { dismissed: boolean }
+/** `of`: its signature, by which it is known under another number */
+type KeptRefusal = RefusedOne & { of?: string; dismissed: boolean }
 type Header = Pick<MessagePayload, 'inReplyTo' | 'at' | 'epoch'>
 /** `wait`: it can not be judged now, and is neither refused nor passed */
 type Judged = Refusal | 'wait' | null
@@ -172,14 +173,15 @@ export class Mail {
       return void this.dirty.add('cursor')
     }
     // Of the first connection that found it open, also when a stop came before this
-    const event = Math.min(this.team.opened() ?? r.event, r.event)
+    const first = this.team.opened() ?? r
+    const [seq, event] = [Math.min(first.seq, r.seq), Math.min(first.event, r.event)]
     const mine = this.items(this.held().filter((k) => k.from === this.team.me().person && !k.deliveredAt))
     // What only this computer has stays before what comes from now on
     for (const k of this.held().filter((x) => x.event > event)) await this.renumber(k, event)
     this.refused = this.refused.map((x, n) => ({ ...x, id: n - this.refused.length }))
     this.dirty.add('refusals')
     // Whose removal had passed here stays out, whatever the service says that its log holds now
-    const removed = (this.team.state()?.machines ?? []).filter((m) => m.to !== null && m.to <= r.seq).map((m) => m.id)
+    const removed = (this.team.state()?.machines ?? []).filter((m) => m.to !== null && m.to <= seq).map((m) => m.id)
     const passed = [...Object.keys(cursor.passed), ...removed].map((id) => [id, event])
     this.cursor = {
       at: event, start: event, passed: Object.fromEntries(passed), acks: cursor.acks, of,
@@ -200,9 +202,16 @@ export class Mail {
     if (!this.cursor?.redo) return
     const mine = (this.redoing = { before: null })
     // `live` is still of the connection before, until the next one is read
-    const goes = () => mine === this.redoing && this.live && this.team.following() && this.cursor?.of === this.team.known() && !!this.cursor?.redo
+    const goes = () => mine === this.redoing && this.live && !this.team.restoring() && this.team.out() === null && this.cursor?.of === this.team.known() && !!this.cursor?.redo
+    const part = async () => {
+      if (!goes()) return false
+      // The log is being read: nothing can be judged now
+      if (!this.team.following()) throw new ServiceError('internal')
+      await this.part(this.cursor?.redo as Redo, mine)
+      return true
+    }
     try {
-      while (await this.queue.run(async () => goes() && (await this.part(this.cursor?.redo as Redo, mine), true)));
+      while (await this.queue.run(part));
     } catch (e) {
       if (e instanceof ServiceError && e.code === 'lost') return
       const wait = e instanceof ServiceError && e.code === 'rate_limited' ? (e.retryAfter ?? 60) * 1_000 : MINUTE
@@ -267,12 +276,20 @@ export class Mail {
     const k = this.local(m.id)
     if (!k || !(this.isLost(m.id) || this.cursor?.redo?.lost.includes(m.id))) return true
     if (k.wire.payload !== wire.payload || k.wire.sig !== wire.sig) {
-      if (m.from.person !== k.from || m.to !== k.to || m.conversation !== k.conversation || (await this.judge(m, wire)) !== null) return false
+      if (m.from.person !== k.from || m.to !== k.to || m.conversation !== k.conversation) return false
+      const why = await this.judge(m, wire)
+      if (why === 'wait') throw new ServiceError('internal')
+      if (why) return false
       const [its, own] = [await this.open(m), await this.open(readMessage(k.wire))]
       if (typeof its === 'string' || typeof own === 'string' || its.text !== own.text || its.title !== own.title) return false
     }
     this.found(m.id)
     return true
+  }
+
+  /** Deleted by this person, whatever the service had of it then */
+  isDeleted(id: string): boolean {
+    return this.ids.own?.[id] !== undefined && this.isGone(id)
   }
 
   /** As it was signed */
@@ -649,7 +666,7 @@ export class Mail {
 
   private async message(wire: Signed, event: number, receivedAt: string): Promise<boolean> {
     const m = this.read(wire)
-    if (typeof m === 'string') return this.refuse(event, m)
+    if (typeof m === 'string') return this.refuse(event, m, wire)
     const mine = m.from.person === this.team.me().person
     if (this.isKnown(m.id)) {
       if (mine) await this.isThere(m, wire)
@@ -662,9 +679,9 @@ export class Mail {
     // The service stores nothing of a computer after its removal
     const why = this.isPast(m, event) ? 'proof' : ((await this.judge(m, wire)) ?? (await this.between(m, true)))
     if (why === 'wait') return false
-    if (why) return this.refuse(event, why)
+    if (why) return this.refuse(event, why, wire)
     const content = await this.open(m)
-    if (typeof content === 'string' && content !== 'no_key') return this.refuse(event, content)
+    if (typeof content === 'string' && content !== 'no_key') return this.refuse(event, content, wire)
     if (!this.expired(receivedAt)) {
       const news = !mine && day(m.at) > Math.max(this.ids.floor, this.today() - this.window())
       if (!(await this.keep(m, wire, event, receivedAt, null, news))) return !(this.waitsForRoom = true)
@@ -699,7 +716,7 @@ export class Mail {
     if (content === 'no_key') return true
     if (typeof content === 'string') {
       await this.erase(k.id)
-      return this.refuse(k.event, content)
+      return this.refuse(k.event, content, k.wire)
     }
     this.received(k.id, k.from !== this.team.me().person && k.deliveredAt === null)
     return true
@@ -815,9 +832,11 @@ export class Mail {
     return earlier && earlier.conversation !== m.conversation ? 'proof' : null
   }
 
-  private refuse(event: number, why: Refusal): true {
-    if (this.refused.some((r) => r.id === event)) return true
-    const one = { id: event, at: this.clock.atLeast() ?? '', why, dismissed: false }
+  private refuse(event: number, why: Refusal, { sig }: Signed): true {
+    // Told once, whatever number a restore gives it. What is no signature at all may be of any length.
+    const of = typeof sig === 'string' ? sig.slice(0, 100) : undefined
+    if (this.refused.some((r) => r.id === event || (of !== undefined && r.of === of))) return true
+    const one = { id: event, at: this.clock.atLeast() ?? '', why, dismissed: false, of }
     this.refused = [...this.refused, one].sort((a, b) => a.id - b.id).slice(-REFUSALS)
     this.dirty.add('refusals')
     return true
@@ -847,8 +866,7 @@ export class Mail {
   }
 
   private async past(i: HistoryItem, conversation: string | null): Promise<void> {
-    // What was refused before a restore was told then, under another number
-    const refuse = (why: Refusal) => { if (!this.cursor?.redo || i.event > this.cursor.start) this.refuse(i.event, why) }
+    const refuse = (why: Refusal) => this.refuse(i.event, why, i.message)
     const m = this.read(i.message)
     if (typeof m === 'string') return void refuse(m)
     if (!(await this.isThere(m, i.message))) return

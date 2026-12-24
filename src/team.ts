@@ -34,8 +34,8 @@ export class NotSent extends ServiceError {}
 type Said = { kind: 'two_logs' | 'hidden_change'; machine: string; seq: number; hash: string }
 /** `bad`: by `seq`, the epochs whose key did not open here. `read`: those of them that the person dismissed. `out`: the last record that the
  * team's log and this one share, once a restored team was opened with another log. */
-/** `opened`: the service's last event when a restored team was found to be open again. `times`: how often that happened under the name it had */
-type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[]; bad: number[]; read: number[]; out?: number; opened?: number; times?: number }
+/** `opened`: the service's last record and event when a restored team was found to be open again */
+type Held = { state: LogState; incarnation: string; hashes: string[]; changes: Change[]; said: Said[]; periods: Period[]; bad: number[]; read: number[]; out?: number; opened?: { seq: number; event: number } }
 /** A retention that a longer one replaced at that time */
 export type Period = { days: number; to: string }
 /** `at`: when it came, by the service's time */
@@ -65,7 +65,7 @@ export class Team {
   private stranger = false
   /** How many times in a row the service was closed before anything was asked */
   private closed = 0
-  /** It let this computer in and is closed all the same: a restore, also when it goes on under the same name */
+  /** It let this computer in and is closed all the same, under the name it had: it may be about to be restored */
   private shut = false
   private unproved = false
   /** The log was read to its head since the last `hello` */
@@ -185,13 +185,13 @@ export class Team {
     return this.held !== null && this.incarnation !== null && (this.shut || this.held.incarnation !== this.incarnation)
   }
 
-  opened(): number | null {
+  opened(): { seq: number; event: number } | null {
     return this.held?.opened ?? null
   }
 
   /** The service whose log this is, and whose events are counted: another one after each restore */
   known(): string | null {
-    return this.held && this.held.incarnation + (this.held.times ? ` ${this.held.times}` : '')
+    return this.held?.incarnation ?? null
   }
 
   out(): number | null {
@@ -231,13 +231,14 @@ export class Team {
   }
 
   /** The team is open again, with a log that begins with this one */
-  adopt(opened?: number): Promise<void> {
+  adopt(opened?: { seq: number; event: number }): Promise<void> {
     const from = this.incarnation
     return this.queue.run(async () => {
       this.same(from)
-      const { out: _, opened: __, ...held } = this.held as Held
-      const times = (held.times ?? 0) + (this.shut && held.incarnation === from ? 1 : 0)
-      await this.keep({ ...held, incarnation: from as string, ...(times > 0 && { times }), ...(opened !== undefined && { opened }) })
+      const { out: _, opened: was, ...held } = this.held as Held
+      // Closed for a while under the name it had, it is the same one: its events are where they were
+      const last = held.incarnation === from ? was : opened
+      await this.keep({ ...held, incarnation: from as string, ...(last && { opened: last }) })
       this.shut = false
     })
   }
@@ -513,7 +514,8 @@ export class Team {
       const n = state.epochs.length
       if (n > secret.epochs) await this.vault.keep((s) => ({ ...s, epochs: n }))
       this.same(from)
-      await this.keep({ state, incarnation: from, hashes, changes, said: this.held?.said ?? [], periods, bad, read: this.held?.read ?? [] })
+      const { opened } = this.held ?? {}
+      await this.keep({ state, incarnation: from, hashes, changes, said: this.held?.said ?? [], periods, bad, read: this.held?.read ?? [], ...(opened && { opened }) })
     }
     await this.keepRecords(seen)
     return stop

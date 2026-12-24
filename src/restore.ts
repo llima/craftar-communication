@@ -33,11 +33,11 @@ export class Restorer {
     }
     // Each confirmation closes every connection: one that opened stays so to the end of this one
     for (let conflicts = 0; ; ) {
-      if (await this.isOpen(r.event)) return this.goesOn(r.seq, r.event)
+      if (await this.isOpen(r.event)) return this.goesOn(r.seq, r)
       const how = await this.offer(r.seq)
       if (how === 'forbidden') {
         // The operator refuses it, or the team was opened a moment ago
-        if (await this.isOpen(r.event)) return this.goesOn(r.seq, r.event)
+        if (await this.isOpen(r.event)) return this.goesOn(r.seq, r)
       } else if (how === 'log_conflict' && ++conflicts < 2) continue
       this.stop = how !== null
       return false
@@ -77,9 +77,9 @@ export class Restorer {
     }
   }
 
-  private async goesOn(head: number, event?: number): Promise<boolean> {
+  private async goesOn(head: number, opened?: { seq: number; event: number }): Promise<boolean> {
     const { common, whole } = await this.team.compare(head)
-    await (whole ? this.team.adopt(event) : this.team.leaveOut(common))
+    await (whole ? this.team.adopt(opened) : this.team.leaveOut(common))
     return whole
   }
 

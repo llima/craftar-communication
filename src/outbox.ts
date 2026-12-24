@@ -105,14 +105,16 @@ export class Outbox {
         await this.returned.remove(same.id).catch(() => {})
         return true
       }
-      const lost = same ?? this.unconfirmed(draft.id)
-      const d = lost ? await this.asDraft(lost) : this.drafts.get(draft.id)
+      const from = same ?? this.unconfirmed(draft.id)
+      const d = from ? this.draftOf(from) : this.drafts.get(draft.id)
       const old = d && this.table.get(d.id)
       if (!d || (old && !this.over.has(old.id))) return false
       checkText(text)
       const title = d.inReplyTo === null ? (d.title ?? titleOf(text)) : null
       if (d.conversation === null) checkTitle(title)
-      this.mayGo(d.id)
+      this.mayGo(from?.id ?? d.id)
+      // Only now: one that cannot go stays the message it was
+      if (from) await this.asDraft(from)
       const { id, to, inReplyTo, origin } = d
       const pressedAt = Math.max(this.now(), d.at + 1, ...this.table.all().map((l) => l.pressedAt + 1))
       // The row that it came back from. One of the same id is replaced.
@@ -180,12 +182,12 @@ export class Outbox {
   }
 
   /** From here on its text is a draft with a new id, and still says why it came back */
-  private async asDraft(l: Kept): Promise<Draft> {
+  private async asDraft(l: Kept): Promise<void> {
     const d = this.draftOf(l)
     await this.returned.put(d.id, { id: d.id, ...(l.lost ? this.said(l.id) : UNCONFIRMED) })
     await this.drafts.back(d)
     await this.leave(l)
-    return d
+    if (d.id !== l.id) await this.returned.remove(l.id)
   }
 
   /** Back to a draft. `false`: it may have left. */
@@ -272,7 +274,7 @@ export class Outbox {
       for (let again = false; ; again = true) {
         if (this.holds()) return
         const l = held.has(to) ? null : await this.settle(id)
-        if (l?.asks) await this.looks(l)
+        if (l?.asks && this.team.following()) await this.looks(l)
         if (!l || l.unconfirmed || l.lost) break
         const end = await this.one(l)
         if (end === 'done') break
@@ -403,7 +405,9 @@ export class Outbox {
       const { event, receivedAt } = await this.ask({ type: 'send', message: wire }, 'ok')
       // Without them it waits for its own event: until then its text is only here
       if (event === undefined || receivedAt === undefined) return 'busy'
-      await this.mail.sent(wire, event, receivedAt)
+      // Deleted while it was on its way: there too
+      if (this.mail.isDeleted(l.id)) await this.mail.remove(l.id)
+      else await this.mail.sent(wire, event, receivedAt)
       await this.table.remove(l.id)
       return 'done'
     } catch (e) {
@@ -417,13 +421,12 @@ export class Outbox {
     switch (e.code) {
       case 'stale_epoch':
       case 'clock':
-        await this.table.put(l.id, { ...l, wire: null })
+        if (!(await this.still(l, { wire: null }))) return 'done'
         await this.team.catchUp()
         return 'again'
       case 'id_conflict':
         // Another computer of this person may have sent it, or this one before it was lost
-        await this.table.put(l.id, (l = { ...l, wire: null, unconfirmed: true, asks: true }))
-        await this.looks(l)
+        if (await this.still(l, { wire: null, unconfirmed: true, asks: true })) await this.looks(l)
         return 'done'
       case 'not_a_member': {
         // The service says so: the log knows
@@ -438,6 +441,15 @@ export class Outbox {
       default:
         return this.giveBack(l, 'refused', e.code as ErrorCode)
     }
+  }
+
+  /** `false`: its message was deleted, or its text taken elsewhere, while the service answered */
+  private still(l: Kept, now: Partial<Kept>): Promise<boolean> {
+    return this.moves.run(async () => {
+      if (this.over.has(l.id) || this.table.get(l.id)?.pressedAt !== l.pressedAt) return false
+      await this.table.put(l.id, { ...l, ...now })
+      return true
+    })
   }
 
   /** A draft again, which only a new press sends */

@@ -859,7 +859,7 @@ test('what is fetched and not kept has a limit, and so have the refusals', async
   const n = p.mail.all().length
   assert.ok(n > 100 && n < 170, String(n))
   assert.equal(p.mail.all().at(-1)?.id, p.mail.conversation(p.mail.all().at(-1)!.conversation)[0].id)
-  for (let i = 0; i < 210; i++) s.message({ wire: { payload: 'AAAA', sig: 'AAAA' } })
+  for (let i = 0; i < 210; i++) s.message({ wire: { payload: 'AAAA', sig: `A${i}` } })
   await p.resume()
   assert.deepEqual([p.mail.refusals().length, p.mail.refusals().at(-1)?.id], [200, s.next() - 1])
 })

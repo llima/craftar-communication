@@ -226,12 +226,13 @@ test('left out, and then the service of before is there again: it goes on', asyn
 })
 
 test('closed under the name it had: said to be restored, offered to, and it goes on with its cursor', async () => {
-  const { p, r, s, seq } = await lost()
+  const { p, r, seq } = await lost()
+  const began = p.store.blob<{ start: number }>('cursor').get()!.start
   const name = p.team.known() as string
   assert.equal(await p.connect(name), false)
   assert.deepEqual([kinds(p), r.offered], [['restoring'], [1, 2, 3].map((x) => seq + x)])
   await r.confirm(3)
   assert.equal(await p.connect(name), true)
   const { start } = p.store.blob<{ start: number }>('cursor').get()!
-  assert.deepEqual([kinds(p), p.team.following(), start], [[], true, s.next() - 1])
+  assert.deepEqual([kinds(p), p.team.following(), start], [[], true, began])
 })
