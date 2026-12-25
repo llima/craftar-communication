@@ -335,7 +335,7 @@ async function draftView(p: Plugin, state: LogState | null, who: ReturnType<type
     title: d.title === null ? (d.conversation && shownOr(await p.mail.title(d.conversation))) || null : shown(d.title),
     by: workspace ? `${shown(tab ?? '')} in ${shown(workspace.name)}`.trim() : null,
     counts: countsOf(d.text), // One that may have left is not said to be unsent
-    why: !here && b?.why !== 'unconfirmed' ? (p.mail.isLost(d.id) ? lostAndLeft : leftTeam)(called(who(d.to))) : b && cameBack(b, called(who(d.to))),
+    why: !here && b?.why !== 'unconfirmed' ? (p.mail.isLost(d.id) || b?.why === 'not_delivered' ? lostAndLeft : leftTeam)(called(who(d.to))) : b && cameBack(b, called(who(d.to))),
     canSend: here && b?.why !== 'recipient_left' && until === null, until,
   }
 }

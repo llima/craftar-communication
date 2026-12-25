@@ -1188,6 +1188,9 @@ test('who left is said of a draft that had come back for another reason, and not
   await until(async () => (await view(w)).inbox!.drafts[0].canSend === false)
   const said = async () => (await view(w)).inbox!.drafts[0].why
   assert.equal(await said(), 'Cora is no longer in the team, so this was not sent. Copy what you need, then discard it.')
+  // Its text was edited and got another id, and still says that it was lost
+  why = 'not_delivered'
+  assert.equal(await said(), 'Cora is no longer in the team, and the service lost this message in a restore. Copy what you need, then discard it.')
   why = 'unconfirmed'
   assert.match((await said())!, /^The service cannot confirm/)
 })
