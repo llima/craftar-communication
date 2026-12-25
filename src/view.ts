@@ -62,7 +62,8 @@ export type TeamView = {
   press: { invite: Press; addComputer: Press; recovery: Press; retention: Press; deleteTeam: Press }
 }
 /** `lost`: what the team's log lacks, and `owner` what an owner does about it */
-export type GoneView = { lost?: ChangeView[]; owner?: string | null; how: 'removed' | 'deleted' | 'unknown' | 'left_out' | 'not_known'; by: string | null; at: string | null; /** What was here: still, being erased (or it was not), or no more */ copy: 'here' | 'going' | 'gone'; /** Why its copy is not erased yet, when only the person can end that */ stopped: string | null; press: Press }
+/** `mine`: this person did it, on another computer of theirs */
+export type GoneView = { mine?: boolean; lost?: ChangeView[]; owner?: string | null; how: 'removed' | 'deleted' | 'unknown' | 'left_out' | 'not_known'; by: string | null; at: string | null; /** What was here: still, being erased (or it was not), or no more */ copy: 'here' | 'going' | 'gone'; /** Why its copy is not erased yet, when only the person can end that */ stopped: string | null; press: Press }
 /** `text`: `null` for one that *Changes* does not tell. `by`: empty when nobody else did it. */
 export type ChangeView = { seq: number; at: string; type: string; text: string | null; by: string | null }
 export type SetupView = {
@@ -137,8 +138,8 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   // Everything that a button stands on is read at one moment, before anything is waited for
   const setup = setupView(p, look)
   const last = p.farewell()
-  const gone = screen !== 'gone' ? null : last ? { how: last.how, by: last.by && called({ id: '', ...last.by }), at: last.at, copy: last.erased ? 'gone' as const : 'going' as const }
-    : ((g) => g && { ...g, by: g.by === null ? null : called(who(g.by)), copy: 'here' as const })(p.team.gone())
+  const gone = screen !== 'gone' ? null : last ? { how: last.how, mine: last.mine, by: last.by && called({ id: '', ...last.by }), at: last.at, copy: last.erased ? 'gone' as const : 'going' as const }
+    : ((g) => g && { ...g, mine: g.by !== null && g.by === p.team.me().person, by: g.by === null ? null : called(who(g.by)), copy: 'here' as const })(p.team.gone())
   const says: Partial<Record<Screen, string>> = { closed: NOTICE.closed, locked: NOTICE.locked }
   // The code that opens the team again if it comes back, before its copy goes. It is not said to be ready then.
   const code = () => noticesOf(p).filter((n) => n.kind === 'recovery_code').map((n) => ({ ...n, title: null }))
@@ -171,13 +172,18 @@ const notSaving = (p: Plugin): boolean => p.store.stuck() || p.vault.stuck()
 function leftOut(p: Plugin, state: LogState | null, who: ReturnType<typeof names>): Pick<GoneView, 'lost' | 'owner'> {
   const all = p.team.changes().filter((c) => c.seq > (p.team.out() ?? 0))
   const me = p.team.me().person
-  const back = all.filter((c) => c.type === 'remove' && c.machine === null).map((c) => called(who(c.person)))
-  return { lost: all.filter((c) => TOLD.includes(c.type)).map((c) => changeView(c, who, state)), owner: state?.persons.some((x) => x.id === me && x.role === 'owner') ? NOTICE.left_out_owner(back) : null }
+  const out = all.filter((c) => c.type === 'remove')
+  const persons = out.filter((c) => c.machine === null).map((c) => c.person)
+  // One of somebody who is back too goes with them
+  const computers = out.filter((c) => c.machine !== null && !persons.includes(c.person)).map((c) => `${labelOf(state, c.machine)} of ${called(who(c.person))}`)
+  return { lost: all.filter((c) => TOLD.includes(c.type)).map((c) => changeView(c, who, state)), owner: state?.persons.some((x) => x.id === me && x.role === 'owner') ? NOTICE.left_out_owner(persons.map((x) => called(who(x))), computers) : null }
 }
+
+const labelOf = (state: LogState | null, machine: string | null): string => shown(state?.machines.find((m) => m.id === machine)?.label ?? '')
 
 export const TOLD: readonly string[] = ['join', 'role', 'remove', 'rekey', 'settings', 'recover', 'team-deleted']
 export const changeView = (c: Change, who: ReturnType<typeof names>, state: LogState | null): ChangeView =>
-  ({ seq: c.seq, at: c.at, type: c.type, ...(changeWords(c, called(who(c.person)), called(who(c.by)), shown(state?.machines.find((m) => m.id === c.machine)?.label ?? '')) ?? { text: null, by: null }) })
+  ({ seq: c.seq, at: c.at, type: c.type, ...(changeWords(c, called(who(c.person)), called(who(c.by)), labelOf(state, c.machine)) ?? { text: null, by: null }) })
 
 function enterView(p: Plugin): EnterView {
   const waiting = p.entering.waiting()
@@ -195,6 +201,19 @@ export function noticesOf(p: Plugin): Notice[] {
   const owner = state?.persons.some((x) => x.id === me && x.role === 'owner' && x.to === null) ?? false
   const warned = p.team.warnings()
   const w = (kind: string) => warned.find((x) => x.kind === kind)
+
+  // Before every warning: it is shown only now
+  const code = p.recovery.pending()
+  // Whom this person took out of the team, when that made the code and closed the invitations
+  const outBy = (made: (c: Change) => boolean) => {
+    const c = p.team.changes().filter(made).at(-1)
+    return c?.type === 'remove' && c.machine === null && c.by === me ? called(who(c.person)) : null
+  }
+  if (code) {
+    const gone = outBy((c) => c.is === 'recovery' || c.is === 'member')
+    if (p.recovery.first()) add('recovery_code', NOTICE.created, { act: 'saved', code, title: NOTICE.ready(shown(state?.teamName ?? '')), more: NOTICE.created_more })
+    else add('recovery_code', gone === null ? NOTICE.recovery : NOTICE.recovery_removed(gone), { act: 'saved', code, title: gone && NOTICE.removed(gone) })
+  }
 
   const restoring = w('restoring')
   const own = state ? NOTICE.operator_stopped(state.seq, state.hash) : null
@@ -218,17 +237,6 @@ export function noticesOf(p: Plugin): Notice[] {
   if (channel === 'other') add('other_orca', NOTICE.other_orca)
   if (channel === 'failed') add('channel_failed', NOTICE.channel_failed)
   if (p.store.lost()) add('lost_page', NOTICE.lost_page, { act: 'dismiss' })
-  const code = p.recovery.pending()
-  // Whom this person took out of the team, when that made the code and closed the invitations
-  const outBy = (made: (c: Change) => boolean) => {
-    const c = p.team.changes().filter(made).at(-1)
-    return c?.type === 'remove' && c.machine === null && c.by === me ? called(who(c.person)) : null
-  }
-  if (code) {
-    const gone = outBy((c) => c.is === 'recovery' || c.is === 'member')
-    if (p.recovery.first()) add('recovery_code', NOTICE.created, { act: 'saved', code, title: NOTICE.ready(shown(state?.teamName ?? '')), more: NOTICE.created_more })
-    else add('recovery_code', gone === null ? NOTICE.recovery : NOTICE.recovery_removed(gone), { act: 'saved', code, title: gone && NOTICE.removed(gone) })
-  }
   const cancelled = p.changes.cancelled()
   if (cancelled.length) {
     const gone = code || new Set(cancelled.map((x) => x.seq)).size > 1 ? null : outBy((c) => cancelled.some((x) => x.seq === c.seq))

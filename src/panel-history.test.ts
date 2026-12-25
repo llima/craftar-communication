@@ -29,7 +29,7 @@ beforeEach(async () => {
   await w.show()
 })
 
-test('the conversations by month, how long they stay, and none of what is not approved', async () => {
+test('the conversations by month, how long they stay', async () => {
   const year = new Date().getFullYear()
   list = { ...nothing, items: [sent({ at: `${year}-03-24T10:00:00`, state: 'answered' }), sent({ conversation: 'c2', title: 'two', at: `${year}-03-02T10:00:00`, state: 'received' }), sent({ conversation: 'c3', title: null, at: '2020-12-01T10:00:00' })] }
   await w.tab('History')
@@ -37,9 +37,6 @@ test('the conversations by month, how long they stay, and none of what is not ap
   assert.equal(w.field().getAttribute('placeholder'), 'Person, title or text')
   await w.show({ retentionDays: null })
   w.not('Messages are kept')
-  list = { ...nothing, items: [sent({ state: 'not delivered' })] }
-  await w.show({ retentionDays: 90 })
-  w.not('not delivered', 'sent')
   await w.show({ retentionDays: 90 })
   w.says('Messages are kept for 90 days, then deleted.')
 })
@@ -187,10 +184,13 @@ const history = (f: (i: any) => unknown) => { w.answer = (name, i) => (name === 
 test('Delete for both waits for the end of a text that scrolls, and for the text itself', async () => {
   list = { ...nothing, items: [sent()] }
   w.texts = { m1: LONG }
+  talks = () => talk([item({ counts: { lines: 21, characters: 9, bytes: 9 } })])
   await w.tab('History')
   await w.click('one')
+  w.not('Scroll to the end')
   await w.click('Delete for both')
   assert.ok(w.buttons().includes('-Delete for both'))
+  w.says('21 lines. Scroll to the end to delete.')
   const e = w.place().all.find((x) => x.className === 'msg')!
   e.scrollTop = 300
   e.dispatch('scroll', true)
@@ -479,4 +479,10 @@ test('deleted here alone: said in the tab where it was deleted', async () => {
   w.says('Ben may still have it.')
   await w.click('Dismiss')
   assert.deepEqual(w.of('cc.dismiss'), [{ id: 'missed m1' }])
+})
+
+test('one that the service lost is not delivered', async () => {
+  list = { ...nothing, items: [sent({ state: 'not delivered' })] }
+  await w.tab('History')
+  w.says('not delivered')
 })

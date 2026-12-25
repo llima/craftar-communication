@@ -2,7 +2,7 @@
 
 import { h, type Kid, type Node_ } from './dom'
 import { agentCard, asks, notices } from './panel-cards'
-import { AGAIN, agents, forget, hold, long, textOf, texts } from './panel-hand'
+import { AGAIN, agents, forget, hold, lines, long, textOf, texts } from './panel-hand'
 import { KINDS, line, note, oneAtATime, quiet, row, sec, state, time, turn, who, type Ui } from './ui'
 import type { DraftView, HandView, Inbox, Sent } from './view'
 
@@ -61,8 +61,6 @@ export function inbox(ui: Ui, i: Inbox): Kid[] {
     ...list('Today', 0, i.today.map(sent), more.today, true),
   ]
 }
-
-const lines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
 
 // To send
 

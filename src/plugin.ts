@@ -59,7 +59,7 @@ type Its = {
   restorer: Restorer; notices: Notices; ending: Ending
 }
 
-type Farewell = { how: Gone['how'] | 'not_known'; team: string; by: { name: string; short: string | null } | null; at: string | null }
+type Farewell = { how: Gone['how'] | 'not_known'; team: string; /** The person did it, on another computer */ mine: boolean; by: { name: string; short: string | null } | null; at: string | null }
 
 export class Plugin {
   readonly vault: Vault
@@ -370,7 +370,7 @@ export class Plugin {
     const gone = this.team.gone() ?? (this.stranger() || this.entering.noKeys() ? { how: 'not_known' as const, by: null, at: null } : null)
     if (!state || !gone) return
     const a = addresses(state.persons).get(gone.by ?? '')
-    this.last = { how: gone.how, team: state.teamName, by: a ? { name: a.name, short: a.short } : null, at: gone.at }
+    this.last = { how: gone.how, team: state.teamName, mine: gone.by !== null && gone.by === this.team.me().person, by: a ? { name: a.name, short: a.short } : null, at: gone.at }
   }
 
   /** `erased`: what was here is gone too, which is told of a team that was deleted. A press to enter ends it. */

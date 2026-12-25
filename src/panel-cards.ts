@@ -145,7 +145,8 @@ export function agentCard(ui: Ui): Node_ | null {
       quiet('Claude Code asks before it reads a message. To stop that question for our command only, copy this rule to your settings.'),
       toCopy('rule', rule),
       quiet('It still asks once for each message, for this command of Orca. Choose Yes, never \u201cdon\u2019t ask again\u201d:'),
-      h('p', { class: 'msg' }, 'orca-ide orchestration check --terminal ...'), ui.said('rule'),
+      h('p', { class: 'msg' }, 'orca-ide orchestration check --terminal ...'),
+      quiet('For an agent that coordinates a Run, it also has --run and an id.'), ui.said('rule'),
       line(turn('Copy rule', () => void copy(ui, 'rule', rule), 'b go'), later(ui, 'rule', 'Keep asking')),
     )
   }

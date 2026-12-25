@@ -27,6 +27,8 @@ let seenAt = -Infinity
 let changes: { items: ChangeView[]; before: number | null } = { items: [], before: null }
 let removed: { rule: string | null; kept: string[] } | null = null
 let settingUp = false
+/** They were removed out of a team: the next one says nothing of it */
+let outside = false
 const told = new Set<string>()
 /** The invitations whose code is on the page */
 const drawn = new Set<string>()
@@ -51,7 +53,8 @@ export const teamRead = oneAtATime(async (ui: Ui): Promise<void> => {
   if (page !== null && !team.people.some((x) => x.who.id === page && !x.me)) page = null
   if (question !== null && !stands(team, question)) question = null
   if (setup.hand) settingUp = false
-  if (setup.state !== 'none') removed = null
+  if (setup.state !== 'none' || outside) removed = null
+  outside = false
   const mine = stay
   // As many as are on the page, and one page at least
   const had = changes.items.length
@@ -204,30 +207,40 @@ function listed(): Kid[] {
   return rows === null ? [] : [sec('Changes'), rows]
 }
 
+const wereRemoved = (ui: Ui, { rule, kept: files }: NonNullable<typeof removed>): Kid[] => {
+  return [
+    files.length > 0 && quiet('This file was changed by hand, so it stays:'),
+    ...files.map((f) => h('p', { class: 'msg', key: 'kept ' + f }, f)),
+    (rule !== null || files.length === 0) && quiet(files.length === 0 && 'The skill and the program were removed. ', 'If you copied the permission rule, delete it from your settings too:'),
+    rule !== null && toCopy('team rule', rule), ui.said('team rule'), rule !== null && turn('Copy rule', () => void copy(ui, 'team rule', rule)),
+  ]
+}
+
+const filesRow = (ui: Ui): Node_ => row('files', 'Skill and program', 'ready', setupAct(ui, 'remove', 'Remove', (answer) => {
+  const { did, ruleToDelete, kept: files } = answer as { did: { ok: boolean }; ruleToDelete: string | null; kept: string[] }
+  if (did.ok) removed = { rule: ruleToDelete, kept: files }
+}))
+
+/** Out of the team the tab is not there, and the files are. Nothing is set up from here. */
+export function agentFiles(ui: Ui): Kid[] {
+  const { setup } = ui.view
+  outside = true
+  if (removed === null && !setup.hand) return []
+  return [sec('Your agents'), ...(removed ? wereRemoved(ui, removed) : [h('div', { class: 'card rows', key: 'agents' }, filesRow(ui)), ui.said('setup')])]
+}
+
 function yourAgents(ui: Ui): Kid[] {
   const { setup } = ui.view
   if (setup.state === 'unsupported') return [note(WINDOWS, false, 'agents off')]
-  if (removed) {
-    const { rule, kept: files } = removed
-    return [
-      files.length > 0 && quiet('This file was changed by hand, so it stays:'),
-      ...files.map((f) => h('p', { class: 'msg', key: 'kept ' + f }, f)),
-      (rule !== null || files.length === 0) && quiet(files.length === 0 && 'The skill and the program were removed. ', 'If you copied the permission rule, delete it from your settings too:'),
-      rule !== null && toCopy('team rule', rule), ui.said('team rule'), rule !== null && turn('Copy rule', () => void copy(ui, 'team rule', rule)),
-    ]
-  }
+  if (removed) return wereRemoved(ui, removed)
   if (!setup.hand || settingUp) {
     return settingUp ? [h('div', { class: 'card', key: 'set up' }, ...repairCard(ui, () => { settingUp = false; ui.redraw() }))]
       : [note('Your agents cannot read messages yet.', false, 'agents off'), turn('Set up', () => { settingUp = true; ui.redraw() }, 'b go')]
   }
   const { rule } = setup
-  const gone = (answer: unknown) => {
-    const { did, ruleToDelete, kept: files } = answer as { did: { ok: boolean }; ruleToDelete: string | null; kept: string[] }
-    if (did.ok) removed = { rule: ruleToDelete, kept: files }
-  }
   return [
     h('div', { class: 'card rows', key: 'agents' },
-      row('files', 'Skill and program', 'ready', setupAct(ui, 'remove', 'Remove', gone)),
+      filesRow(ui),
       rule !== null && row('rule', 'Permission rules', 'Claude Code', turn('Copy', () => void copy(ui, 'team rule', rule)))),
     ui.said('setup'), ui.said('team rule'),
   ]
@@ -243,8 +256,9 @@ function personPage(ui: Ui, t: TeamView, x: Person): Kid[] {
     turn('Back to Team', () => { page = null; ui.redraw() }, 'lk'),
     h('div', { class: 't', key: 'name' }, h('b', {}, name), h('span', { class: 'chip' }, x.pending ?? (none ? 'no computer' : x.role))),
     !none && h('div', { class: 'card rows', key: 'computers' }, ...x.computers.map((c) => row(c.id, c.label, c.pending ?? lastSeen(c.id), opens(ui, t, 'Turn off', 'turn-off', c.id)))),
-    none && quiet(`A code lets whoever pastes it enter as ${name}, read ${name}\u2019s conversations and write as ${name}. Send it only to ${name}. The whole team sees that you made it.`),
+    none && code.length === 0 && quiet(`A code lets whoever pastes it enter as ${name}, read ${name}\u2019s conversations and write as ${name}. Send it only to ${name}. The whole team sees that you made it.`),
     ...codes(ui, t, code, 'Cancel'),
+    code.length > 0 && h('p', { class: 'm', key: 'how entered' }, `Send it only to ${name}. It works once, for 48 hours.`),
     ...code.map((i) => saidOf(ui, 'cancel', i.id)),
     h('div', { class: 'fr', key: 'acts' },
       none ? x.press !== null && code.length === 0 && change(ui, t, 'Code for a new computer', 'computer', id, x.press.code, { kind: 'b go' })

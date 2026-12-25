@@ -11,11 +11,8 @@ import type { Refusal } from './mail'
 import type { Back } from './outbox'
 import type { Change } from './team'
 
-/** Waiting for the user: the frames of the page additions-8, and the `--run` of the card of the rule */
-export const OPEN = [
-  'long_to_delete', 'code_for_another', 'history_below', 'notice_beside_code', 'code_of_unknown_team', 'turned_off_by_you', 'erase_again', 'remove_files_out', 'not_delivered', 'left_out_words', 'left_out_computer',
-  'ask_before_erase', 'cover', 'check_of_a_run',
-] as const
+/** Waiting for the user */
+export const OPEN = [] as const
 
 export const SAY = {
   changed: 'This changed while you were looking. Read it again.',
@@ -57,9 +54,12 @@ export const NOTICE = {
   operator_stopped: (seq: number, hash: string) => `For the operator: this computer has record ${seq}, ${hash}`,
   not_known: 'The service went back to an earlier moment and does not know this computer yet. It keeps what it has and keeps trying. If your team goes on without it, ask an owner for a new code.',
   offer_stopped: 'This computer knows changes of the team that the service lost, and could not hand them over. Tell whoever runs the service, before they open the team again.',
-  /** `back`: whom this computer knows to be removed, and the team has again */
-  left_out_owner: (back: string[]) => {
-    const [first, then] = back.length === 0 ? ['', ''] : [`${both(back)} ${back.length === 1 ? 'is' : 'are'} in the team again. `, `, and remove ${both(back)} first`]
+  /** Whom this computer knows to be removed, and which computers turned off, that the team has again */
+  left_out_owner: (persons: string[], computers: string[] = []) => {
+    const back = [...persons, ...computers]
+    const first = back.length === 0 ? '' : `${both(back)} ${back.length === 1 ? 'is' : 'are'} in the team again. `
+    const acts = [persons.length > 0 && `remove ${both(persons)}`, computers.length > 0 && `turn off ${both(computers)}`].filter((x) => x !== false).join(' and ')
+    const then = computers.length > 0 ? `. ${acts[0].toUpperCase()}${acts.slice(1)} first` : acts && `, and ${acts} first`
     return `${first}From a computer that still follows the team, make these changes again${then}. If no owner has one, ask the operator for a code, and use it with your recovery code from before.`
   },
   update: "Your team uses something this version does not know. Update Craftar Communication in Orca\u2019s plugins to connect again. Nothing is lost.",

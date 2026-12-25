@@ -2,7 +2,7 @@
 
 import { above, h, placeIn, type Kid, type Node_ } from './dom'
 import { asks, changesOnly, notices } from './panel-cards'
-import { agents, forget, hold, textOf } from './panel-hand'
+import { agents, forget, hold, lines, long, textOf } from './panel-hand'
 import type { Did, Talk } from './requests'
 import { KINDS, day, hour, line, note, quiet, row, sec, state, turn, who, type Ui } from './ui'
 import type { Sent, FoundView } from './view'
@@ -165,8 +165,7 @@ export const kept = (days: number): string => (days === 365 ? '12 months' : `${d
 
 const talkRow = (ui: Ui, s: Sent): Node_ =>
   row(s.conversation, h('button', { class: 'nm', key: 'open', click: () => enter(ui, s.conversation) }, s.title ?? who(s.person)), `${who(s.person)} \u00b7 ${day(s.at)}`, its(s.state, 'st'))
-/** The words for one that the service lost are not approved yet */
-const its = (s: Sent['state'], kind: 'st' | 'chip'): Kid => s !== 'not delivered' && (kind === 'st' ? state(s, KINDS[s]) : h('span', { class: `chip ${KINDS[s]}`.trim() }, s))
+const its = (s: Sent['state'], kind: 'st' | 'chip'): Kid => kind === 'st' ? state(s, KINDS[s]) : h('span', { class: `chip ${KINDS[s]}`.trim() }, s)
 
 // One conversation
 
@@ -264,7 +263,8 @@ function confirm(ui: Ui, o: Open, talk: Talk, i: Talk['items'][number]): Node_ {
   return h('div', { class: 'card', key: at },
     h('b', {}, 'Delete this message for both?'),
     quiet(`It disappears from your computers and from ${to}\u2019s. A computer that is off deletes it when it connects again. What was already handed over to a coordinator stays in that conversation.`),
-    i.closed !== null ? note(i.closed) : textOf(i.id), ui.said(at),
+    i.closed !== null ? note(i.closed) : textOf(i.id),
+    i.closed === null && i.counts !== null && long.has(i.id) && h('p', { class: 'm', key: 'long' }, `${lines(i.counts.lines)}. Scroll to the end to delete.`), ui.said(at),
     line(asks(ui, 'Delete for both', {
       at, name: 'cc.delete', input: { message: i.id, press: i.press }, target: i.press ?? '', kind: 'b go',
       seen: i.closed === null ? 'text ' + i.id : undefined,

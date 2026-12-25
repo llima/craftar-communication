@@ -343,7 +343,7 @@ test('the cards of the agents\u2019 files', async () => {
   await click('Update')
   assert.deepEqual(asked.pop(), ['cc.setup', { act: 'update', seen: 'set' }])
   await show({}, { setup: { ...ready, card: 'rule' } })
-  says('Your agents are ready', RULE, 'Choose Yes, never \u201cdon\u2019t ask again\u201d:orca-ide orchestration check --terminal ...')
+  says('Your agents are ready', RULE, 'Choose Yes, never \u201cdon\u2019t ask again\u201d:orca-ide orchestration check --terminal ...For an agent that coordinates a Run, it also has --run and an id.')
   await click('Copy rule')
   assert.deepEqual(copied, [RULE])
   clipboard = false

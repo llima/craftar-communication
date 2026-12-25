@@ -1127,3 +1127,34 @@ test('a search with no answer of the service says that only this computer was se
   await until(() => w.plugin.connection.line().state === 'offline')
   assert.equal(await here('x'), true)
 })
+
+test('left out: a person and a computer that the team has again', async () => {
+  assert.equal(NOTICE.left_out_owner(['Cora'], ['Laptop of Ben']), 'Cora and Laptop of Ben are in the team again. From a computer that still follows the team, make these changes again. Remove Cora and turn off Laptop of Ben first. If no owner has one, ask the operator for a code, and use it with your recovery code from before.')
+  assert.ok(NOTICE.left_out_owner([], ['Laptop of Ben']).startsWith('Laptop of Ben is in the team again. From a computer that still follows the team, make these changes again. Turn off Laptop of Ben first. If no'))
+  assert.ok(NOTICE.left_out_owner(['Cora'], []).includes('make these changes again, and remove Cora first.'))
+})
+
+test('a computer that its own person turned off knows it, also while its copy goes', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const { team, store } = w.plugin
+  const me = team.me().person as string
+  const signedBy = (person: string) => { team.gone = () => ({ how: 'removed', by: person, at: '2020-12-24T14:10:00.000Z' }) }
+  signedBy(a.ana.person)
+  assert.deepEqual([(await view(w)).gone!.mine, (await view(w)).gone!.by], [false, 'Ana'])
+  signedBy(me)
+  assert.equal((await view(w)).gone!.mine, true)
+  store.erase = async () => { throw new Error('no') }
+  await asks(w, 'cc.erase', { press: (await view(w)).gone!.press })
+  const { gone } = await view(w)
+  assert.deepEqual([gone!.copy, gone!.mine], ['going', true])
+})
+
+test('the recovery code comes before every warning', async () => {
+  const a = await acme()
+  const w = await member(a)
+  w.plugin.recovery.pending = () => 'EXAMPLE'
+  const its = w.plugin.team.warnings.bind(w.plugin.team)
+  w.plugin.team.warnings = () => [...its(), { kind: 'hidden_change' }]
+  assert.deepEqual((await view(w)).notices.map((n) => n.kind), ['recovery_code', 'hidden_change'])
+})

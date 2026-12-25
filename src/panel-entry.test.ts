@@ -11,8 +11,8 @@ let slow: Record<string, Promise<void>> = {}
 let did: (i: any) => unknown = () => ({ ok: true })
 const out = (o: Partial<View>) => w.show({}, { teamName: null, inbox: null, team: null, online: false, ...o })
 const enter = (o: Partial<EnterView> = {}) => out({ screen: 'enter', enter: { waiting: null, text: null, stopped: null, ...o } })
-const gone = (o: Partial<GoneView> = {}, team: string | null = 'acme') =>
-  out({ screen: 'gone', teamName: team, gone: { how: 'removed', by: 'Ana', at: '2020-12-24T14:10:00', copy: 'here', stopped: null, press: 'gone', ...o } })
+const gone = (g: Partial<GoneView> = {}, team: string | null = 'acme', o: Partial<View> = {}) =>
+  out({ screen: 'gone', teamName: team, gone: { how: 'removed', by: 'Ana', at: '2020-12-24T14:10:00', copy: 'here', stopped: null, press: 'gone', ...g }, ...o })
 const input = (words: string) => {
   const l = w.place().all.find((e) => e.tagName === 'LABEL' && e.textContent === words)
   assert.ok(l, `${words} in: ${w.words()}`)
@@ -32,6 +32,7 @@ beforeEach(async () => {
     if (name === 'cc.enter') return did(i)
     if (name === 'cc.changes') return { items: [], before: null }
     if (name === 'cc.conversation') return { title: 'one', person: null, state: 'answered', more: false, say: null, items: [{ id: 'm1', mine: true, from: { id: 'Ana', name: 'Ana', short: null }, at: '2020-12-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'd' }] }
+    if (name === 'cc.setup') return { did: { ok: true }, ruleToDelete: null, kept: [] }
     return name === 'cc.history' ? { items: [sent()], before: null, say: null } : { ok: true }
   }
   await import('./panel')
@@ -289,7 +290,7 @@ test('the team that was just made: its recovery code alone, until it was saved, 
 test('this computer left: who did it, its history to read, and the copy deleted only after a question', async () => {
   await gone()
   assert.ok(!tabs())
-  assert.equal(w.words(), 'This computer left acmeAna removed it on 24 Dec, 14:10. What it had received stays here. To come back, ask Ana for a code.Read the historyDelete this copy')
+  assert.equal(w.words(), 'This computer left acmeAna removed it on 24 Dec, 14:10. What it had received stays here. To come back, ask Ana for a code.Read the historyDelete this copyYour agentsSkill and programreadyRemove')
   assert.equal(w.of('cc.history').length, 0)
   await w.click('Read the history')
   await settle()
@@ -386,7 +387,7 @@ test('nothing of a history that is left can be changed or handed over, or asked 
   await w.click('one')
   await settle(20)
   w.says('Hi', 'Fine')
-  assert.deepEqual(w.buttons(), ['Delete this copy', 'Back to History'])
+  assert.deepEqual(w.buttons(), ['Delete this copy', 'Back to History', 'Remove'])
   assert.deepEqual(w.of('cc.conversation').filter((i) => i.older === 1), [])
   // Nor when nothing of it is held
   await w.click('Back to History')
@@ -442,4 +443,35 @@ test('a copy that is not fully erased says what the person can do, and nothing e
     assert.equal(w.words(), 'Restart Orca to finish.')
     assert.deepEqual(w.buttons(), [])
   }
+})
+
+test('the person turned this computer off: said as their own act', async () => {
+  await gone({ mine: true })
+  w.says('You turned it off on 24 Dec, 14:10. What it had received stays here. To come back, make a code on another of your computers.')
+  w.not('Ana')
+  await gone({ mine: true, copy: 'going' })
+  w.says('You turned it off on 24 Dec, 14:10.')
+  assert.deepEqual(w.buttons(), ['Delete this copy'])
+})
+
+test('out of the team, the agents\u2019 files can still be removed', async () => {
+  await gone()
+  w.says('Your agents', 'Skill and programready')
+  assert.deepEqual(w.buttons().at(-1), 'Remove')
+  const { READY } = await import('../test-support/frames')
+  const none = { ...READY, state: 'none' as const, hand: false, rule: null }
+  await w.click('Remove')
+  assert.equal(w.of('cc.setup')[0].act, 'remove')
+  await gone({}, 'acme', { setup: none })
+  w.says('The skill and the program were removed.')
+  w.not('Set up')
+  // What was removed out of a team is not told in the next one
+  await w.show({}, { setup: none })
+  await w.tab('Team')
+  w.says('Your agents cannot read messages yet.')
+  // With none of them there is nothing to remove, and nothing to set up either
+  await gone({}, 'acme', { setup: none })
+  w.not('Set up', 'Your agents')
+  await gone({ copy: 'going' })
+  w.not('Your agents')
 })

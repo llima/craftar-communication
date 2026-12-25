@@ -129,6 +129,7 @@ export const FRAMES: Record<string, Frame> = {
 
   'history': shows(past(), 'Search'),
   'history no title, names alike': shows(past([], { history: { ...FOUND, items: [...FOUND.items, found('c4', { person: P('Ben', '7kq2'), title: null, state: 'sent', at: day(11, 2) })] } }), 'Ben · 7kq2'),
+  'history, not delivered': shows(past([], { history: { ...FOUND, items: [found('c2', { title: 'Colours of the new shop', state: 'not delivered', at: day(12, 24) }), ...FOUND.items] } }), 'not delivered'),
   'history empty': shows(past([], { history: { items: [], before: null, say: null } }), 'No conversations yet.'),
   'history nothing found': shows(past([], { history: { items: [], before: null, say: null }, type: ['refund'] }), 'Nothing found.'),
   'history searched offline': shows(past([], { history: { ...FOUND, here: true }, type: ['invoice'], view: { online: false, notices: [notice('offline', 'Offline. Trying again on its own.')] } }), 'Only the messages kept on this computer were searched.'),
@@ -137,7 +138,7 @@ export const FRAMES: Record<string, Frame> = {
   'conversation': shows(past([T]), 'Back to History'),
   'conversation hand over again': shows(past([T, 'Hand over again'], { rows: list(agent('acme-api'), agent('acme-docs', { state: 'working' })) }), 'It reads after this turn.'),
   'conversation delete': shows(past([T, 'Delete for both']), 'Delete this message for both?'),
-  'conversation delete, long': shows(past([T, 'Delete for both'], { text: LONG }), 'acme-0113', 'Delete this message for both?'),
+  'conversation delete, long': shows(past([T, 'Delete for both'], { text: LONG }), 'Scroll to the end to delete.', 'Delete this message for both?'),
   'conversation delete, not done': shows(past([T, 'Delete for both'], { view: { team: { ...TEAM, busy: true }, notices: [notice('pending', 'This message is not deleted yet. Ben still has it.' + KEEPS)] } }), 'This message is not deleted yet.', 'Delete this message for both?'),
 
   'team': shows(team(), 'Add a computer'),
@@ -149,7 +150,7 @@ export const FRAMES: Record<string, Frame> = {
   'team own computer': shows(team({ invites: [invite({ kind: 'machine', person: P('Ana'), until: hours(0.2) })] }), 'for 15 minutes'),
   'person': shows(team({}, ['Ben']), 'Make owner'),
   'person with no computer': shows(team({}, ['Cora']), 'Code for a new computer'),
-  'person with a code': shows(team({ invites: [invite({ kind: 'machine', person: P('Cora'), until: hours(47) })] }, ['Cora']), 'EXAMPLE-INVITE'),
+  'person with a code': shows(team({ invites: [invite({ kind: 'machine', person: P('Cora'), until: hours(47) })] }, ['Cora']), 'Send it only to Cora. It works once, for 48 hours.'),
   'ask remove': shows(team({ people: [ana, someone('Ben')] }, ['Remove']), 'Remove Ben from acme?'),
   'ask remove an owner': shows(team({ people: [ana, someone('Ben', { role: 'owner', removeTyped: true })] }, ['Remove']), 'Remove Ben, an owner, from acme?'),
   'ask make owner': shows(team({}, ['Ben', 'Make owner']), 'Make Ben an owner?'),
@@ -176,6 +177,9 @@ export const FRAMES: Record<string, Frame> = {
   'service closed': { view: out('closed', { say: 'The service is not open yet. Update Craftar Communication when it is.' }) },
   'team ready': told(CODE_FIRST),
   'left': { view: gone() },
+  'left, by the same person': { view: gone({ mine: true }) },
+  'left, no files': { view: { ...gone(), setup: NOT_SET } },
+  'left, files removed': shows({ view: gone(), press: ['Skill and program>Remove'], then: { setup: NOT_SET } }, 'The skill and the program were removed.'),
   'left, its history': shows({ view: gone(), press: ['Read the history'], history: FOUND }, 'Search'),
   'left, ask': shows({ view: gone(), press: ['Delete this copy'] }, 'Delete the copy on this computer?'),
   'not known': { view: gone({ how: 'unknown', by: null, at: null }) },
@@ -185,7 +189,7 @@ export const FRAMES: Record<string, Frame> = {
   'deleting not done': { view: gone({ how: 'deleted', copy: 'going' }) },
   'left, deleting not done': { view: gone({ copy: 'going' }) },
   'not known, deleting not done': { view: gone({ how: 'unknown', by: null, at: null, copy: 'going' }) },
-  'team ready, with a warning': { view: { notices: [notice('hidden_change', 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.', { act: 'check' }), CODE_FIRST] } },
+  'team ready, with a warning': { view: { notices: [CODE_FIRST, notice('hidden_change', 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.', { act: 'check' })] } },
   'deleted': { view: gone({ how: 'deleted', copy: 'gone' }) },
   'update needed': told(notice('update', 'Your team uses something this version does not know. Update Craftar Communication in Orca\u2019s plugins to connect again. Nothing is lost.'), { online: false }),
   'hidden change': told(notice('hidden_change', 'Someone in your team knows a change that the server does not show you. A person may have been removed. Ask your team before you send something private.', { act: 'check' })),
@@ -210,6 +214,7 @@ export const FRAMES: Record<string, Frame> = {
   'inbox long to hand over': shows(inbox({ toHand: [hand({ counts: counts(LONG) })] }, { text: LONG, rows: list(agent('acme-api')) }), 'Scroll to the end to hand over.'),
   'left out': { view: gone(LEFT_OUT) },
   'left out, an owner': { view: gone({ ...LEFT_OUT, owner: 'Cora is in the team again. From a computer that still follows the team, make these changes again, and remove Cora first. If no owner has one, ask the operator for a code, and use it with your recovery code from before.' }) },
+  'left out, a computer too': { view: gone({ ...LEFT_OUT, owner: 'Cora and Laptop of Ben are in the team again. From a computer that still follows the team, make these changes again. Remove Cora and turn off Laptop of Ben first. If no owner has one, ask the operator for a code, and use it with your recovery code from before.' }) },
   'left out, its history': shows({ view: gone(LEFT_OUT), press: ['Read the history'], history: FOUND }, 'Search'),
 
   'markup inbox': inbox({

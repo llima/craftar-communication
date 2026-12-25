@@ -14,6 +14,7 @@ export const texts = new Map<string, Text>()
 const rows = new Map<string, Rows>()
 const choosing = new Set<string>()
 export const long = new Set<string>()
+export const lines = (n: number): string => `${n} ${n === 1 ? 'line' : 'lines'}`
 let settingUp: string | null = null
 /** One stay in a team: an answer to the one before is dropped */
 let stay = {}
