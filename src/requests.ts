@@ -313,7 +313,7 @@ export class Requests {
       else if (kind === 'owner' && recovery !== null) await this.p.recover({ code, recovery, label, ...(person !== null && { person }) })
       else return no(SAY.code)
       return DONE
-    }, kind === 'machine' ? SAY.computers : SAY.full_team)
+    }, kind === 'machine' ? SAY.computers : kind === 'invite' ? SAY.full_team : null)
   }
 
   saved({ code }: { code: string }): Promise<Did> {

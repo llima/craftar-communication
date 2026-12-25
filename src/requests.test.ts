@@ -1204,3 +1204,17 @@ test('with no key nothing offers to set the agents up', async () => {
   w.plugin.entering.noKeys = () => true
   assert.equal((await view(w)).setup.card, null)
 })
+
+test('a limit met while a team is created or come back to is not said to be the team’s people', async () => {
+  const w = await orca()
+  const p = w.plugin as any
+  const refuse = async () => { throw new ServiceError('limit_reached') }
+  p.create = p.recover = p.join = refuse
+  const say = async (kind: string) => {
+    p.entering.whatIs = async () => kind
+    const did: any = await asks(w, 'cc.enter', { code: 'x', teamName: 'acme', name: 'Ana', label: 'Laptop', recovery: 'y', person: null })
+    return did.say
+  }
+  const other = 'Your team reached a limit of the service. Nothing was changed. Try again later.'
+  assert.deepEqual([await say('team'), await say('owner'), await say('invite'), await say('machine')], [other, other, SAY.full_team, SAY.computers])
+})
