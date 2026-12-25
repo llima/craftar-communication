@@ -8,6 +8,7 @@ import { restore } from '../test-support/acme-restore'
 import { newMachine } from '../test-support/acme-team'
 import { nonJsonPath } from '../test-support/orca-json'
 import type { Service } from '../test-support/acme-plugin'
+import { ServiceError } from './connection'
 import type { ChangeView, Press, View } from './view'
 
 afterEach(endWorlds)
@@ -163,4 +164,33 @@ test('a message that the service lost is above to be sent, in no other part, and
   assert.equal(await w.plugin.outbox.press({ id: d.id }, 'x'), true)
   await until(() => w.plugin.outbox.waiting().length === 0)
   assert.deepEqual([(await view(w)).inbox!.drafts, await history(), a.s.count('send')], [[], ['sent'], 2])
+})
+
+test('a lost message whose person then left is never said to be unsent, also after a Send that was refused', async () => {
+  for (const [refused, why] of [[null, 'not_delivered'], ['limit_reached', 'refused']] as const) {
+    const a = await acme('Ana', ['Cora'])
+    const w = await member(a)
+    const [cora] = a.others
+    const service = a.g.service() as Service
+    const event = service.next() - 1
+    const d = await drafted(w.plugin, cora.person, 'one', 'x')
+    await w.plugin.outbox.press(d, 'x')
+    await until(() => w.plugin.outbox.waiting().length === 0)
+    const r = await restore(service, a.t.state.seq, event)
+    a.s.incarnation = r.incarnation
+    await r.confirm()
+    a.s.drop()
+    await until(async () => (await view(w)).inbox?.drafts.length === 1)
+    if (refused) {
+      a.g.before = async (f: any) => { if (f.type === 'send') throw new ServiceError(refused) }
+      await w.plugin.outbox.press({ id: d.id }, 'x')
+      await until(() => w.plugin.outbox.back()[0]?.why === 'refused')
+      assert.match((await view(w)).inbox!.drafts[0].why!, /^Not sent\. The service has no more room/)
+    }
+    await a.t.remove(a.ana, { persons: [cora.person] })
+    a.s.drop()
+    await until(async () => (await view(w)).inbox!.drafts[0].canSend === false)
+    assert.deepEqual([w.plugin.outbox.back()[0].why, (await view(w)).inbox!.drafts[0].why],
+      [why, 'Cora is no longer in the team, and the service lost this message in a restore. Copy what you need, then discard it.'])
+  }
 })
