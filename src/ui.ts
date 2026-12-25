@@ -46,10 +46,10 @@ export const time = (at: string): string => (isToday(new Date(at)) ? hour(at) : 
 /** The same inside a sentence: "today, 08:10" */
 export const when = (at: string): string => `${isToday(new Date(at)) ? 'today' : day(at)}, ${hour(at)}`
 
-/** Of the team's log. One whose words are not approved yet is not shown. */
+/** Of the team's log. One with no words is not told. */
 export function changeRows(key: string, all: ChangeView[]): Node_ | null {
   const known = all.filter((c) => c.text !== null)
-  return known.length === 0 ? null : h('div', { class: 'card rows', key }, ...known.map((c, n) => row(`${c.seq} ${n}`, c.text, `${c.by} \u00b7 ${time(c.at)}`)))
+  return known.length === 0 ? null : h('div', { class: 'card rows', key }, ...known.map((c, n) => row(`${c.seq} ${n}`, c.text, (c.by ? `${c.by} \u00b7 ` : '') + time(c.at))))
 }
 
 /** One at a time: one that is asked for meanwhile runs once more after it */

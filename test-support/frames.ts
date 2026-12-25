@@ -9,7 +9,7 @@ export type Frame = {
   /** The text of every message, and the agents of every list */
   text?: string
   rows?: Rows
-  history?: { items: FoundView[]; before: number | null; say: string | null }
+  history?: { items: FoundView[]; before: number | null; say: string | null; here?: boolean }
   talk?: Talk
   changes?: { seq: number; at: string; type: string; text: string | null; by: string | null }[]
   /** Pressed in turn, by the words on them. `>` : inside the row that begins with the words before it. */
@@ -65,7 +65,7 @@ const TEAM: TeamView = {
   press: { invite: 'i', addComputer: 'a', recovery: 'r', retention: 't', deleteTeam: 'd' },
 }
 const invite = (o: Partial<TeamView['invites'][number]> = {}): TeamView['invites'][number] => ({ id: 'i1', kind: 'member', person: null, until: hours(48), code: 'EXAMPLE-INVITE-0000-0000-0000', press: 'p', ...o })
-const CHANGES = [['Cora joined', 'invited by Ana'], ['Ben has a new computer', 'code from Ben'], [null, null], ['Ben joined', 'invited by Ana']].map(([text, by], i) => ({ seq: 9 - i, at: day(12, 24 - i, 9), type: 'x', text, by }))
+const CHANGES = [['Cora joined', 'invited by Ana'], ['Ben has a new computer', 'code from Ben'], ['Messages are now kept for 12 months', 'by Ana'], ['Laptop of Ben was turned off', 'by Ben'], ['Ana came back with the recovery code', ''], ['The team has a new key', 'by Ana'], ['Ben joined', 'invited by Ana']].map(([text, by], i) => ({ seq: 9 - i, at: day(12, 24 - i, 9), type: 'x', text, by }))
 const FOUND: NonNullable<Frame['history']> = {
   items: [
     found('c1', { state: 'answered', at: day(12, 24) }), found('c2', { title: 'Colours of the new shop', person: P('Cora'), at: day(12, 20) }),
@@ -88,11 +88,12 @@ const past = (press: string[] = [], o: Partial<Frame> = {}): Frame => ({ view: {
 const team = (t: Partial<TeamView> = {}, press: string[] = [], o: Partial<Frame> = {}): Frame => ({ changes: CHANGES, ...o, press: ['Team', ...press], view: { team: { ...TEAM, ...t }, ...o.view } })
 const out = (screen: View['screen'], o: Partial<View> = {}): Partial<View> => ({ screen, teamName: null, online: false, inbox: null, team: null, ...o })
 const enter = (o: Partial<NonNullable<View['enter']>> = {}) => out('enter', { enter: { waiting: null, text: null, stopped: null, ...o } })
-const gone = (o: Partial<GoneView> = {}) => out('gone', { teamName: 'acme', gone: { how: 'removed', by: 'Ana', at: day(12, 24, 14), copy: 'here', press: 'g', ...o } })
+const gone = (o: Partial<GoneView> = {}) => out('gone', { teamName: 'acme', gone: { how: 'removed', by: 'Ana', at: day(12, 24, 14), copy: 'here', stopped: null, press: 'g', ...o } })
 const LEFT_OUT: Partial<GoneView> = { how: 'left_out', by: null, at: null, owner: null, lost: [
   { seq: 13, at: at(14, 10), type: 'x', text: 'Cora was removed', by: 'by Ana' }, { seq: 14, at: at(14, 22), type: 'x', text: 'Dan joined', by: 'invited by Ana' }] }
 const CODE_FIRST = notice('recovery_code', 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })
 const CODE_LEFT = { ...CODE_FIRST, title: null }
+const NO_KEYS = notice('no_keys', 'This computer is in the team, but the team key did not come with the code. It cannot read or send. Ask an owner to remove it and invite you again.', { act: 'erase', press: 'p' })
 const JOINING = { waiting: 'join' as const, text: 'You are not in the team yet. You do not need to paste the code again.' + KEEPS }
 
 /** What Ben answered in `TALK` */
@@ -109,7 +110,7 @@ export const FRAMES: Record<string, Frame> = {
   'inbox agents alike': inbox({ toHand: [hand()] }, { rows: { ...list(agent('acme-api', { terminal: 'a', since: at(9, 12) }), agent('acme-api', { terminal: 'b', since: at(10, 5) })), cut: true }, has: ['since 09:12', 'Some agents are not in this list'] }),
   'inbox long draft': inbox({ drafts: [draft({ title: 'Invoices with no status', counts: counts(LONG) })] }, { text: LONG }),
   'inbox edit': shows(inbox({ drafts: [draft()] }, { press: ['Edit'] }), 'Cancel'),
-  'inbox offline': inbox({ leaving: [{ id: 'l', to: P('Ben'), title: T, pressedAt: at(10, 42), canCancel: true }], toHand: [hand({ from: P('Ben'), at: at(10, 31) })] },
+  'inbox offline': inbox({ leaving: [{ id: 'l', to: P('Ben'), title: T, pressedAt: at(10, 42), canCancel: true, stuck: null }], toHand: [hand({ from: P('Ben'), at: at(10, 31) })] },
     { text: A, rows: { ...list(agent('acme-shop')), chosen: 't acme-shop' }, view: { online: false, notices: [notice('offline', 'Offline. Trying again on its own.')] } }),
   'inbox coordinator closed': inbox({ toHand: [hand({ from: P('Ben'), at: at(10, 44) })] }, { text: A, rows: { ...list(agent('acme-api'), agent('acme-docs', { state: 'working' })), gone: 'acme-shop' } }),
   'inbox delivered, not read': inbox({ withAgents: [{ id: 'a', from: P('Ana'), title: T, where: 'COORDINATOR in acme-api', note: 'That terminal has text you typed and did not send. The message goes in once you send or clear it.' }] }),
@@ -128,7 +129,10 @@ export const FRAMES: Record<string, Frame> = {
 
   'history': shows(past(), 'Search'),
   'history no title, names alike': shows(past([], { history: { ...FOUND, items: [...FOUND.items, found('c4', { person: P('Ben', '7kq2'), title: null, state: 'sent', at: day(11, 2) })] } }), 'Ben · 7kq2'),
-  'history empty': shows(past([], { history: { items: [], before: null, say: null } }), 'Search'),
+  'history empty': shows(past([], { history: { items: [], before: null, say: null } }), 'No conversations yet.'),
+  'history nothing found': shows(past([], { history: { items: [], before: null, say: null }, type: ['refund'] }), 'Nothing found.'),
+  'history searched offline': shows(past([], { history: { ...FOUND, here: true }, type: ['invoice'], view: { online: false, notices: [notice('offline', 'Offline. Trying again on its own.')] } }), 'Only the messages kept on this computer were searched.'),
+  'history, deleted here only': shows(past([], { view: { notices: [notice('missed', 'This message was deleted here. The service had gone back to an earlier moment and no longer had it, so Ben may still have it until it expires.', { act: 'dismiss' })] } }), 'may still have it until it expires.', 'Search'),
   'history too many requests': shows(past([], { history: { items: [], before: null, say: 'Too many requests. Try again at 11:20.' } }), 'Too many requests'),
   'conversation': shows(past([T]), 'Back to History'),
   'conversation hand over again': shows(past([T, 'Hand over again'], { rows: list(agent('acme-api'), agent('acme-docs', { state: 'working' })) }), 'It reads after this turn.'),
@@ -192,15 +196,28 @@ export const FRAMES: Record<string, Frame> = {
   'restoring, not handed over': told(notice('offer_stopped', 'This computer knows changes of the team that the service lost, and could not hand them over. Tell whoever runs the service, before they open the team again.', { more: 'For the operator: this computer has record 14, EXAMPLE-HASH' }), { online: false }),
   'restored, not known': told(notice('not_known', 'The service went back to an earlier moment and does not know this computer yet. It keeps what it has and keeps trying. If your team goes on without it, ask an owner for a new code.', { act: 'erase', press: 'p' }), { online: false }),
   'restored, not known, ask': shows({ ...told(notice('not_known', 'The service went back to an earlier moment and does not know this computer yet.', { act: 'erase', press: 'p' }), { online: false }), press: ['Delete this copy'] }, 'Delete the copy on this computer?'),
+  'bad log': told(notice('bad_log', 'The service shows a history of your team that this computer cannot confirm. Nothing new was accepted. Ask your team before you send something private.', { act: 'check' })),
+  'no proof': told(notice('unproved', 'The service says this computer is no longer in the team, but shows no proof. Nothing was erased.', { act: 'check' }), { online: false }),
+  'Orca stopped saving': told(notice('not_saving', 'Orca stopped saving on this computer. Nothing new is kept until you restart Orca.')),
+  'bad key, repaired': told(notice('bad_key_repaired', 'A team key that Ben made did not open here. An owner repaired it. Some messages written meanwhile may stay closed.', { act: 'dismiss' })),
+  'no keys': told(NO_KEYS, { online: false }),
+  'no keys, ask': shows({ ...told(NO_KEYS, { online: false }), press: ['Delete this copy'] }, 'Delete the copy on this computer?'),
+  'not erased, restart': { view: gone({ copy: 'going', stopped: 'This copy is not fully erased yet. Restart Orca to finish.' }) },
+  'not erased, locked': { view: gone({ copy: 'going', stopped: 'This copy is not fully erased yet, because the key store of your system does not answer. Unlock it and keep Orca open. Craftar Communication keeps trying.' }) },
+  'which owner': shows({ view: enter(), type: ['EXAMPLE-RECOVER-0000', 'EXAMPLE-RECOVERY'], after: ['Recover'], answers: { 'cc.enter': { ok: false, say: null, marked: null, owners: { team: 'acme', people: [P('Ana'), P('Ben')] } } } }, 'This is me'),
+  'inbox stop trying': shows(inbox({ leaving: [{ id: 'l', to: P('Ben'), title: T, pressedAt: at(10, 42), canCancel: false, stuck: 'The service does not take this message. If you stop and send it again, Ben may get it twice.' }, { id: 'l2', to: P('Cora'), title: 'Colours of the new shop', pressedAt: at(10, 50), canCancel: true, stuck: null }] }), 'Stop trying'),
+  'inbox no agent open': shows(inbox({ toHand: [hand()] }, { rows: list() }), 'No agent is open on this computer.'),
+  'inbox long to hand over': shows(inbox({ toHand: [hand({ counts: counts(LONG) })] }, { text: LONG, rows: list(agent('acme-api')) }), 'Scroll to the end to hand over.'),
   'left out': { view: gone(LEFT_OUT) },
   'left out, an owner': { view: gone({ ...LEFT_OUT, owner: 'Cora is in the team again. From a computer that still follows the team, make these changes again, and remove Cora first. If no owner has one, ask the operator for a code, and use it with your recovery code from before.' }) },
   'left out, its history': shows({ view: gone(LEFT_OUT), press: ['Read the history'], history: FOUND }, 'Search'),
 
   'markup inbox': inbox({
-    drafts: [draft({ to: bad, title: BAD, by: BAD, why: BAD })], leaving: [{ id: 'l', to: bad, title: BAD, pressedAt: at(10, 42), canCancel: true }], toHand: [hand({ from: bad, title: BAD, alike: BAD, orphan: BAD, failed: BAD })],
+    drafts: [draft({ to: bad, title: BAD, by: BAD, why: BAD })], leaving: [{ id: 'l', to: bad, title: BAD, pressedAt: at(10, 42), canCancel: true, stuck: null }], toHand: [hand({ from: bad, title: BAD, alike: BAD, orphan: BAD, failed: BAD })],
     withAgents: [{ id: 'a', from: bad, title: BAD, where: BAD, note: BAD }], waiting: [sent('1', { person: bad, title: BAD })], today: [sent('2', { person: bad, title: BAD })],
   }, { text: BAD, rows: { ...list(agent(BAD, { name: BAD, off: BAD })), gone: BAD }, view: { teamName: BAD, notices: [notice('refused', BAD, { title: BAD, more: BAD })], setup: { ...READY, card: 'setup', folders: [BAD], node: BAD, notes: [{ path: BAD, why: BAD, folder: true }] } } }),
   'markup history': shows(past([], { history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null } }), '<b>x</b>'),
+  'markup which owner': shows({ view: enter(), type: ['EXAMPLE-RECOVER-0000', 'EXAMPLE-RECOVERY'], after: ['Recover'], answers: { 'cc.enter': { ok: false, say: null, marked: null, owners: { team: BAD, people: [bad, P('Ana')] } } } }, '<b>x</b>', 'This is me'),
   'markup conversation': shows(past([BAD], { text: BAD, history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null }, talk: { ...TALK, title: BAD, person: bad, say: BAD, items: [item({ mine: false, from: bad, read: BAD, closed: BAD }), item({ id: 'm2' })] } }), '<b>x</b>', 'Back to History'),
   'markup team': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)], pending: BAD })], computers: [{ ...computer('a1', BAD), here: true }], invites: [invite({ person: bad, kind: 'machine', code: BAD, until: hours(0.1) })] }, [], { changes: [{ seq: 1, at: day(12, 24), type: 'x', text: BAD, by: BAD }], view: { teamName: BAD } }), '<b>x</b>', 'Your agents'),
   'markup left': { view: { ...gone({ by: BAD }), teamName: BAD } },
@@ -208,7 +225,7 @@ export const FRAMES: Record<string, Frame> = {
   'inbox came back': inbox({ drafts: [draft({ why: 'That conversation no longer exists on the server. This would start a new one.' }), draft({ id: 'd2', reply: true, title: null, canSend: false, why: 'Not sent. You reached 60 messages in one hour. You can send it again at 11:20.', until: hours(1) })] }),
   'inbox not sent': shows(inbox({ drafts: [draft()] }, { press: ['Send'], answers: { 'cc.send': no('The service did not answer. Try again when you are connected.') } }), 'The service did not answer.'),
   'inbox hidden characters': shows(inbox({ drafts: [draft()] }, { press: ['Edit', 'Send'], answers: { 'cc.send': { ok: false, say: 'This text has hidden characters. They are now shown as codes. Read it again, then send.', marked: Q + ' [U+200B]' } } }), 'This text has hidden characters.'),
-  'inbox full lists': inbox({ leaving: [{ id: 'l', to: P('Ben'), title: null, pressedAt: at(10, 42), canCancel: false }], waiting: [sent('1')], more: { drafts: 3, leaving: 12, toHand: 4, withAgents: 0, waiting: 60, today: 0 } }),
+  'inbox full lists': inbox({ leaving: [{ id: 'l', to: P('Ben'), title: null, pressedAt: at(10, 42), canCancel: false, stuck: null }], waiting: [sent('1')], more: { drafts: 3, leaving: 12, toHand: 4, withAgents: 0, waiting: 60, today: 0 } }),
   'inbox orphan': inbox({ toHand: [hand({ orphan: 'The message it answers is no longer kept.' })] }, { rows: list(agent('acme-api')) }),
   'inbox another coordinator': shows(inbox({ toHand: [hand()] }, { rows: { ...list(agent('acme-shop'), agent('acme-api')), chosen: 't acme-shop' }, press: ['Choose another coordinator'] }), 'acme-api'),
   'inbox set up inside': shows(inbox({ toHand: [hand()] }, { view: { setup: NOT_SET }, rows: list(agent('acme-api', { off: 'Your agents cannot read messages yet.' })), press: ['Set up'] }), 'Let your agents write to your team'),
@@ -231,7 +248,10 @@ export const FRAMES: Record<string, Frame> = {
   'ask turn off the last': shows(team({}, ['Ben', 'Turn off']), 'Ben cannot use the team until'),
   'ask turn off the last of an owner': shows(team({ people: [ana, someone('Ben', { role: 'owner', computers: [{ ...computer('b1'), typed: true }] })] }, ['Ben', 'Turn off']), 'last computer.'),
   'computer not off': shows(team({ busy: true, people: [ana, someone('Ben', { computers: [{ ...computer('b1'), pending: 'still on' }] })] }, ['Ben']), 'still on'),
-  'team no limit': shows(team({ retentionDays: null }), 'Keep messages'),
+  'team no limit': shows(team({ retentionDays: null }), 'no limit, for the whole team'),
+  'ask no limit': shows(team({}, ['Change'], { type: [''] }), 'Keep messages with no limit?'),
+  'team limit of the service': shows(team({}, ['Invite someone'], { answers: { 'cc.act': no('Your team reached a limit of the service. Nothing was changed. Try again later.') } }), 'Your team reached a limit'),
+  'team own codes': shows(team({}, ['Add a computer'], { answers: { 'cc.act': no('Too many codes for new computers are open. Wait 15 minutes, or cancel one of yours.') } }), 'Too many codes'),
   'team not changed': shows(team({}, ['Invite someone'], { answers: { 'cc.act': no('The service did not answer. Try again when you are connected.') } }), 'The service did not answer.'),
   'team files, one stays': shows(team({}, ['Skill and program>Remove'], { end: true, then: { setup: NOT_SET }, answers: { 'cc.setup': { did: { ok: true }, ruleToDelete: RULE, kept: ['~/.claude/skills/craftar-communication/SKILL.md'] } } }), 'This file was changed by hand, so it stays:'),
   'team Windows': shows(team({}, [], { end: true, view: { setup: { ...READY, state: 'unsupported', hand: false, rule: null } } }), 'Agents cannot use Craftar Communication on Windows yet.'),

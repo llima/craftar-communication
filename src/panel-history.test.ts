@@ -8,9 +8,9 @@ const item = (o: Partial<Item> = {}): Item => ({
   id: 'm1', mine: true, from: person('Ana'), at: '2026-01-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'del m1', ...o,
 })
 const talk = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: 'one', person: person('Ben'), state: 'answered', more: false, say: null, items, ...o })
-let list: { items: unknown[]; before: number | null; say: string | null }
+let list: { items: unknown[]; before: number | null; say: string | null; here: boolean }
 let talks: (i: any) => Talk
-const nothing = { items: [], before: null, say: null }
+const nothing = { items: [], before: null, say: null, here: false }
 
 after(async () => {
   await w.show()
@@ -33,7 +33,7 @@ test('the conversations by month, how long they stay, and none of what is not ap
   const year = new Date().getFullYear()
   list = { ...nothing, items: [sent({ at: `${year}-03-24T10:00:00`, state: 'answered' }), sent({ conversation: 'c2', title: 'two', at: `${year}-03-02T10:00:00`, state: 'received' }), sent({ conversation: 'c3', title: null, at: '2020-12-01T10:00:00' })] }
   await w.tab('History')
-  assert.equal(w.words(), 'SearchMarchone' + 'Ben \u00b7 24 MaransweredtwoBen \u00b7 2 MarDecember 2020BenBen \u00b7 1 DecdeliveredMessages are kept for 12 months, then deleted. The owner of the team can change this.')
+  assert.equal(w.words(), 'SearchMarchone' + 'Ben \u00b7 24 MaransweredtwoBen \u00b7 2 MarreceivedDecember 2020BenBen \u00b7 1 DecdeliveredMessages are kept for 12 months, then deleted. The owner of the team can change this.')
   assert.equal(w.field().getAttribute('placeholder'), 'Person, title or text')
   await w.show({ retentionDays: null })
   w.not('Messages are kept')
@@ -448,4 +448,35 @@ test('a very long list is asked about in parts, and the last of them counts', as
   assert.deepEqual(parts, [1_000, 500])
   w.not('<501>')
   w.says('<502>')
+})
+
+test('an empty history, a search that finds nothing, and one with no connection', async () => {
+  const [none, no, here] = ['No conversations yet.', 'Nothing found.', 'Offline. Only the messages kept on this computer were searched.']
+  await w.tab('History')
+  w.says(none)
+  w.not(no, here)
+  await w.types('refund')
+  w.not(none, no)
+  await settle(320)
+  w.says(no)
+  w.not(none, here)
+  list = { ...nothing, here: true, items: [sent({ state: 'answered' })] }
+  await w.types('invoice', 330)
+  w.says(here, 'answered')
+  w.not(no)
+  // With no words nothing was searched, and with no connection the service may hold more
+  list = { ...nothing, here: true }
+  await w.types('', 330)
+  w.not(none, no, here)
+  list = { ...nothing, say: 'Too many requests. Try again at 11:20.' }
+  await w.types('x', 330)
+  w.not(none, no, here)
+})
+
+test('deleted here alone: said in the tab where it was deleted', async () => {
+  await w.show({}, { notices: [notice({ kind: 'missed', id: 'missed m1', text: 'Ben may still have it.', act: 'dismiss' })] })
+  await w.tab('History')
+  w.says('Ben may still have it.')
+  await w.click('Dismiss')
+  assert.deepEqual(w.of('cc.dismiss'), [{ id: 'missed m1' }])
 })

@@ -39,8 +39,9 @@ let asked: [string, any][] = []
 let answer: (name: string, input: any) => unknown = () => ({ ok: true })
 let copied: string[] = []
 let clipboard = true
+let runs = 0
 const posted = new Map<string, () => void>()
-const seen = (text: string): Text => ({ body: text, edit: text, counts: counts(), runs: 0, press: 'h ' + text })
+const seen = (text: string): Text => ({ body: text, edit: text, counts: counts(), runs, press: 'h ' + text })
 const request = async (name: string, input: any) => {
   if (name === 'cc.view') return structuredClone(view)
   if (name === 'cc.text') return input.id in texts ? seen(texts[input.id]) : null
@@ -214,7 +215,7 @@ test('a tab that changes its name keeps its button', async () => {
 
 test('offline: what was sent waits, and may be taken back', async () => {
   await show(
-    { leaving: [{ id: 'l1', to: person('Ben'), title: TITLE, pressedAt: today(10, 42), canCancel: true }, { id: 'l2', to: person('Cora'), title: 'x', pressedAt: today(10, 43), canCancel: false }] },
+    { leaving: [{ id: 'l1', to: person('Ben'), title: TITLE, pressedAt: today(10, 42), canCancel: true, stuck: null }, { id: 'l2', to: person('Cora'), title: 'x', pressedAt: today(10, 43), canCancel: false, stuck: null }] },
     { online: false, notices: [notice({ kind: 'offline', text: 'Offline. Trying again on its own.' })] })
   assert.equal(words(), `Offline. Trying again on its own.Leaves when connected${TITLE}Ben \u00b7 you pressed Send at 10:42CancelxCora \u00b7 you pressed Send at 10:43`)
   await click('Cancel')
@@ -375,4 +376,58 @@ test('the notices, each with its button', async () => {
   assert.equal(words().split(off).length, 2, 'why each agent is off is said once')
   const plain = body.all.filter((e: FakeElement) => e.className === 'note').map((e: FakeElement) => e.textContent)
   assert.deepEqual(plain, [other])
+})
+
+test('one that the service never takes: its text, what may happen, and Stop trying', async () => {
+  const stuck = 'The service does not take this message. If you stop and send it again, Ben may get it twice.'
+  texts.l1 = Q
+  const l = { id: 'l1', to: person('Ben'), title: TITLE, pressedAt: today(10, 42), canCancel: false, stuck }
+  await show({ leaving: [{ ...l, id: 'l2', stuck: null, canCancel: true }, l], more: { ...none, leaving: 3 } })
+  assert.equal(words(), `Leaves when connected${TITLE}Ben \u00b7 you pressed Send at 10:42CancelTo Ben${TITLE}${Q}${stuck}Stop tryingand 3 more`)
+  await click('Stop trying')
+  assert.deepEqual(asked, [['cc.stop', { id: 'l1' }]])
+})
+
+test('no agent is open, said alone, and never when the list may be short', async () => {
+  const none = 'No agent is open on this computer. Open one and it shows up here.'
+  rows.m1 = listed()
+  await show({ toHand: [incoming()] })
+  says(none)
+  rows.m1 = { ...listed(), cut: true }
+  await show({ toHand: [incoming()] })
+  not(none)
+  rows.m1 = { ...listed(), gone: 'acme-shop' }
+  await show({ toHand: [incoming()] })
+  not(none)
+  rows.m1 = listed()
+  await show({ toHand: [incoming()] }, { setup: { ...ready, state: 'none', hand: false, rule: null } })
+  not(none)
+})
+
+test('a long text to hand over: how many lines it has, and its end first', async () => {
+  texts.m9 = 'a line of a long text\n'.repeat(20)
+  rows.m9 = listed(agent())
+  await show({ toHand: [incoming()] })
+  not('Scroll to the end')
+  await show({ toHand: [incoming({ id: 'm9', counts: counts(11) })] })
+  says('11 lines. Scroll to the end to hand over.')
+  assert.ok(buttons().includes('-Hand over'), buttons().join())
+})
+
+test('Edit: runs that the page showed as a mark are counted under the field', async () => {
+  runs = 2
+  await show({ drafts: [draft()] })
+  not('Long runs')
+  await click('Edit')
+  says('Long runs of spaces or empty lines: 2. They are shown whole here.')
+  runs = 0
+})
+
+test('in the team with no key: only that, and its copy goes after a question', async () => {
+  const text = 'It cannot read or send.'
+  await show({}, { online: false, notices: [notice({ kind: 'no_keys', text, act: 'erase', press: 'e' })] })
+  assert.equal(words(), text + 'Delete this copy')
+  await click('Delete this copy')
+  await click('Delete this copy')
+  assert.deepEqual(asked, [['cc.erase', { press: 'e' }]])
 })

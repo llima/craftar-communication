@@ -4,8 +4,9 @@
 import { h, type Kid, type Node_ } from './dom'
 import { asks, erase, eraseCard, notices } from './panel-cards'
 import { book, historyPlace } from './panel-history'
-import { changeRows, day, hour, line, note, quiet, sec, turn, type Ui } from './ui'
-import type { GoneView, View } from './view'
+import type { Did } from './requests'
+import { changeRows, day, hour, line, note, quiet, row, sec, turn, who, type Ui } from './ui'
+import type { GoneView, View, Who } from './view'
 
 type Kind = 'team' | 'owner' | 'invite' | 'machine'
 type Typed = { code: string; teamName: string; name: string; label: string; recovery: string }
@@ -16,6 +17,8 @@ let typed = { ...NOTHING }
 let known: { code: string; kind: Kind | null; label: string } = { code: '', kind: null, label: '' }
 /** Why an entry stopped, as it stood when another code was typed: it is no answer to this one */
 let old: string | null = null
+/** Of a team with more than one owner: who comes back is asked, for the code that was pressed */
+let owners: { team: string; people: Who[] } | null = null
 /** The history of a team that is gone is read, and whether its copy is to be deleted is asked */
 let [reading, deleting] = [false, false]
 
@@ -28,7 +31,7 @@ export function entryLeft(screen: View['screen']): void {
   if (screen !== 'team' && screen !== 'gone') return
   typed = { ...NOTHING }
   known = { code: '', kind: null, label: '' }
-  old = null
+  old = owners = null
 }
 
 const again = (ui: Ui): Node_ => asks(ui, 'Try again', { at: 'try', name: 'cc.try', input: {}, target: 'try', kind: 'b go' })
@@ -81,9 +84,28 @@ async function look(ui: Ui): Promise<void> {
   ui.redraw()
 }
 
+/** Another press than the first answers it: whatever that says is over the form again */
+const asksWhich = (ui: Ui) => (did: Did): void => {
+  owners = did.ok ? null : (did.owners ?? null)
+  ui.redraw()
+}
+
+function which(ui: Ui, { team, people }: NonNullable<typeof owners>): Kid[] {
+  return [
+    sec('Recover your team'),
+    quiet(`${team} has more than one owner. Which one are you? The computers of the one you choose are turned off.`),
+    h('div', { class: 'card rows', key: 'owners' }, ...people.map((p) => row(p.id, who(p), 'owner', asks(ui, 'This is me', {
+      at: 'enter', name: 'cc.enter', target: `owner ${p.id}`, label: `This is me: ${who(p)}`, then: asksWhich(ui),
+      input: { code: typed.code, teamName: null, name: null, label: known.label, recovery: typed.recovery, person: p.id },
+    })))),
+  ]
+}
+
 export function entry(ui: Ui): Kid[] {
   const { waiting = null, text = null, stopped = null } = ui.view.enter ?? {}
   if (waiting !== null || stopped === null) old = null
+  if (waiting !== null) owners = null
+  if (owners !== null) return which(ui, owners)
   const kind = waiting === null || (waiting === 'join' && known.kind === 'machine') ? known.kind : WAITS[waiting]
   const words = kind === null ? JOIN : WORDS[kind]
   // One that waits goes on without what was typed, which is here only until the page closes
@@ -104,8 +126,9 @@ export function entry(ui: Ui): Kid[] {
       // Only what is on the page: a name of the computer that is not there is the one it had
       input: () => {
         const only = (f: (typeof words.fields)[number]) => (words.fields.includes(f) ? typed[f] : null)
-        return { code: typed.code, teamName: only('teamName'), name: only('name'), label: only('label') ?? known.label, recovery: only('recovery') }
+        return { code: typed.code, teamName: only('teamName'), name: only('name'), label: only('label') ?? known.label, recovery: only('recovery'), person: null }
       },
+      then: asksWhich(ui),
     }),
     waiting === null && words.more !== null && quiet(words.more),
   ]
@@ -122,6 +145,8 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
   const team = ui.view.teamName
   const at = g.at === null ? '' : ` on ${day(g.at)}, ${hour(g.at)}`
   const title = team !== null && g.how !== 'not_known' && sec(ends[g.how](team))
+  // Nothing here can end it but what it says
+  if (g.copy === 'going' && g.stopped !== null) return [...notices(ui, ui.view.notices), note(g.stopped, true, 'stopped')]
   if (g.how === 'deleted') return [
     title,
     quiet(g.by !== null && `${g.by}, an owner, deleted the team${at}.`, g.copy === 'gone' && `${g.by === null ? '' : ' '}Its messages and keys were deleted from this computer.`),

@@ -169,7 +169,7 @@ function whole(ui: Ui, t: TeamView): Kid[] {
     ...(added.length > 0 ? [sec('Add a computer'), ...codes(ui, t, added, 'Cancel'),
       h('p', { class: 'm', key: 'how added' }, 'Paste it in Craftar Communication on your other computer. It works once, for 15 minutes.')]
       : me ? [change(ui, t, 'Add a computer', 'computer', me.who.id, t.press.addComputer), saidOf(ui, 'computer', me.who.id)] : []),
-    sec('History'), rows('retention', row('keep', 'Keep messages', t.retentionDays === null ? '' : `${kept(t.retentionDays)}, for the whole team`,
+    sec('History'), rows('retention', row('keep', 'Keep messages', `${t.retentionDays === null ? 'no limit' : kept(t.retentionDays)}, for the whole team`,
       t.owner && opens(ui, t, 'Change', 'retention', null, { value: String(t.retentionDays ?? '') }))),
     sec('Your agents'), ...yourAgents(ui),
     ...listed(),
@@ -286,7 +286,7 @@ function ask(ui: Ui, t: TeamView, q: Question): Node_ {
   if (q.act === 'turn-off') {
     const c = x!.computers.find((m) => m.id === q.target)!
     const last = `${p} cannot use the team until someone makes a code for a new one.`
-    return card(`Turn off ${c.label} of ${p}?`, c.typed ? [`${p} is an owner and this is ${p}\u2019s last computer. ${last}`] : x!.computers.length === 1 ? [last] : [], 'Turn off', c.press, 'Keep it on', c.typed)
+    return card(`Turn off ${c.label} of ${p}?`, c.typed ? [`${p} is an owner and this is ${p}\u2019s last computer. ${last}`] : [x!.computers.length === 1 ? last : `It is disconnected, and the team gets a new key. ${p} keeps the other computers.`], 'Turn off', c.press, 'Keep it on', c.typed)
   }
   return x!.removeTyped
     ? card(`Remove ${p}, an owner, from ${name}?`, [`All of ${p}\u2019s computers are disconnected, and the team gets a new key and a new recovery code. ${p} keeps what was already received.`], `Remove ${p}`, press.remove, `Keep ${p}`, true)
@@ -305,7 +305,7 @@ function retention(ui: Ui, t: TeamView, q: Question): Node_ {
   const known = days === null || (counted !== null && counted.days === days && counted.count !== null)
   const n = (known && counted?.count) || 0
   return h('div', { class: 'card', key: 'ask retention' },
-    h('b', {}, days ? `Keep messages for ${kept(days)}?` : 'Keep messages'),
+    h('b', {}, days ? `Keep messages for ${kept(days)}?` : days === null ? 'Keep messages with no limit?' : 'Keep messages'),
     h('label', { key: 'days' }, 'Days, from 30, or empty for no limit', h('input', { value: field, input: (v) => count(ui, t, v) })),
     n > 0 && note(`This deletes ${plus(n, 'message')} now, for the whole team.`, true, 'count'),
     counted !== null && counted.say !== null && note(counted.say, true, 'why'), ui.said('retention ', counted?.say),

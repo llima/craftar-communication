@@ -1,7 +1,7 @@
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { button, press, type } from '../test-support/dom'
-import { notice, sent, settle, w } from '../test-support/panel'
+import { notice, person, sent, settle, w } from '../test-support/panel'
 import { NOTICE, notDone } from './sentences'
 import type { EnterView, GoneView, View } from './view'
 
@@ -12,7 +12,7 @@ let did: (i: any) => unknown = () => ({ ok: true })
 const out = (o: Partial<View>) => w.show({}, { teamName: null, inbox: null, team: null, online: false, ...o })
 const enter = (o: Partial<EnterView> = {}) => out({ screen: 'enter', enter: { waiting: null, text: null, stopped: null, ...o } })
 const gone = (o: Partial<GoneView> = {}, team: string | null = 'acme') =>
-  out({ screen: 'gone', teamName: team, gone: { how: 'removed', by: 'Ana', at: '2020-12-24T14:10:00', copy: 'here', press: 'gone', ...o } })
+  out({ screen: 'gone', teamName: team, gone: { how: 'removed', by: 'Ana', at: '2020-12-24T14:10:00', copy: 'here', stopped: null, press: 'gone', ...o } })
 const input = (words: string) => {
   const l = w.place().all.find((e) => e.tagName === 'LABEL' && e.textContent === words)
   assert.ok(l, `${words} in: ${w.words()}`)
@@ -94,7 +94,7 @@ test('no team: one field for every code, and where one comes from', async () => 
   assert.deepEqual(w.buttons(), ['-Join'])
   await write(NAME, 'Ben')
   await w.click('Join')
-  assert.deepEqual(w.of('cc.enter'), [{ code: 'c1', teamName: null, name: 'Ben', label: 'Computer 1', recovery: null }])
+  assert.deepEqual(w.of('cc.enter'), [{ code: 'c1', teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, person: null }])
 })
 
 test('the fields follow the code, and the field of the code stays', async () => {
@@ -105,7 +105,7 @@ test('the fields follow the code, and the field of the code stays', async () => 
   assert.equal(input(HERE).value, 'Computer 1')
   await write(HERE, 'Laptop')
   await w.click('Join')
-  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c2', teamName: null, name: null, label: 'Laptop', recovery: null })
+  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c2', teamName: null, name: null, label: 'Laptop', recovery: null, person: null })
 
   await write(CODE, 'c3')
   w.says('Create your team')
@@ -114,7 +114,7 @@ test('the fields follow the code, and the field of the code stays', async () => 
   assert.deepEqual(w.buttons(), ['-Create'])
   await write(NAME, 'Ana')
   await w.click('Create')
-  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c3', teamName: 'acme', name: 'Ana', label: 'Laptop', recovery: null })
+  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c3', teamName: 'acme', name: 'Ana', label: 'Laptop', recovery: null, person: null })
 
   await write(CODE, 'c4')
   w.says('Recover your team', 'Your lost computers are turned off, and you get a new recovery code.')
@@ -122,7 +122,7 @@ test('the fields follow the code, and the field of the code stays', async () => 
   assert.equal(input('Code from the operator'), field)
   await write('Recovery code of your team', 'r1')
   await w.click('Recover')
-  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c4', teamName: null, name: null, label: 'Computer 1', recovery: 'r1' })
+  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c4', teamName: null, name: null, label: 'Computer 1', recovery: 'r1', person: null })
 })
 
 test('a name that was typed for the computer leaves only while its field is on the page', async () => {
@@ -131,7 +131,7 @@ test('a name that was typed for the computer leaves only while its field is on t
   await write(CODE, 'c1')
   await write(NAME, 'Ben')
   await w.click('Join')
-  assert.deepEqual(w.of('cc.enter'), [{ code: 'c1', teamName: null, name: 'Ben', label: 'Computer 1', recovery: null }])
+  assert.deepEqual(w.of('cc.enter'), [{ code: 'c1', teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, person: null }])
   await write(CODE, 'c2')
   assert.equal(input(HERE).value, 'Laptop of Ana')
 })
@@ -349,7 +349,7 @@ test('what is erased changed: its button is another one, and the press waits aga
 
 test('a recovery code that was not saved is over the copy that goes, and over its question', async () => {
   const code = notice({ kind: 'recovery_code', id: 'recovery_code', text: NOTICE.created, act: 'saved', code: 'R-1' })
-  const show = () => out({ screen: 'gone', teamName: 'acme', notices: [code], gone: { how: 'unknown', by: null, at: null, copy: 'here', press: 'gone' } })
+  const show = () => out({ screen: 'gone', teamName: 'acme', notices: [code], gone: { how: 'unknown', by: null, at: null, copy: 'here', stopped: null, press: 'gone' } })
   await show()
   w.says('acme no longer exists on the server', NOTICE.created, 'R-1', 'I saved it')
   // Until it was saved, nothing else stands out
@@ -413,4 +413,33 @@ test('the team was deleted: who did it, and what is gone from here only once it 
   assert.equal(w.words(), first + ' Its messages and keys were deleted from this computer.Paste a code')
   await w.click('Paste a code')
   assert.deepEqual(w.of('cc.erase'), [{ press: 'gone' }])
+})
+
+test('more than one owner: which one comes back is asked, and the press carries that one', async () => {
+  did = () => said
+  let said: any = { ok: false, say: null, marked: null, owners: { team: 'acme', people: [{ ...person('Ana'), id: 'a1' }, { ...person('Ana', '7kq2'), id: 'a2' }] } }
+  await enter()
+  await write(CODE, 'c4')
+  await write('Recovery code of your team', 'r1')
+  await w.click('Recover')
+  w.says('Recover your team', 'acme has more than one owner. Which one are you? The computers of the one you choose are turned off.', 'Anaowner', 'Ana \u00b7 7kq2owner')
+  assert.deepEqual(labels(), [])
+  assert.deepEqual(w.buttons(), ['This is me', 'This is me'])
+  await enter()
+  assert.deepEqual(w.buttons(), ['This is me', 'This is me'], 'another view does not take the question away')
+  // What fails is said over the form again
+  said = { ok: false, say: 'This code no longer works. Ask for a new one.', marked: null }
+  const rows = w.place().all.filter((e) => e.className === 'row')
+  await w.click('This is me', rows[1])
+  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c4', teamName: null, name: null, label: 'Computer 1', recovery: 'r1', person: 'a2' })
+  w.says('This code no longer works.')
+  assert.ok(labels().length > 0)
+})
+
+test('a copy that is not fully erased says what the person can do, and nothing else', async () => {
+  for (const how of ['removed', 'deleted', 'not_known'] as const) {
+    await gone({ how, copy: 'going', stopped: 'Restart Orca to finish.' })
+    assert.equal(w.words(), 'Restart Orca to finish.')
+    assert.deepEqual(w.buttons(), [])
+  }
 })

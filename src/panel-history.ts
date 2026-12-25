@@ -21,10 +21,11 @@ const PAUSE = 1_000
 /** Asked about at once: a request has a size limit */
 const ROWS = 1_000
 
-type Found = { items: FoundView[]; before: number | null; say: string | null }
+/** `here`: the service did not answer, and only this computer was searched */
+type Found = { items: FoundView[]; before: number | null; say: string | null; here: boolean }
 /** What was found for `words`. Other words are another list, and an answer to the one before finds it gone. */
 type List = Found & { words: string; pages: number; readAt: number; asking: boolean }
-const listOf = (words: string): List => ({ words, items: [], before: null, say: null, pages: 0, readAt: -Infinity, asking: false })
+const listOf = (words: string): List => ({ words, items: [], before: null, say: null, here: false, pages: 0, readAt: -Infinity, asking: false })
 let list = listOf('')
 /** `ended`: the service has no older message of it. `again`: it changed while it was read. */
 type Open = { id: string; pages: number; ended: boolean; talk: Talk | null; say: string | null; asking: boolean; again: boolean; deleting: string | null; handing: string | null }
@@ -73,6 +74,7 @@ async function find(ui: Ui, first: boolean): Promise<void> {
   let [before, pages] = first ? [null, 0] : [l.before, l.pages]
   const last = first ? Math.min(Math.max(l.pages, 1), PAGES) : pages + 1
   let failed: Found | null | undefined
+  let here = first ? false : l.here
   do {
     const found: Found | null = await ui.ask<Found>('cc.history', { words: l.words, before }).catch(() => null)
     if (list !== l) return
@@ -82,6 +84,7 @@ async function find(ui: Ui, first: boolean): Promise<void> {
     }
     // The newest message of a conversation speaks for it, whichever page it came in
     for (const s of found.items) if ((all.get(s.conversation)?.at ?? '') <= s.at) all.set(s.conversation, s)
+    here ||= found.here
     ;[before, pages] = [found.before, pages + 1]
   } while (pages < last && before !== null)
   // Further down no page is read again: the worker knows what was deleted there, or is past its time
@@ -104,7 +107,7 @@ async function find(ui: Ui, first: boolean): Promise<void> {
       // Further down nothing changed, and the walk goes on. One that is gone may have an earlier message there.
       if (!lost && l.pages > pages) [before, pages] = [l.before, l.pages]
     }
-    Object.assign(l, { items: [...all.values()].sort((a, b) => (a.at < b.at ? 1 : -1)), before, pages, say: null })
+    Object.assign(l, { items: [...all.values()].sort((a, b) => (a.at < b.at ? 1 : -1)), before, pages, say: null, here })
   }
   if (open !== null || ui.tab !== 'History') return
   ui.redraw()
@@ -146,9 +149,14 @@ function drawList(ui: Ui): Kid[] {
     months.set(month, [...(months.get(month) ?? []), s])
   }
   const days = ui.view.team?.retentionDays ?? null
+  const searched = list.words.trim() !== ''
   return [
     h('label', { key: 'search' }, 'Search', h('input', { placeholder: 'Person, title or text', value: list.words, input: (v) => search(ui, v) })),
     list.say !== null && note(list.say, true, 'say'),
+    searched && list.here && ui.view.screen === 'team' && note('Offline. Only the messages kept on this computer were searched.', false, 'here'),
+    // Read to its end, and nothing is there
+    list.pages > 0 && list.items.length === 0 && list.before === null && list.say === null && (searched || !list.here)
+      && h('p', { class: 'm', key: 'nothing' }, searched ? 'Nothing found.' : 'No conversations yet.'),
     ...[...months].flatMap(([month, all]) => [sec(month), h('div', { class: 'card rows', key: 'rows ' + month }, ...all.map((s) => talkRow(ui, s)))]),
     days !== null && list.items.length > 0 && h('p', { class: 'm', key: 'kept' }, `Messages are kept for ${kept(days)}, then deleted. The owner of the team can change this.`),
   ]
@@ -157,8 +165,8 @@ export const kept = (days: number): string => (days === 365 ? '12 months' : `${d
 
 const talkRow = (ui: Ui, s: Sent): Node_ =>
   row(s.conversation, h('button', { class: 'nm', key: 'open', click: () => enter(ui, s.conversation) }, s.title ?? who(s.person)), `${who(s.person)} \u00b7 ${day(s.at)}`, its(s.state, 'st'))
-/** The words for one that nobody here answered, and for one that the service lost, are not approved yet */
-const its = (s: Sent['state'], kind: 'st' | 'chip'): Kid => s !== 'received' && s !== 'not delivered' && (kind === 'st' ? state(s, KINDS[s]) : h('span', { class: `chip ${KINDS[s]}`.trim() }, s))
+/** The words for one that the service lost are not approved yet */
+const its = (s: Sent['state'], kind: 'st' | 'chip'): Kid => s !== 'not delivered' && (kind === 'st' ? state(s, KINDS[s]) : h('span', { class: `chip ${KINDS[s]}`.trim() }, s))
 
 // One conversation
 

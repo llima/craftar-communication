@@ -396,3 +396,30 @@ test('an invitation whose time ended leaves by itself: the view is read, and not
     Object.assign(globalThis, { setTimeout: real })
   }
 })
+
+test('no limit: the question, and the row after it', async () => {
+  await w.click('Change')
+  await w.types('')
+  w.says('Keep messages with no limit?')
+  await w.types('7')
+  w.not('with no limit?')
+  w.says('Keep messages')
+  await w.show({ retentionDays: null })
+  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.show({ retentionDays: null })
+  await w.tab('Team')
+  w.says('Keep messagesno limit, for the whole team')
+})
+
+test('a computer that is not the last one of its person: what turning it off does', async () => {
+  await w.show({ people: [someone('Ana', { me: true, role: 'owner' }), someone('Ben', { computers: [computer('b1', 'Laptop'), computer('b2', 'Office')] })] })
+  await w.click('Ben')
+  await w.click('Turn off', w.place().all.find((e) => e.className === 'row')!)
+  w.says('Turn off Laptop of Ben?', 'It is disconnected, and the team gets a new key. Ben keeps the other computers.')
+})
+
+test('a change that nobody else made has only its time', async () => {
+  changes = { items: [{ seq: 3, at: today(8, 10), type: 'recover', text: 'Ana came back with the recovery code', by: '' }], before: null }
+  await w.show()
+  w.says('Ana came back with the recovery code08:10')
+})

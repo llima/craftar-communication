@@ -100,6 +100,8 @@ export function agents(ui: Ui, id: string, at: string, done = () => {}): Kid[] {
       turn('Choose another coordinator', () => { choosing.add(id); ui.redraw() }, 'lk')]
   }
   if (r.gone !== null) out.push(note(`The coordinator that asked, in ${r.gone}, is closed. Choose another one, or open a new one and it shows up here.`, true, 'gone'))
+  // Said alone, and only when nobody could be missing
+  if (r.rows.length === 0 && r.gone === null && !r.cut && !off && !windows && !other) out.push(note('No agent is open on this computer. Open one and it shows up here.', false, 'none'))
   out.push(r.rows.length > 0 && h('div', { key: 'agents' }, ...r.rows.map((x) => agent(ui, id, x, at, done, off || other || windows))))
   out.push(r.cut && h('p', { class: 'm', key: 'cut' }, 'Some agents are not in this list.'))
   return out

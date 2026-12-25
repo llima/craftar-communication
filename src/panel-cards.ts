@@ -36,10 +36,10 @@ export const toCopy = (at: string, text: string, kind = 'msg'): Node_ => h(kind 
 const PLAIN: readonly Notice['kind'][] = ['other_orca', 'invites_cancelled']
 
 /** Of a change that the person made, which every tab tells */
-const OF_CHANGES: readonly Notice['kind'][] = ['recovery_code', 'invites_cancelled', 'pending', 'stopped']
+const OF_CHANGES: readonly Notice['kind'][] = ['recovery_code', 'invites_cancelled', 'pending', 'stopped', 'missed']
 export const changesOnly = (of: Notice[]): Notice[] => of.filter((n) => OF_CHANGES.includes(n.kind))
 
-/** Whether the copy of a team that the service does not know is to be deleted */
+/** Whether the copy of a team that the service does not know, or that has no key, is to be deleted */
 let asking = false
 
 export const erase = (ui: Ui, at: string, words: string, press: string, then?: (did: Did) => void, kind = 'b go'): Node_ =>
