@@ -387,6 +387,8 @@ export class Requests {
           return null
         })
         if (gone === null) return no(SAY.files_stay)
+        // A folder that leads elsewhere now is not followed
+        if (gone.look.ours) return no(SAY.files_stay)
         ruleToDelete = gone.ruleToDelete
         kept = gone.look.notes.filter((n) => n.why === 'edited').map((n) => shown(setup.fromHome(n.path)))
         return DONE

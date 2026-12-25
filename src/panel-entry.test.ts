@@ -499,3 +499,30 @@ test('which owner: asked for the code that was pressed, whatever is typed or dra
   const sent = w.of('cc.enter').at(-1)
   assert.deepEqual([sent.code, sent.recovery, sent.person], ['c4', 'r1', 'a2'])
 })
+
+test('which owner: a choice that got no answer, and then stopped, says why over the form', async () => {
+  const people = [{ ...person('Ana'), id: 'a1' }, { ...person('Cora'), id: 'a2' }]
+  did = () => ({ ok: false, say: null, marked: null, owners: { team: 'acme', people } })
+  await enter()
+  await write(CODE, 'c4')
+  await write('Recovery code of your team', 'r1')
+  await w.click('Recover')
+  w.says('This is me')
+  did = () => ({ ok: true })
+  let fail: (e: Error) => void = () => {}
+  did = () => new Promise((_, no) => { fail = no })
+  await w.click('This is me', w.place().all.filter((e) => e.className === 'row')[1])
+  await enter({ waiting: 'recover', text: 'Not yet.' })
+  await enter({ stopped: 'This code no longer works. Ask for a new one.' })
+  w.says('This code no longer works. Ask for a new one.')
+  w.not('This is me')
+  process.once('unhandledRejection', () => {})
+  fail(new Error('gone'))
+  await settle()
+  did = () => ({ ok: true })
+})
+
+test('going, with no reason to tell: no empty line', async () => {
+  await gone({ how: 'not_known', by: null, at: null, copy: 'going' })
+  assert.deepEqual([w.words(), w.place().all.filter((e) => e.tagName === 'P' && e.textContent === '').length], ['Delete this copy', 0])
+})

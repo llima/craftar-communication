@@ -102,12 +102,12 @@ export class Store {
     return this.disk.ready
   }
 
-  /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca */
   /** An erase that began is on the disk, and the next start ends it */
   erasing(): boolean {
     return this.disk.erasing
   }
 
+  /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca */
   stuck(): boolean {
     return !this.disk.host.settled()
   }

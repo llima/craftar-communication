@@ -435,3 +435,20 @@ test('files that were removed only in part: why, and Remove again', async () => 
   await w.show({}, { setup: { ...setup, ours: false } })
   w.not('Skill and program')
 })
+
+test('what was removed is told until another tab is opened, and then it can be set up again', async () => {
+  await w.show()
+  await w.tab('Team')
+  more['cc.setup'] = () => {
+    w.view!.setup = { ...READY, state: 'none', hand: false, ours: false, rule: null }
+    return { did: { ok: true }, ruleToDelete: RULE, kept: [] }
+  }
+  await w.click('Remove', w.place().all.find((e) => e.className === 'row' && e.textContent.startsWith('Skill and program'))!)
+  w.says('The skill and the program were removed.')
+  await w.tab('Team')
+  w.says('The skill and the program were removed.')
+  await w.tab('Inbox')
+  await w.tab('Team')
+  w.not('were removed')
+  assert.ok(w.buttons().includes('Set up'))
+})

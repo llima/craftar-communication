@@ -1207,3 +1207,114 @@ test('stopped while a try is on its way that ends another way: it stays stopped'
     assert.equal(s.events.filter((e) => e.kind === 'message').length, 0, code)
   }
 })
+
+async function stuckOne(p: any, s: any, ben: any, text = 'Stop me') {
+  const d = await p.drafts.add({ to: ben.person, conversation: null, inReplyTo: null, title: 'Hello', text, origin: from('COORDINATOR') })
+  await p.outbox.press(d, text)
+  s.before = async (f: any) => { if (f.type === 'send') throw new ServiceError('internal') }
+  await p.outbox.run()
+  p.time.ms += 25 * 60 * 60_000
+  await p.outbox.run()
+  assert.equal(p.outbox.waiting()[0].failing, true)
+  return d
+}
+const storedIn = (s: any) => s.events.filter((e: any) => e.kind === 'message').length
+
+test('stopped after new bytes that did not leave, whose write back the disk refused: they never leave', async () => {
+  const { ben, s, p } = await acme()
+  const d = await stuckOne(p, s, ben)
+  // stale_epoch once: signed again; the connection is lost while the new bytes are written; the disk refuses the write back
+  s.before = async (f: any) => { if (f.type === 'send') { s.before = async () => {}; arm(); throw new ServiceError('stale_epoch') } }
+  let sets = 0
+  const arm = () => { p.disk.instead = (m: string, k: string) => {
+    if (m !== 'set' || !k.startsWith('outbox/')) return null
+    sets++
+    if (sets === 2) { p.time.connected = false }
+    return sets >= 3 ? new HostSays('action_failed') : null
+  } }
+  await p.outbox.run().catch(() => {})
+  p.disk.instead = () => null
+  p.time.connected = true
+  assert.equal(await p.outbox.stop(d.id), true)
+  await p.outbox.run()
+  assert.equal(storedIn(s), 0)
+})
+
+test('stopped while it is signed again: it does not leave', async () => {
+  const { ben, s, p } = await acme()
+  const d = await stuckOne(p, s, ben)
+  s.before = async (f: any) => { if (f.type === 'send') { s.before = async () => {}; throw new ServiceError('stale_epoch') } }
+  const made = (p.outbox as any).made.bind(p.outbox)
+  let stop: any
+  ;(p.outbox as any).made = async (...a: any[]) => { const w = await made(...a); stop ??= await p.outbox.stop(d.id); return w }
+  await p.outbox.run()
+  assert.deepEqual([stop, p.outbox.waiting(), p.outbox.back().map((b: any) => b.why)], [true, [], ['unconfirmed']])
+  assert.equal(storedIn(s), 0)
+})
+
+test('stopped while its new bytes are written, and the connection goes: it does not leave', async () => {
+  const { ben, s, p } = await acme()
+  const d = await stuckOne(p, s, ben)
+  let armed = false, sets = 0, stop: any
+  s.before = async (f: any) => { if (f.type === 'send') { s.before = async () => {}; armed = true; throw new ServiceError('stale_epoch') } }
+  p.disk.late = (m: string, k: string) => {
+    if (!armed || m !== 'set' || !k.startsWith('outbox/') || ++sets !== 2) return null
+    p.time.connected = false
+    stop = p.outbox.stop(d.id)
+    return soon(30) as Promise<void>
+  }
+  await p.outbox.run()
+  const said = await stop
+  p.time.connected = true
+  await p.outbox.run()
+  assert.deepEqual([said, p.outbox.waiting(), p.outbox.back().map((b: any) => b.why)], [true, [], ['unconfirmed']])
+  assert.equal(storedIn(s), 0)
+})
+
+test('stopped, and its own event comes: it is not offered any more, with no run', async () => {
+  const { ben, s, p } = await acme()
+  const d = await stuckOne(p, s, ben)
+  // It kept it, and says that it failed
+  s.before = async (f: any) => { if (f.type === 'send') { s.before = async () => {}; await s.ask(f); throw new ServiceError('internal') } }
+  await p.outbox.run()
+  assert.equal(await p.outbox.stop(d.id), true)
+  await p.mail.event(s.events.at(-1)!)
+  assert.deepEqual(p.outbox.back(), [])
+  await p.outbox.run()
+  assert.equal(storedIn(s), 1)
+})
+
+test('stopped, not there when it was looked for, and its event comes later: it is not offered any more', async () => {
+  const { ben, s, p } = await acme()
+  const d = await stuckOne(p, s, ben)
+  let wire: any
+  s.before = async (f: any) => { if (f.type === 'send') { wire = f; throw new ServiceError('internal') } }
+  await p.outbox.run()
+  await p.outbox.stop(d.id)
+  s.before = async () => {}
+  await p.outbox.run()
+  await s.ask(wire)
+  await p.mail.event(s.events.at(-1)!)
+  await p.outbox.run()
+  const q = await p.again(); await q.outbox.restart(); await q.resume(); await q.outbox.run()
+  assert.equal(q.outbox.back().length, 0)
+})
+
+for (const how of ['here', 'on another computer', 'on another computer, before its own event came'] as const) test('stopped, and the message that the service had is deleted ' + how + ': its text is not offered', async () => {
+  const { ben, s, p } = await acme()
+  const d = await stuckOne(p, s, ben, 'Delete me')
+  s.before = async (f: any) => { if (f.type === 'send') { s.before = async () => {}; await s.ask(f); throw new ServiceError('internal') } }
+  await p.outbox.run()
+  assert.equal(await p.outbox.stop(d.id), true)
+  if (!how.includes('before')) await p.mail.event(s.events.at(-1)!)
+  if (how === 'here') await p.mail.remove(d.id)
+  else {
+    await s.ask({ type: 'delete', id: d.id } as any)
+    await p.mail.event(s.events.at(-1)!)
+  }
+  assert.deepEqual(p.outbox.back(), [])
+  await p.outbox.run()
+  const q = await p.again()
+  await q.outbox.restart()
+  assert.deepEqual([q.outbox.back(), q.outbox.waiting()], [[], []])
+})

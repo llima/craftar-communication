@@ -85,7 +85,9 @@ export class Plugin {
   /** Somebody pressed to enter after that erase: another press to erase is another one */
   private entered = false
   /** An erase that did not end. It is made again before anything is opened: nobody gets back what they erased. */
-  private unerased: { key: string | null; locked?: boolean } | null = null
+  private unerased: { key: string | null; refused?: 'key' | 'disk' } | null = null
+  /** A start could not end an erase that a stop had cut */
+  private cut = false
   /** The team whose copy is erased: why, who and when, in memory only. Of one that was deleted, until the person goes on. */
   private last: Farewell | null = null
   /** What the settings said last. Without an answer nothing is shown. */
@@ -113,7 +115,7 @@ export class Plugin {
       event: (e) => this.guarded(async () => {
         await this.mail.event(e)
         // What was pressed while the log was behind waits for this
-        if (!this.settle() && e.kind === 'record') void this.quietly(() => this.outbox.run())
+        if (!this.settle() && (e.kind === 'record' || this.outbox.leaves())) void this.quietly(() => this.outbox.run())
       }),
       line: (l) => this.line(l),
     }, this.clock)
@@ -223,6 +225,7 @@ export class Plugin {
 
   private async erased(): Promise<void> {
     const { key } = (this.unerased ??= { key: this.vault.named() })
+    let refused: 'key' | 'disk' = 'disk'
     try {
       // The doors first: what was cut would dial again. Whatever fails after this, nobody is served what was erased.
       this.end()
@@ -230,13 +233,15 @@ export class Plugin {
       this.its = this.made()
       this.connection.as(null)
       await this.connection.idle()
-      await this.store.erase(() => this.vault.erase(key))
+      await this.store.erase(async () => {
+        await this.vault.erase(key).catch((e) => { refused = 'key'; throw e })
+      })
       this.unerased = null
       await this.reopen()
       this.failed = false
     } catch {
       this.failed = true
-      if (this.unerased) this.unerased.locked = this.vault.state() === 'locked'
+      if (this.unerased) this.unerased.refused = refused
       this.mend()
       throw new Error('store_failed')
     } finally {
@@ -258,7 +263,14 @@ export class Plugin {
     if (there === 'erasing') {
       // It did not answer: nothing says that the key is gone
       if (state === 'missing') state = await this.vault.open(true)
-      await this.store.endErase(state, () => this.vault.erase())
+      try {
+        await this.store.endErase(state, () => this.vault.erase())
+      } catch (e) {
+        // A key store that does not answer, or is not there, is said first
+        this.cut = state === 'none' || state === 'ready'
+        throw e
+      }
+      this.cut = false
       state = await this.vault.open((await this.store.look()) === 'sealed')
     }
     if (state === 'ready') await this.store.open()
@@ -376,6 +388,7 @@ export class Plugin {
 
   /** `erased`: what was here is gone too, which is told of a team that was deleted. A press to enter ends it. */
   farewell(): (Farewell & { erased: boolean }) | null {
+    if (this.cut) return { how: 'not_known', team: '', mine: false, by: null, at: null, erased: false }
     if (!this.last) return null
     if (this.unerased) return { ...this.last, erased: false }
     return this.last.how === 'deleted' ? { ...this.last, erased: true } : null
@@ -383,9 +396,10 @@ export class Plugin {
 
   /** Why the last try to erase did not end, when only the person can help. `saving`: Orca took not even the mark, and a restart forgets it. */
   eraseStopped(): 'restart' | 'saving' | 'locked' | null {
+    if (this.cut) return 'restart'
     if (!this.unerased) return null
-    if (this.store.stuck() || this.vault.stuck()) return this.store.erasing() ? 'restart' : 'saving'
-    return this.unerased.locked ? 'locked' : null
+    if (this.unerased.refused === 'disk' || this.store.stuck() || this.vault.stuck()) return this.store.erasing() ? 'restart' : 'saving'
+    return this.unerased.refused ? 'locked' : null
   }
 
   forget(): void {

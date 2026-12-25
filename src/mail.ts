@@ -665,7 +665,7 @@ export class Mail {
     }
   }
 
-  private isGone(id: string): boolean {
+  isGone(id: string): boolean {
     return this.ids.gone[id] !== undefined
   }
 

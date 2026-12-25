@@ -38,6 +38,9 @@ let later: ReturnType<typeof setTimeout> | undefined
 
 export const teamPlace = (): string => `${page ?? ''} ${question ? question.act + question.target : ''}`
 
+/** What was removed is told until another tab is opened */
+export const teamHidden = (): void => { removed = null }
+
 /** Out of the team */
 export function teamLeft(): void {
   clearTimeout(counting)

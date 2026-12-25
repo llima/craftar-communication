@@ -19,7 +19,10 @@ let known: { code: string; kind: Kind | null; label: string } = { code: '', kind
 /** Why an entry stopped, as it stood when another code was typed: it is no answer to this one */
 let old: string | null = null
 /** Of a team with more than one owner: who comes back is asked, for the code that was pressed */
-let owners: { team: string; people: Who[]; sent: { code: string; label: string; recovery: string } } | null = null
+type Pressed = { code: string; label: string; recovery: string }
+let owners: { team: string; people: Who[]; sent: Pressed } | null = null
+/** One of them was chosen: what comes of it is said over the form */
+let chosen = false
 /** The history of a team that is gone is read, and whether its copy is to be deleted is asked */
 let [reading, deleting] = [false, false]
 
@@ -32,7 +35,6 @@ export function entryLeft(screen: View['screen']): void {
   if (screen !== 'team' && screen !== 'gone') return
   typed = { ...NOTHING }
   known = { code: '', kind: null, label: '' }
-  pressed = { code: '', label: '', recovery: '' }
   old = owners = null
 }
 
@@ -87,7 +89,8 @@ async function look(ui: Ui): Promise<void> {
 }
 
 /** Another press than the first answers it: whatever that says is over the form again */
-const asksWhich = (ui: Ui, sent: () => NonNullable<typeof owners>['sent']) => (did: Did): void => {
+const asksWhich = (ui: Ui, sent: () => Pressed) => (did: Did): void => {
+  chosen = false
   owners = did.ok || !did.owners ? null : { ...did.owners, sent: sent() }
   ui.redraw()
 }
@@ -98,17 +101,15 @@ function which(ui: Ui, { team, people, sent }: NonNullable<typeof owners>): Kid[
     quiet(`${team} has more than one owner. Which one are you? The computers of the one you choose are turned off.`),
     h('div', { class: 'card rows', key: 'owners' }, ...people.map((p) => row(p.id, who(p), 'owner', asks(ui, 'This is me', {
       at: 'enter', name: 'cc.enter', target: `owner ${p.id}`, label: `This is me: ${who(p)}`, then: asksWhich(ui, () => sent),
-      input: { ...sent, teamName: null, name: null, person: p.id },
+      input: () => { chosen = true; return { ...sent, teamName: null, name: null, person: p.id } },
     })))),
   ]
 }
 
-/** Of the last press: the fields may say something else by the time it is answered */
-let pressed = { code: '', label: '', recovery: '' }
-
 export function entry(ui: Ui): Kid[] {
   const { waiting = null, text = null, stopped = null } = ui.view.enter ?? {}
   if (waiting !== null || stopped === null) old = null
+  if (waiting !== null && chosen) owners = null
   // A view that was read before the answer may still wait
   if (owners !== null && waiting === null) return which(ui, owners)
   const kind = waiting === null || (waiting === 'join' && known.kind === 'machine') ? known.kind : WAITS[waiting]
@@ -118,6 +119,8 @@ export function entry(ui: Ui): Kid[] {
   const field = (name: keyof Typed, label: string, input: (v: string) => void, placeholder?: string) =>
     h('label', { key: name }, label, h('input', { value: typed[name], placeholder, disabled: waiting !== null, input }))
   const told = ui.said('enter')
+  // The fields may say something else by the time it is answered
+  let pressed: Pressed = { code: '', label: '', recovery: '' }
   const lacks = [typed.code, ...words.fields.map((f) => typed[f])].some((v) => v.trim() === '')
   return [
     sec(words.title),

@@ -10,7 +10,7 @@ import { handLeft, measure } from './panel-hand'
 import { notices } from './panel-cards'
 import { history, historyLeft, historyPlace, historyRead, historyScroll, historyHidden } from './panel-history'
 import { inbox, inboxRead } from './panel-inbox'
-import { team, teamLeft, teamPlace, teamRead, teamScroll } from './panel-team'
+import { team, teamHidden, teamLeft, teamPlace, teamRead, teamScroll } from './panel-team'
 import { restart } from './press'
 import { note, type Tab, type Ui } from './ui'
 import type { View } from './view'
@@ -112,6 +112,7 @@ const ui: Ui = {
   read,
   go(to) {
     if (tab === 'History') historyHidden()
+    if (tab === 'Team' && to !== tab) teamHidden()
     tab = to
     show()
     if (view !== null) void readTab()

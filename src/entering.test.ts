@@ -1158,13 +1158,14 @@ test('a creation told to wait keeps its time through a restart', async () => {
   assert.equal(posts, 2)
   const d = await c.again()
   await d.entering.resume()
-  await new Promise((r) => setTimeout(r, 20))
+  for (let n = 0; n < 400 && d.waits.length === 0; n++) await new Promise((r) => setTimeout(r, 2))
   assert.deepEqual([posts, d.waits.length, d.waits[0] > 590_000 && d.waits[0] <= 600_000, d.entering.waiting()], [2, 1, true, 'create'])
   // A computer whose clock went back waits no longer than it was told
   const kept = d.store.blob<any>('pending')
   await kept.put({ ...kept.get(), wait: { until: Date.now() + 1e12, ms: 600_000 } })
   const e = await d.again()
   await e.entering.resume()
+  for (let n = 0; n < 400 && e.waits.length === 0; n++) await new Promise((r) => setTimeout(r, 2))
   assert.deepEqual([posts, e.waits], [2, [600_000]])
   g.before = async () => {}
   await e.run()

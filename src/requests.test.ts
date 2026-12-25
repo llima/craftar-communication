@@ -1,7 +1,6 @@
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync } from 'node:fs'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newMachine } from '../test-support/acme-team'
 import { invitation } from '../test-support/acme-computer'
@@ -977,13 +976,9 @@ test('Orca stopped saving: said while it lasts, and an erase that it stopped say
   await until(async () => (await view(w)).gone?.how === 'removed')
   assert.equal((await view(w)).gone!.stopped, null)
   // Only what is written on the disk is ended by a restart
-  let marked = false
-  store.erasing = () => marked
   store.erase = async () => { stuck = true; throw new Error('no') }
   await asks(w, 'cc.erase', { press: (await view(w)).gone!.press })
   assert.deepEqual([(await view(w)).gone!.copy, (await view(w)).gone!.stopped], ['going', NOTICE.not_saving])
-  marked = true
-  assert.equal((await view(w)).gone!.stopped, NOTICE.erase_stopped)
 })
 
 test('in the team with no key: nothing else is said of it, and its copy goes by a press', async () => {
@@ -1197,7 +1192,7 @@ test('who left is said of a draft that had come back for another reason, and not
   assert.match((await said())!, /^The service cannot confirm/)
 })
 
-test('with no key nothing offers to set the agents up', async () => {
+test('with no key the inbox shows no card that sets the agents up', async () => {
   const a = await acme()
   const w = await member(a)
   assert.equal((await view(w)).setup.card, 'setup')
@@ -1217,4 +1212,71 @@ test('a limit met while a team is created or come back to is not said to be the 
   }
   const other = 'Your team reached a limit of the service. Nothing was changed. Try again later.'
   assert.deepEqual([await say('team'), await say('owner'), await say('invite'), await say('machine')], [other, other, SAY.full_team, SAY.computers])
+})
+
+const removedOne = async (): Promise<Orca> => {
+  const a = await acme()
+  const w = await member(a)
+  await record(a, a.t.remove(a.ana, { persons: [w.plugin.team.me().person!] }))
+  await until(async () => (await view(w)).gone?.how === 'removed')
+  return w
+}
+const goneOf = async (w: Orca) => { const g = (await view(w)).gone!; return [g.copy, g.stopped] }
+
+test('an erase that Orca refuses says what a restart does, by whether it began on the disk, and a restart says it too', async () => {
+  for (const [refused, says] of [['set', NOTICE.not_saving], ['delete', NOTICE.erase_stopped], ['mark', NOTICE.erase_stopped]] as const) {
+    const w = await removedOne()
+    const disk = (w.plugin.store as any).disk.storage
+    const { set, delete: del } = disk
+    if (refused === 'set') disk.set = async () => { throw new Error('no') }
+    // The last one: the key is gone by then
+    else disk.delete = async (k: string) => { if (refused === 'delete' || k === 'erasing') throw new Error('no'); return del.call(disk, k) }
+    assert.equal((await goneOf(w))[1], null)
+    await asks(w, 'cc.erase', { press: (await view(w)).gone!.press })
+    assert.deepEqual(await goneOf(w), ['going', says], refused)
+    Object.assign(disk, { set, delete: del })
+  }
+})
+
+test('a key store that refuses the erase is the one that is named', async () => {
+  const w = await removedOne()
+  const secrets = (w.plugin.vault as any).secrets
+  ;(w.plugin.vault as any).secrets = { ...secrets, get: secrets.get.bind(secrets), set: secrets.set.bind(secrets), delete: async () => { throw Object.assign(new Error('no'), { code: 'action_failed' }) } }
+  await asks(w, 'cc.erase', { press: (await view(w)).gone!.press })
+  assert.deepEqual(await goneOf(w), ['going', NOTICE.erase_locked])
+})
+
+test('Remove with a folder that is a link now: not said to be removed', async () => {
+  const w = await member(await acme())
+  await setUp(w)
+  const skill = join(w.home, '.agents/skills/craftar-communication')
+  renameSync(skill, join(w.home, 'moved'))
+  symlinkSync(join(w.home, 'moved'), skill)
+  await w.plugin.setup.check()
+  const r = await asks<any>(w, 'cc.setup', { act: 'remove', seen: (await view(w)).setup.press })
+  assert.deepEqual([r.did, (await view(w)).setup.ours], [{ ok: false, say: SAY.files_stay, marked: null }, true])
+})
+
+test('an erase that a stop cut, and that the next start cannot end: said, and ended once Orca takes it', async () => {
+  const w = await removedOne()
+  const disk = (w.plugin.store as any).disk.storage
+  disk.delete = async () => { throw new Error('no') }
+  await asks(w, 'cc.erase', { press: (await view(w)).gone!.press })
+  const { storage, secrets } = w.host.data()
+  await w.stop()
+  const kept = new Map(Object.entries(storage))
+  assert.ok(kept.has('erasing'))
+  let no = true
+  const next = await orca({ home: w.home, secrets: secrets as any, results: {
+    'storage.keys': () => ({ keys: [...kept.keys()] }), 'storage.get': ({ key }: any) => ({ value: kept.get(key) ?? null }),
+    'storage.set': ({ key, value }: any) => { kept.set(key, value as any); return { ok: true } },
+    'storage.delete': ({ key }: any) => { if (no) throw new Error('no'); kept.delete(key); return { ok: true } },
+  } })
+  await until(() => next.plugin.started())
+  assert.equal((await view(next)).screen, 'gone')
+  assert.deepEqual(await goneOf(next), ['going', NOTICE.erase_stopped])
+  no = false
+  await next.pass(60_000)
+  await until(async () => (await view(next)).screen !== 'gone')
+  assert.deepEqual([[...kept.keys()], (await view(next)).screen], [[], 'enter'])
 })

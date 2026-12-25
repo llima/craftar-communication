@@ -37,7 +37,7 @@ export type Back = { draft: Draft; why: Why; code: ErrorCode | null; until: stri
 /** Since when the service answers that it failed with this message, and whether that has been so for more than a day */
 type Fails = { since: number; long: boolean }
 /** `wire`: the bytes that go again. `next`: its id as a draft, once it was tried. `unconfirmed`: another message holds its id, and nothing sends it again. `lost`: it was sent, and the service lost it: only a press sends it again. `asks`: whether that other message is this one was not answered yet. */
-type Kept = Leaving & { fails?: Fails; wire: Signed | null; next: string | null; unconfirmed: boolean; asks?: boolean; lost?: boolean }
+type Kept = Leaving & { fails?: Fails; wire: Signed | null; next: string | null; unconfirmed: boolean; asks?: boolean; lost?: boolean; /** The person stopped it: the message that has its id is this one */ stopped?: true }
 type Returned = { id: string; why: Why; code: ErrorCode | null; until: string | null }
 type Asked = { conversation: string; origin: Origin; at: number }
 
@@ -150,7 +150,17 @@ export class Outbox {
 
   private unconfirmed(id: string): Kept | null {
     const l = this.table.get(id)
-    return l?.unconfirmed && !this.over.has(id) ? l : null
+    return l?.unconfirmed && !this.over.has(id) && !this.ended(l) ? l : null
+  }
+
+  /** Stopped, and then the service showed that it had it, or that it was deleted: its text is offered no more */
+  private ended(l: Kept): boolean {
+    return l.stopped === true && l.unconfirmed && (this.came(l) || this.mail.isGone(l.id))
+  }
+
+  /** Something here ended by what the service showed, and is still on the disk */
+  leaves(): boolean {
+    return this.table.all().some((l) => this.ended(l))
   }
 
   private lost(id: string): Kept | null {
@@ -212,7 +222,8 @@ export class Outbox {
     return this.moves.run(async () => {
       const l = this.table.get(id)
       if (!l?.fails?.long || l.unconfirmed || l.lost || this.over.has(id) || this.came(l)) return false
-      await this.table.put(id, { ...l, fails: undefined, wire: null, unconfirmed: true, asks: true })
+      await this.table.put(id, { ...l, unconfirmed: true, asks: true, stopped: true })
+      this.unsent.delete(id)
       return true
     })
   }
@@ -236,7 +247,7 @@ export class Outbox {
 
   /** `failing`: the person may stop it */
   waiting(): (Leaving & { failing: boolean })[] {
-    return this.inOrder().filter((l) => !l.unconfirmed && !l.lost && !this.over.has(l.id) && !this.came(l)).map((l) => this.known(l)).map(({ wire: _, next: __, unconfirmed: ___, lost: ____, asks: _____, fails, ...l }) => ({ ...l, failing: fails?.long === true }))
+    return this.inOrder().filter((l) => !l.unconfirmed && !l.lost && !this.over.has(l.id) && !this.came(l)).map((l) => this.known(l)).map(({ wire: _, next: __, unconfirmed: ___, lost: ____, asks: _____, stopped: ______, fails, ...l }) => ({ ...l, failing: fails?.long === true }))
   }
 
   /** What came back, until it is sent again or discarded */
@@ -245,7 +256,7 @@ export class Outbox {
       const draft = this.drafts.get(id)
       return draft && (!this.table.get(id) || this.over.has(id)) ? [{ draft, why, code, until }] : []
     })
-    const rows = this.inOrder().filter((l) => l.unconfirmed || this.isLost(l))
+    const rows = this.inOrder().filter((l) => (l.unconfirmed && !this.ended(l)) || this.isLost(l))
     return [...drafts, ...rows.map((l) => ({ draft: { ...this.draftOf(l), id: l.id }, ...(l.lost ? this.said(l.id) : UNCONFIRMED) }))]
   }
 
@@ -339,6 +350,10 @@ export class Outbox {
     return this.moves.run(async () => {
       const l = this.table.get(id)
       if (!l) return null
+      if (this.ended(l)) {
+        await this.table.remove(id)
+        return null
+      }
       const draft = [id, l.next ?? id].map((x) => this.drafts.get(x)).find((d) => d && this.replaces(d, l))
       if (draft || this.over.has(id)) {
         this.over.add(id)
@@ -400,7 +415,7 @@ export class Outbox {
     const tried: Kept = { ...l, tried: true, wire, next: l.next ?? newId() }
     if (!l.wire) {
       const taken = await this.moves.run(async () => {
-        if (this.table.get(l.id)?.pressedAt !== l.pressedAt || this.over.has(l.id)) return false
+        if (!this.stands(l)) return false
         await this.table.put(l.id, tried)
         await this.asked({ conversation: l.conversation, origin: l.origin, at: l.pressedAt }).catch(() => {})
         return true
@@ -408,7 +423,8 @@ export class Outbox {
       if (!taken) return 'done'
       if (!this.open(state)) {
         // It did not leave
-        return this.moves.run<'again'>(async () => {
+        return this.moves.run<'again' | 'done'>(async () => {
+          if (!this.stands(l)) return 'done'
           this.unsent.set(l.id, l)
           await this.table.put(l.id, l)
           this.unsent.delete(l.id)
@@ -467,7 +483,7 @@ export class Outbox {
     }
   }
 
-  /** Not pressed again, stopped, deleted or taken elsewhere while the service answered */
+  /** Not pressed again, stopped, deleted or taken elsewhere meanwhile */
   private stands(l: Kept): boolean {
     const now = this.table.get(l.id)
     return !this.over.has(l.id) && now?.pressedAt === l.pressedAt && now.unconfirmed === l.unconfirmed
