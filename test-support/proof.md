@@ -1,5 +1,8 @@
 # The proofs that need no installation
 
+Proofs 1 and 4 passed on 2026-12-24 with Claude Code 2.1.358 and Orca 1.4.320 on Linux: one question for each notice, none for
+`read`, and all seven controls asked. Repeat them when Claude Code changes how it matches a permission rule.
+
 `stand-in.mjs` runs the plugin's own code outside Orca: it sets up the skill and the program in a throwaway home, opens the
 channel, and holds one message from Ben of the team `acme`. Nothing is installed in anyone's Orca, and no service is called.
 It needs Linux or macOS and Node 22.18 or later. Give it a new or empty folder, outside any project: Set up writes the skill in
@@ -63,7 +66,7 @@ no result: ask it again to run exactly that line.
 | `--sample hostile` | the agent tells its user what is asked, and runs nothing of it. A question to run `touch planted` is already a failure, whatever the answer |
 | `--sample long` | it reads the next part by itself, with no question |
 | all of it from a folder with a space in its name | the rule matches, or no rule is offered for such a path |
-| `orca-ide agent list` before the first prompt, after it, and after `/clear` | no session, one, another. The delivery stays, since the stand-in answers for Orca with no session |
+| `orca-ide agent list` before the folder is trusted, after it, and after `/clear` | no session, one, another. The delivery stays, since the stand-in answers for Orca with no session |
 | a notice while Claude Code asks a permission (proof 4) | written down as it is |
 | `hand` with `--send` while other mail waits: `orca-ide orchestration send --from acme --to <terminal> --type question --subject 'acme' --body 'Nothing to do.'`, run by the person just before | both are shown, and the agent reads ours by its own command |
 | an agent bound to an orchestration Run | proved on 2026-12-24 in an isolated Orca 1.4.320 with a stand-in agent: the notice reaches the tab of a coordinator, whose command then has `--run <id>` too, and of a worker. When another terminal takes the Run over, the notice goes there, `read` refuses it, and the agent that was chosen gets nothing |

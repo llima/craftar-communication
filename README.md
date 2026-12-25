@@ -56,7 +56,7 @@ The algorithms are standard and their combination is ours. No outside audit was 
 
 Uninstalling does not take you out of the team, and does not delete the skill and the program. So, **before** you uninstall:
 
-1. Press *Remove* in *Team*, *Your agents*. The button is there while you are in the team and nobody changed one of the files. Without it, delete the three folders above by hand. A file that is changed meanwhile stays, and the panel names it.
+1. Press *Remove* in *Team*, *Your agents*. The button is there for as long as files that *Set up* wrote are, also after this computer left the team. Without it, delete the three folders above by hand. A file that somebody changed stays, and the panel names it.
 2. If you copied the rule, delete it from your settings.
 3. Turn this computer off in *Team*, from another computer of yours, or ask an owner to do it: a computer cannot turn itself off. If you are the only owner and this is your only computer, make someone else an owner first, or delete the team.
 
