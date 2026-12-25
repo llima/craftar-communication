@@ -1134,3 +1134,18 @@ test('keys read from the log again by a service that cuts after so much: each co
   }
   assert.deepEqual([t.keys.map((_, i) => q.team.key(i + 1)), q.team.following(), n < 8], [t.keys, true, true])
 })
+
+test('a proof that was ahead of the log and then differed is dismissed as what it is now, and of that person only', async () => {
+  const { t, ana, ben } = await acme()
+  const cat = await t.join(ana, 'Cat', await newMachine())
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  const [other, seq] = [P.toB64(P.randomBytes(32)), t.state.seq + 1]
+  await p.team.warn('hidden_change', ben.id, seq, other)
+  await p.team.warn('hidden_change', cat.id, seq, other)
+  await t.add('settings', ana, { retentionDays: 40 })
+  await p.team.catchUp()
+  assert.deepEqual(p.team.warnings().map((w) => [w.kind, w.person]), [['two_logs', ben.person], ['two_logs', cat.person]])
+  await p.team.dismiss(p.team.warnings()[0])
+  assert.deepEqual(p.team.warnings().map((w) => w.person), [cat.person])
+})

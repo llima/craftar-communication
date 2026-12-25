@@ -34,13 +34,15 @@ export type Why = 'recipient_left' | 'not_delivered' | 'conversation_gone' | 'un
 /** `until`: *Send* waits for that time */
 export type Back = { draft: Draft; why: Why; code: ErrorCode | null; until: string | null }
 
+/** Since when the service answers that it failed with this message, and whether that has been so for more than a day */
+type Fails = { since: number; long: boolean }
 /** `wire`: the bytes that go again. `next`: its id as a draft, once it was tried. `unconfirmed`: another message holds its id, and nothing sends it again. `lost`: it was sent, and the service lost it: only a press sends it again. `asks`: whether that other message is this one was not answered yet. */
-type Kept = Leaving & { wire: Signed | null; next: string | null; unconfirmed: boolean; asks?: boolean; lost?: boolean }
+type Kept = Leaving & { fails?: Fails; wire: Signed | null; next: string | null; unconfirmed: boolean; asks?: boolean; lost?: boolean }
 type Returned = { id: string; why: Why; code: ErrorCode | null; until: string | null }
 type Asked = { conversation: string; origin: Origin; at: number }
 
 /** Worth the same bytes again, later */
-const LATER: readonly ServiceError['code'][] = ['lost', 'internal', 'restoring', 'removed', 'team_deleted']
+const LATER: readonly ServiceError['code'][] = ['lost', 'restoring', 'removed', 'team_deleted']
 const ORIGINS = 500
 const UNCONFIRMED = { why: 'unconfirmed', code: 'id_conflict', until: null } as const
 const NOT_DELIVERED = { why: 'not_delivered', code: null, until: null } as const
@@ -48,6 +50,7 @@ const NOWHERE: Origin = { terminal: null, agent: null, session: null, tab: null,
 /** Between two tries on a connection that stays up */
 const AGAIN_MS = 30_000
 const LONGEST_S = 24 * 60 * 60
+const DAY_MS = 24 * 60 * 60_000
 
 export class Outbox {
   private readonly team: Team
@@ -101,7 +104,7 @@ export class Outbox {
       const same = this.lost(draft.id)
       if (same && same.text === text) {
         this.mayGo(same.id)
-        await this.table.put(same.id, { ...same, lost: false, pressedAt: Math.max(this.now(), ...this.table.all().map((l) => l.pressedAt + 1)) })
+        await this.table.put(same.id, { ...same, fails: undefined, lost: false, pressedAt: Math.max(this.now(), ...this.table.all().map((l) => l.pressedAt + 1)) })
         await this.returned.remove(same.id).catch(() => {})
         return true
       }
@@ -203,6 +206,17 @@ export class Outbox {
     })
   }
 
+  /** The person's *Stop trying*, of one that the service failed with for more than a day. Its text is a draft with a new id: whoever has it already
+   * would get it twice. `false`: it is not one of those now. */
+  stop(id: string): Promise<boolean> {
+    return this.moves.run(async () => {
+      const l = this.table.get(id)
+      if (!l?.fails?.long || l.unconfirmed || l.lost || this.over.has(id) || this.came(l)) return false
+      await this.asDraft(l, this.draftOf(l))
+      return true
+    })
+  }
+
   /** One that is known not to have left, though the disk still says that it was tried. Never of an earlier press, whose text this one replaced. */
   private known(l: Kept): Kept {
     const before = this.unsent.get(l.id)
@@ -220,8 +234,9 @@ export class Outbox {
     })
   }
 
-  waiting(): Leaving[] {
-    return this.inOrder().filter((l) => !l.unconfirmed && !l.lost && !this.over.has(l.id) && !this.came(l)).map((l) => this.known(l)).map(({ wire: _, next: __, unconfirmed: ___, lost: ____, asks: _____, ...l }) => l)
+  /** `failing`: the person may stop it */
+  waiting(): (Leaving & { failing: boolean })[] {
+    return this.inOrder().filter((l) => !l.unconfirmed && !l.lost && !this.over.has(l.id) && !this.came(l)).map((l) => this.known(l)).map(({ wire: _, next: __, unconfirmed: ___, lost: ____, asks: _____, fails, ...l }) => ({ ...l, failing: fails?.long === true }))
   }
 
   /** What came back, until it is sent again or discarded */
@@ -417,7 +432,14 @@ export class Outbox {
   }
 
   private async refused(l: Kept, e: ServiceError): Promise<'done' | 'wait' | 'busy' | 'again'> {
-    if (LATER.includes(e.code)) return e.code === 'internal' ? 'busy' : 'wait'
+    if (e.code === 'internal') {
+      const { since, long } = l.fails ?? { since: this.now(), long: false }
+      const now = { since, long: this.now() - since > DAY_MS }
+      // Twice at most, and not at each try. A disk that refuses it is asked at the next one.
+      if (!l.fails || now.long !== long) await this.still(l, { fails: now }).catch(() => {})
+      return 'busy'
+    }
+    if (LATER.includes(e.code)) return 'wait'
     switch (e.code) {
       case 'stale_epoch':
       case 'clock':

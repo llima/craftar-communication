@@ -332,11 +332,11 @@ export class Team {
     return out
   }
 
-  /** The person read it. What is still so is told again. */
+  /** The person read it. What is still so is told again. One that was ahead of the log may be of another kind by now. */
   dismiss(w: Warned): Promise<void> {
     return this.queue.run(async () => {
       if (!this.held) return
-      const said = this.held.said.filter((s) => s.kind !== w.kind || s.seq !== w.seq || s.hash !== w.hash)
+      const said = this.held.said.filter((s) => this.machine(s.machine)?.person !== w.person || s.seq !== w.seq || s.hash !== w.hash)
       const read = w.kind === 'bad_key' && w.repaired && w.seq ? [...new Set([...this.held.read, w.seq])] : this.held.read
       if (said.length !== this.held.said.length || read.length !== this.held.read.length) await this.keep({ ...this.held, said, read })
     })

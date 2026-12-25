@@ -399,7 +399,9 @@ export class Setup {
     })
     const after = (await this.read()).look
     after.notes.push(...failed.filter((n) => !after.notes.some((m) => m.path === n.path)))
-    return this.show(after)
+    // What the disk refused is told once, by the press: no folder is in the way, and the card stays whole
+    this.show({ ...after, notes: after.notes.filter((n) => !failed.includes(n) || n.why !== 'disk') })
+    return after
   }
 
   /** Writes beside the file, then gives it its name. False when what is there is not ours. */

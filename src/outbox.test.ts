@@ -85,7 +85,7 @@ test('offline it waits, and leaves in the order pressed once the log is at its h
   const [a, b, c] = [await press(p, ben.person, 'one'), await press(p, cat.person, 'two'), await press(p, ben.person, 'three')]
   await p.outbox.run()
   assert.deepEqual([ids(p.outbox.waiting()), sends(s)], [ids([a, b, c]), []])
-  assert.deepEqual(p.outbox.waiting()[0], { id: a.id, to: ben.person, conversation: p.outbox.waiting()[0].conversation, inReplyTo: null, title: 'Hello', text: 'one', origin: from('COORDINATOR'), pressedAt: a.at + 1, tried: false })
+  assert.deepEqual(p.outbox.waiting()[0], { id: a.id, to: ben.person, conversation: p.outbox.waiting()[0].conversation, inReplyTo: null, title: 'Hello', text: 'one', origin: from('COORDINATOR'), pressedAt: a.at + 1, tried: false, failing: false })
   assert.ok(![...p.data.values()].join().includes('COORDINATOR'), 'sealed')
   assert.equal(await p.outbox.cancel(b.id), true)
   assert.equal(p.drafts.get(b.id)?.text, 'two')
@@ -1085,4 +1085,55 @@ test('cancelled and pressed again after the service refused the first press: the
   assert.equal(forced, 1)
   assert.deepEqual([p.drafts.all(), sends(s).length], [[], 1])
   assert.equal((await p.mail.content(d.id))?.text, 'NEW')
+})
+
+test('one that the service never takes, for more than a day: Stop trying gives its text back, and nothing sends it again', async () => {
+  const { ben, s, p } = await acme()
+  const d = await press(p, ben.person, 'Never taken')
+  refuse(s, 'internal')
+  await p.outbox.run()
+  const failing = () => p.outbox.waiting()[0].failing
+  assert.equal(failing(), false)
+  assert.equal(await p.outbox.stop(d.id), false, 'not before the person is told')
+  p.time.ms += 25 * 60 * 60_000
+  assert.equal(failing(), false, 'a day with nothing tried proves nothing')
+  // A cut says nothing of the message
+  refuse(s, 'lost')
+  await p.outbox.run()
+  assert.equal(failing(), false)
+  refuse(s, 'internal')
+  await p.outbox.run()
+  assert.equal(failing(), true)
+  const q = await p.again()
+  assert.equal(q.outbox.waiting()[0].failing, true, 'a restart keeps it')
+  const n = sends(s).length
+  assert.equal(await q.outbox.stop(d.id), true)
+  assert.equal(await q.outbox.stop(d.id), false)
+  assert.deepEqual([q.outbox.waiting(), q.outbox.back().map((b) => [b.draft.text, b.why])], [[], [['Never taken', 'unconfirmed']]])
+  assert.notEqual(q.outbox.back()[0].draft.id, d.id, 'the service may have it under that id')
+  refuse(s, null)
+  await q.outbox.run()
+  assert.equal(sends(s).length, n)
+  const r = await q.again()
+  await r.outbox.restart()
+  assert.deepEqual(r.outbox.back().map((b) => b.draft.text), ['Never taken'])
+})
+
+test('Stop trying while a try is on its way: the text is a draft, and the message is there once', async () => {
+  const { ben, s, p } = await acme()
+  const d = await press(p, ben.person, 'Slow')
+  refuse(s, 'internal')
+  await p.outbox.run()
+  p.time.ms += 25 * 60 * 60_000
+  await p.outbox.run()
+  let go = () => {}
+  s.before = async (f) => { if (f.type === 'send') await new Promise<void>((r) => { go = r }) }
+  const run = p.outbox.run()
+  await soon()
+  assert.equal(await p.outbox.stop(d.id), true)
+  go()
+  await run
+  assert.deepEqual([p.outbox.waiting().length, p.outbox.back().map((b) => b.why)], [0, ['unconfirmed']])
+  await p.outbox.run()
+  assert.equal(s.events.filter((e) => e.kind === 'message').length, 1)
 })

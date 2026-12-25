@@ -367,7 +367,7 @@ export class Plugin {
 
   private part(): void {
     const state = this.team.state()
-    const gone = this.team.gone() ?? (this.stranger() ? { how: 'not_known' as const, by: null, at: null } : null)
+    const gone = this.team.gone() ?? (this.stranger() || this.entering.noKeys() ? { how: 'not_known' as const, by: null, at: null } : null)
     if (!state || !gone) return
     const a = addresses(state.persons).get(gone.by ?? '')
     this.last = { how: gone.how, team: state.teamName, by: a ? { name: a.name, short: a.short } : null, at: gone.at }

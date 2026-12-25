@@ -77,7 +77,7 @@ test('left out: the page says what the team lacks, the history opens, and the co
   await until(async () => (await view(w)).screen === 'gone')
   const { gone, inbox, team } = await view(w)
   assert.deepEqual([gone!.how, gone!.copy, gone!.owner, inbox, team], ['left_out', 'here', null, null, null])
-  assert.deepEqual(gone!.lost!.map((c: ChangeView) => [c.type, c.text, c.by]), [['remove', 'Cora was removed', 'by Ana'], ['settings', null, null]])
+  assert.deepEqual(gone!.lost!.map((c: ChangeView) => [c.type, c.text, c.by]), [['remove', 'Cora was removed', 'by Ana'], ['settings', 'Messages are now kept for 40 days', 'by Ana']])
   const asked = a.s.count('history')
   assert.equal((await asks<{ items: unknown[] }>(w, 'cc.history', { words: 'kept', before: null })).items.length, 1)
   assert.deepEqual((await asks<any>(w, 'cc.conversation', { id: m.conversation, count: 50, older: 1 })).say, null)

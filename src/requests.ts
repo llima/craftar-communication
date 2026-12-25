@@ -10,13 +10,14 @@ import { handOver } from './hand-over'
 import type { Item } from './mail'
 import type { Plugin } from './plugin'
 import { NOTICE, SAY, why, type During } from './sentences'
-import { markCharacters, shown } from './shown-text'
+import { addresses, markCharacters, shown } from './shown-text'
 import {
-  LIST, TOLD, called, changeView, countsOf, gonePress, limitOf, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type ChangeView, type Counts, type Press, type FoundView, type SentState, type View, type Who,
+  LIST, TOLD, called, changeView, countsOf, gonePress, limitOf, proofId, proofs, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type ChangeView, type Counts, type Press, type FoundView, type SentState, type View, type Who,
 } from './view'
 
-/** `say`: `null` when its sentence is not approved yet. `marked`: the field's text with its hidden characters as codes. */
-export type Did = { ok: true } | { ok: false; say: string | null; marked: string | null }
+/** `say`: `null` when nothing names what failed. `marked`: the field's text with its hidden characters as codes. `owners`: more than one could be who
+ * comes back, and the person says which. */
+export type Did = { ok: true } | { ok: false; say: string | null; marked: string | null; owners?: { team: string; people: Who[] } }
 export type Text = { body: string; edit: string; counts: Counts; runs: number; press: Press | null }
 export type RowView = {
   terminal: string; name: string; where: string; state: Row['state']; since: string | null; coordinator: boolean; off: string | null; press: Press
@@ -62,6 +63,11 @@ function one<T extends string>(value: string, of: readonly T[]): T {
   return value as T
 }
 
+const whoOf = (people: { id: string; name: string }[]): Who[] => {
+  const all = addresses(people)
+  return people.map(({ id }) => ({ id, name: all.get(id)?.name ?? '', short: all.get(id)?.short ?? null }))
+}
+
 export class Requests {
   private readonly p: Plugin
   private listing: ReturnType<Requests['list']> | null = null
@@ -79,6 +85,7 @@ export class Requests {
       'cc.send': (i) => this.send(read(i, { draft: 'string', press: 'string', text: 'string?' })),
       'cc.discard': (i) => this.does('send', async ({ id }) => { await this.p.outbox.discard(id) }, i),
       'cc.cancel': (i) => this.does('send', async ({ id }) => { if (!(await this.p.outbox.cancel(id))) throw new Stopped('changed') }, i),
+      'cc.stop': (i) => this.does('send', async ({ id }) => { if (!(await this.p.outbox.stop(id))) throw new Stopped('changed') }, i),
       'cc.aside': (i) => this.does('send', async ({ id }) => { await this.p.mail.aside(id) }, i),
       'cc.dismiss': (i) => this.does('send', ({ id }) => this.dismiss(id), i),
       'cc.hand': (i) => this.hand(read(i, { message: 'string', terminal: 'string', press: 'string' })),
@@ -87,7 +94,7 @@ export class Requests {
       'cc.conversation': (i) => this.conversation(read(i, { id: 'string', count: 'number', older: 'number' })),
       'cc.delete': (i) => this.remove(read(i, { message: 'string', press: 'string' })),
       'cc.code': (i) => this.code(read(i, { code: 'string' })),
-      'cc.enter': (i) => this.enter(read(i, { code: 'string', teamName: 'string?', name: 'string?', label: 'string', recovery: 'string?' })),
+      'cc.enter': (i) => this.enter(read(i, { code: 'string', teamName: 'string?', name: 'string?', label: 'string', recovery: 'string?', person: 'string?' })),
       'cc.saved': (i) => this.saved(read(i, { code: 'string' })),
       'cc.shown': (i) => this.does('send', async ({ id }) => { await this.p.changes.shown(id) }, i),
       'cc.act': (i) => this.act(read(i, { act: 'string', target: 'string?', press: 'string', typed: 'string?', days: 'number?' })),
@@ -117,7 +124,9 @@ export class Requests {
 
   async text({ kind, id }: { kind: string; id: string }): Promise<Text | null> {
     const d = one(kind, ['draft', 'message']) === 'draft' ? this.draft(id) : null
-    const text = kind === 'draft' ? (d?.text ?? null) : ((await this.p.mail.content(id))?.text ?? null)
+    // One that may be stopped is read before that. No press sends it.
+    const stuck = kind === 'draft' ? this.p.outbox.waiting().find((l) => l.id === id && l.failing) : undefined
+    const text = kind === 'draft' ? (d?.text ?? stuck?.text ?? null) : ((await this.p.mail.content(id))?.text ?? null)
     if (text === null) return null
     const [body, edit] = [shown(text), markCharacters(text)]
     const marks = (s: string) => s.match(/\[[0-9]{1,5} (?:spaces|empty lines)\]/g)?.length ?? 0
@@ -143,13 +152,17 @@ export class Requests {
 
   /** That one, and no newer one that took its place */
   private dismiss(id: string): Promise<void> {
-    const { mail, store, changes } = this.p
+    const { mail, store, changes, team } = this.p
     const n = noticesOf(this.p).find((x) => x.id === id && x.act === 'dismiss')
     if (!n) throw new Stopped('changed')
     if (n.kind === 'lost_page') return store.dismissLost()
     if (n.kind === 'invites_cancelled') return changes.dismissCancelled()
     if (n.kind === 'stopped') return changes.dismiss()
-    return mail.dismiss(Number(id.slice('refused '.length)))
+    if (n.kind === 'missed') return mail.dismissMissed(id.slice('missed '.length))
+    if (n.kind === 'refused') return mail.dismiss(Number(id.slice('refused '.length)))
+    const warned = team.warnings()
+    const its = n.kind === 'two_logs' ? [...proofs(warned)].find(([person, all]) => proofId(person, all) === id)?.[1] : warned.filter((w) => w.repaired && id === `bad_key_repaired ${w.seq}`)
+    return Promise.all((its ?? []).map((w) => team.dismiss(w))).then(() => {})
   }
 
   private async rowPress(message: string, r: Row): Promise<Press | null> {
@@ -216,12 +229,12 @@ export class Requests {
     return { ids: all.filter(([id, at]) => at !== undefined && this.p.mail.over(id, at)).map(([id]) => id) }
   }
 
-  async history({ words, before }: { words: string; before: number | null }): Promise<{ items: FoundView[]; before: number | null; say: string | null }> {
+  async history({ words, before }: { words: string; before: number | null }): Promise<{ items: FoundView[]; before: number | null; say: string | null; here: boolean }> {
     let found: Awaited<ReturnType<Plugin['mail']['search']>>
     try {
       found = await this.p.mail.search(words, before)
     } catch (e) {
-      return { items: [], before, say: why(e, 'preview', null, this.p.now()) }
+      return { items: [], before, say: why(e, 'preview', null, this.p.now()), here: false }
     }
     const who = names(this.p.team.state())
     const newest = new Map<string, Item>()
@@ -229,7 +242,7 @@ export class Requests {
     const items = await Promise.all([...newest.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).map(async (i): Promise<FoundView> => {
       return { conversation: i.conversation, person: who(i.mine ? i.to : i.from), title: shownOr(await this.p.mail.title(i.conversation)), state: this.stateIn(i), at: i.at, id: i.id, receivedAt: i.receivedAt, event: this.p.mail.eventOf(i.id) }
     }))
-    return { items, before: found.before, say: null }
+    return { items, before: found.before, say: null, here: found.here }
   }
 
   /**
@@ -288,16 +301,16 @@ export class Requests {
     return { kind: await this.p.entering.whatIs(code), label: 'Computer 1' }
   }
 
-  async enter(i: { code: string; teamName: string | null; name: string | null; label: string; recovery: string | null }): Promise<Did> {
-    if ([i.label, i.name, i.teamName].some((s) => s !== null && s.trim() === '')) return no(null)
+  async enter(i: { code: string; teamName: string | null; name: string | null; label: string; recovery: string | null; person: string | null }): Promise<Did> {
+    if ([i.label, i.name, i.teamName].some((s) => s !== null && s.trim() === '')) return no(SAY.names)
     const kind = await this.p.entering.whatIs(i.code)
     const during = kind === 'team' ? 'create' : kind === 'owner' ? 'recover' : 'join'
     return this.did(during, async () => {
-      const { code, label, name, teamName, recovery } = i
+      const { code, label, name, teamName, recovery, person } = i
       if (kind === 'team' && name !== null && teamName !== null) await this.p.create({ code, teamName, name, label })
       else if (kind === 'invite' && name !== null) await this.p.join({ code, name, label })
       else if (kind === 'machine') await this.p.join({ code, name: null, label })
-      else if (kind === 'owner' && recovery !== null) await this.p.recover({ code, recovery, label })
+      else if (kind === 'owner' && recovery !== null) await this.p.recover({ code, recovery, label, ...(person !== null && { person }) })
       else return no(SAY.code)
       return DONE
     }, kind === 'machine' ? SAY.computers : SAY.full_team)
@@ -346,10 +359,11 @@ export class Requests {
   }
 
   async changes({ before }: { before: number | null }): Promise<{ items: ChangeView[]; before: number | null }> {
-    const who = names(this.p.team.state())
+    const state = this.p.team.state()
+    const who = names(state)
     const all = this.p.team.changes().filter((c) => TOLD.includes(c.type)).reverse()
     const from = before ?? 0
-    const items = all.slice(from, from + LIST).map((c) => changeView(c, who))
+    const items = all.slice(from, from + LIST).map((c) => changeView(c, who, state))
     return { items, before: from + LIST < all.length ? from + LIST : null }
   }
 
@@ -369,15 +383,18 @@ export class Requests {
         await this.p.closeChannel()
         const gone = await setup.remove().catch(async (e) => {
           await this.p.openChannel()
-          throw e
+          if (e instanceof Stopped) throw e
+          return null
         })
+        if (gone === null) return no(SAY.files_stay)
         ruleToDelete = gone.ruleToDelete
         kept = gone.look.notes.filter((n) => n.why === 'edited').map((n) => shown(setup.fromHome(n.path)))
         return DONE
       }
       const look = await setup[which]({ node, folders })
       if (look.hand) await this.p.openChannel()
-      return look.state === 'ready' ? DONE : no(null)
+      // Another reason is on the card
+      return look.state === 'ready' ? DONE : no(look.notes.some((n) => n.why === 'disk') ? SAY.files : null)
     })
     return { did, ruleToDelete, kept }
   }
@@ -400,7 +417,9 @@ export class Requests {
 
   check(): Promise<Did> {
     return this.did('preview', async () => {
-      await this.p.mail.check()
+      // The service refuses this computer: only another connection asks it again
+      if (this.p.team.warnings().some((w) => w.kind === 'unproved')) await this.p.retry()
+      else await this.p.mail.check()
       return DONE
     })
   }
@@ -420,7 +439,8 @@ export class Requests {
       return await work()
     } catch (e) {
       if (e instanceof Invalid) throw e
-      return no(e instanceof WhichOwner ? null : why(e, during, limit, this.p.now()))
+      if (e instanceof WhichOwner) return { ...no(null), owners: { team: shown(e.team), people: whoOf(e.owners) } } as Did
+      return no(why(e, during, limit, this.p.now()))
     }
   }
 }

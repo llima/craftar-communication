@@ -11,14 +11,10 @@ import type { Refusal } from './mail'
 import type { Back } from './outbox'
 import type { Change } from './team'
 
-/** Waiting for the user: the frames of the pages additions-5 on */
+/** Waiting for the user: the frames of the page additions-8, and the `--run` of the card of the rule */
 export const OPEN = [
-  'bad_log', 'unproved', 'bad_key_repaired', 'two_logs_dismiss', 'orca_stopped_saving', 'erase_not_done', 'which_owner', 'no_keys', 'epochs_limit',
-  'stop_trying', 'recipient_left', 'other_limit', 'no_key', 'computer_codes_limit', 'deleted_after_restore', 'bad_name', 'already_entering', 'setup_failed', 'change_must_wait',
-  'no_agent_open', 'long_to_hand', 'hidden_runs', 'empty_history', 'nothing_found', 'offline_search', 'no_room',
-  'changes_words', 'no_limit', 'turn_off_one', 'received', 'invitation_left', 'cancelled_dismiss', 'long_to_delete', 'code_for_another',
-  'history_below', 'notice_beside_code', 'code_of_unknown_team', 'turned_off_by_you', 'erase_again', 'remove_files_out', 'not_delivered', 'left_out_words', 'left_out_computer',
-  'ask_before_erase', 'cover',
+  'long_to_delete', 'code_for_another', 'history_below', 'notice_beside_code', 'code_of_unknown_team', 'turned_off_by_you', 'erase_again', 'remove_files_out', 'not_delivered', 'left_out_words', 'left_out_computer',
+  'ask_before_erase', 'cover', 'check_of_a_run',
 ] as const
 
 export const SAY = {
@@ -40,6 +36,15 @@ export const SAY = {
   orca: 'Orca did not answer. Try again.',
   hand: 'Your agents cannot read messages yet.',
   other: 'Another Orca on this computer already serves your agents.',
+  no_key: 'This computer does not hold the current team key yet. Nothing was changed. Try again later.',
+  names: 'Each name needs 1 to 60 characters, on one line.',
+  entering: 'This computer is already in a team, or is still joining one.',
+  limit: 'Your team reached a limit of the service. Nothing was changed. Try again later.',
+  epochs: 'You turned off too many computers this month. Ask an owner to turn this one off.',
+  own_codes: 'Too many codes for new computers are open. Wait 15 minutes, or cancel one of yours.',
+  too_many: 'Your last change was not made: the service had too many requests. Do it again in a few minutes.',
+  files: 'Some files for your agents could not be written. Your messages are safe. Try again.',
+  files_stay: 'Some files for your agents could not be removed. Try again.',
 } as const
 
 const both = (all: string[]): string => (all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`)
@@ -63,6 +68,16 @@ export const NOTICE = {
     `${who}\u2019s computer and yours have two different histories of who belongs to the team. That message was refused. Compare with ${who}, outside this app, before you send something private.`,
   bad_key: (who: string) =>
     `The new team key that ${who} made does not open here. You cannot read or send until an owner repairs it. Some messages written meanwhile may stay closed.`,
+  bad_key_repaired: (who: string) => `A team key that ${who} made did not open here. An owner repaired it. Some messages written meanwhile may stay closed.`,
+  bad_log: 'The service shows a history of your team that this computer cannot confirm. Nothing new was accepted. Ask your team before you send something private.',
+  unproved: 'The service says this computer is no longer in the team, but shows no proof. Nothing was erased.',
+  not_saving: 'Orca stopped saving on this computer. Nothing new is kept until you restart Orca.',
+  no_keys: 'This computer is in the team, but the team key did not come with the code. It cannot read or send. Ask an owner to remove it and invite you again.',
+  missed: (who: string) => `This message was deleted here. The service had gone back to an earlier moment and no longer had it, so ${who} may still have it until it expires.`,
+  erase_stopped: 'This copy is not fully erased yet. Restart Orca to finish.',
+  erase_locked: 'This copy is not fully erased yet, because the key store of your system does not answer. Unlock it and keep Orca open. Craftar Communication keeps trying.',
+  not_taken: (who: string) => `The service does not take this message. If you stop and send it again, ${who} may get it twice.`,
+  has_computers: (who: string) => `${who} has 5 computers. Turn one off first.`,
   bad_key_owner: 'Only owners see this button.',
   offline: 'Offline. Trying again on its own.',
   locked: 'Offline. The key store of your system does not answer, so your messages cannot be read. Unlock it, then try again.',
@@ -114,8 +129,10 @@ export function notDone(act: Act | 'join' | 'create' | 'recover', who = '', comp
   return (says[act === 'computer' ? 'invite' : act] ?? 'This change is not done yet.') + KEEPS
 }
 
+export const leftTeam = (who: string): string => `${who} is no longer in the team, so this was not sent. Copy what you need, then discard it.`
+
 /** Why a text is again in *To send* */
-export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): string | null {
+export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): string {
   switch (b.why) {
     case 'conversation_gone':
       return 'That conversation no longer exists on the server. This would start a new one.'
@@ -124,9 +141,9 @@ export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): 
     case 'not_delivered':
       return 'Not delivered. The service lost it in a restore. Send it again if you still want to.'
     case 'recipient_left':
-      return null
+      return leftTeam(who)
     default:
-      if (b.code === 'limit_reached') return null
+      if (b.code === 'limit_reached') return 'Not sent. The service has no more room for your messages. Delete old ones that you wrote, then send it again.'
       return b.code === 'rate_limited' && b.until ? `Not sent. You reached 60 messages in one hour. You can send it again at ${clock(Date.parse(b.until))}.` : b.code === 'too_large' ? SAY.long : SAY.changed
   }
 }
@@ -138,11 +155,22 @@ export function notRead(why: 'closed' | 'changed' | 'unread' | 'replaced' | null
   return null
 }
 
-/** A record of the team's log, in the words of *Changes*. `null`: its words are not approved yet. */
-export function changeWords(c: Pick<Change, 'type' | 'machine' | 'is'>, who: string, by: string): { text: string; by: string } | null {
+/** As the panel says how long messages stay */
+const kept = (days: number) => (days === 365 ? '12 months' : `${days} days`)
+
+/** A record of the team's log, in the words of *Changes*. `computer`: the name of the one it touched. `null`: it is not told there. */
+export function changeWords(c: Pick<Change, 'type' | 'machine' | 'is'>, who: string, by: string, computer: string): { text: string; by: string } | null {
   if (c.type === 'join') return c.is === 'person' ? { text: `${who} joined`, by: `invited by ${by}` } : { text: `${who} has a new computer`, by: `code from ${by}` }
-  if (c.type === 'role' && c.is === 'owner') return { text: `${who} is now an owner`, by: `by ${by}` }
-  return c.type === 'remove' && c.machine === null ? { text: NOTICE.removed(who), by: `by ${by}` } : null
+  // It is signed by the computer that came back, with nobody else
+  if (c.type === 'recover') return { text: `${who} came back with the recovery code`, by: '' }
+  const says: Partial<Record<Change['type'], string>> = {
+    role: c.is === 'owner' ? `${who} is now an owner` : `${who} is now a member`,
+    remove: c.machine === null ? NOTICE.removed(who) : `${computer} of ${who} was turned off`,
+    rekey: c.is === 'recovery' ? 'The team has a new recovery code' : 'The team has a new key',
+    settings: typeof c.is === 'number' ? `Messages are now kept for ${kept(c.is)}` : 'Messages are now kept with no limit',
+  }
+  const text = says[c.type]
+  return text === undefined ? null : { text, by: `by ${by}` }
 }
 
 export type During = Act | 'join' | 'create' | 'recover' | 'send' | 'preview'
@@ -152,16 +180,16 @@ const ENTERS: readonly During[] = ['join', 'create', 'recover']
 export function whyStopped(end: 'changed' | 'owner' | 'lost' | ErrorCode, act: Act, limit: string | null): string | null {
   if (end === 'owner' || end === 'changed') return SAY[end]
   // When it would work again was said to nobody
-  return end === 'rate_limited' ? null : why(new ServiceError(end), act, limit)
+  return end === 'rate_limited' ? SAY.too_many : why(new ServiceError(end), act, limit)
 }
 
-/** What a press that failed says. `limit`: which one was reached, by what the team's log shows. `null`: its sentence is not approved yet. */
+/** What a press that failed says. `limit`: which one was reached, by what the team's log shows. `null`: nothing here names it. */
 export function why(e: unknown, during: During, limit: string | null = null, now = Date.now()): string | null {
   if (e instanceof StoreFailed) return SAY.store
-  if (e instanceof Stopped) return e.why === 'no_key' ? null : e.why === 'owner' ? SAY.owner : SAY.changed
+  if (e instanceof Stopped) return e.why === 'no_key' ? SAY.no_key : e.why === 'owner' ? SAY.owner : SAY.changed
   if (e instanceof Refused) {
     if (e.where === 'recovery') return SAY.recovery
-    if (ENTERS.includes(during)) return e.where === 'name' ? null : SAY.code
+    if (ENTERS.includes(during)) return e.where === 'name' ? SAY.names : SAY.code
     return e.reason === 'too_large' ? SAY.long : SAY.changed
   }
   // Of this computer, and not of the service
@@ -176,7 +204,7 @@ export function why(e: unknown, during: During, limit: string | null = null, now
       return SAY.restoring
     case 'forbidden':
       // Of one that enters, it is this computer that waits for another entry or is in a team
-      return ENTERS.includes(during) ? null : SAY.owner
+      return ENTERS.includes(during) ? SAY.entering : SAY.owner
     case 'code_invalid':
     case 'invite_closed':
     case 'unauthenticated':
@@ -186,7 +214,7 @@ export function why(e: unknown, during: During, limit: string | null = null, now
     case 'too_large':
       return SAY.long
     case 'limit_reached':
-      return limit
+      return limit ?? SAY.limit
     default:
       return SAY.changed
   }

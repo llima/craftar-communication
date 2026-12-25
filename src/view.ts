@@ -8,7 +8,7 @@ import type { Delivery } from './deliveries'
 import type { Draft } from './drafts'
 import type { Item } from './mail'
 import type { Plugin } from './plugin'
-import { NOTICE, SAY, cameBack, changeWords, notDone, notRead, refusedMessage, why, whyStopped } from './sentences'
+import { NOTICE, SAY, cameBack, leftTeam, changeWords, notDone, notRead, refusedMessage, why, whyStopped } from './sentences'
 import { ServiceError } from './connection'
 import type { Change } from './team'
 import { service } from './service'
@@ -23,6 +23,7 @@ export type Counts = { lines: number; characters: number; bytes: number }
 export type Screen = 'loading' | 'no_store' | 'locked' | 'closed' | 'enter' | 'gone' | 'team'
 export type NoticeKind =
   | 'restoring' | 'update' | 'two_logs' | 'hidden_change' | 'bad_key' | 'offline' | 'full' | 'other_orca' | 'channel_failed' | 'lost_page'
+  | 'bad_log' | 'unproved' | 'bad_key_repaired' | 'not_saving' | 'no_keys' | 'missed'
   | 'recovery_code' | 'invites_cancelled' | 'pending' | 'stopped' | 'refused' | 'offer_stopped' | 'not_known'
 export type Notice = {
   id: string; kind: NoticeKind; title: string | null; text: string; more: string | null; act: 'dismiss' | 'check' | 'repair' | 'saved' | 'invite' | 'erase' | null; press: Press | null; code: string | null
@@ -39,7 +40,8 @@ export type HandView = {
 }
 export type Inbox = {
   drafts: DraftView[]
-  leaving: { id: string; to: Who; title: string | null; pressedAt: string; canCancel: boolean }[]
+  /** `stuck`: the service fails with it for more than a day, and the person may stop it */
+  leaving: { id: string; to: Who; title: string | null; pressedAt: string; canCancel: boolean; stuck: string | null }[]
   toHand: HandView[]
   withAgents: { id: string; from: Who; title: string | null; where: string; note: string | null }[]
   waiting: Sent[]
@@ -60,8 +62,8 @@ export type TeamView = {
   press: { invite: Press; addComputer: Press; recovery: Press; retention: Press; deleteTeam: Press }
 }
 /** `lost`: what the team's log lacks, and `owner` what an owner does about it */
-export type GoneView = { lost?: ChangeView[]; owner?: string | null; how: 'removed' | 'deleted' | 'unknown' | 'left_out' | 'not_known'; by: string | null; at: string | null; /** What was here: still, being erased (or it was not), or no more */ copy: 'here' | 'going' | 'gone'; press: Press }
-/** `text`: `null` when its words are not approved yet */
+export type GoneView = { lost?: ChangeView[]; owner?: string | null; how: 'removed' | 'deleted' | 'unknown' | 'left_out' | 'not_known'; by: string | null; at: string | null; /** What was here: still, being erased (or it was not), or no more */ copy: 'here' | 'going' | 'gone'; /** Why its copy is not erased yet, when only the person can end that */ stopped: string | null; press: Press }
+/** `text`: `null` for one that *Changes* does not tell. `by`: empty when nobody else did it. */
 export type ChangeView = { seq: number; at: string; type: string; text: string | null; by: string | null }
 export type SetupView = {
   state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string; folder: boolean }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null; press: Press
@@ -73,6 +75,8 @@ export type View = {
 }
 
 export const LIST = 50
+/** Of the service (Spec 70), and not of the protocol: codes that are open for people's own computers, and the epochs that a member begins in so many days */
+const [OWN_CODES, ALL_OWN_CODES, EPOCHS, EPOCHS_MS] = [5, 10, 10, 30 * 24 * 60 * 60_000]
 
 export const pressOf = (...values: (string | null)[]): Press => createHash('sha256').update(JSON.stringify(values), 'utf8').digest('base64url')
 export const countsOf = (text: string): Counts => ({ ...counts(text), bytes: Buffer.byteLength(text, 'utf8') })
@@ -87,7 +91,7 @@ export function gonePress(p: Plugin): Press | null {
   const last = p.farewell()
   if (last) return screenOf(p) === 'gone' ? pressOf('farewell', last.how, last.team, last.by?.name ?? null, last.at) : null
   const [g, s] = [p.team.gone(), p.team.state()]
-  if (screenOf(p) === 'team' && p.stranger()) return pressOf('erase', s?.team ?? null, s?.hash ?? null, 'not_known')
+  if (screenOf(p) === 'team' && (p.stranger() || p.entering.noKeys())) return pressOf('erase', s?.team ?? null, s?.hash ?? null, 'not_known')
   return screenOf(p) === 'gone' && g ? pressOf('erase', s?.team ?? null, s?.hash ?? null, g.how, g.by, g.at) : null
 }
 export const shownOr = (s: string | null): string | null => (s === null ? null : shown(s))
@@ -141,8 +145,10 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   const notices = screen === 'team' ? noticesOf(p) : gone?.how === 'unknown' ? code() : []
   const enter = screen === 'enter' ? enterView(p) : null
   const team = screen === 'team' && state ? teamView(p, state, who) : null
-  const online = p.online()
+  const online = p.online() && !p.entering.noKeys()
   const erase = gonePress(p)
+  // Orca writes nothing more before a restart, and one would bring back a team whose key was not erased yet
+  const stopped = gone?.copy !== 'going' ? null : notSaving(p) ? NOTICE.erase_stopped : p.vault.state() === 'locked' ? NOTICE.erase_locked : null
   const inbox = screen === 'team' ? await inboxView(p, state, who) : null
   return {
     screen,
@@ -154,22 +160,24 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
     enter,
     inbox,
     team,
-    gone: gone && erase !== null ? { ...gone, press: erase, ...(gone.how === 'left_out' && gone.copy === 'here' && leftOut(p, state, who)) } : null,
+    gone: gone && erase !== null ? { ...gone, stopped, press: erase, ...(gone.how === 'left_out' && gone.copy === 'here' && leftOut(p, state, who)) } : null,
     setup,
   }
 }
+
+const notSaving = (p: Plugin): boolean => p.store.stuck() || p.vault.stuck()
 
 /** Which records the team's log lacks, and what an owner does first */
 function leftOut(p: Plugin, state: LogState | null, who: ReturnType<typeof names>): Pick<GoneView, 'lost' | 'owner'> {
   const all = p.team.changes().filter((c) => c.seq > (p.team.out() ?? 0))
   const me = p.team.me().person
   const back = all.filter((c) => c.type === 'remove' && c.machine === null).map((c) => called(who(c.person)))
-  return { lost: all.filter((c) => TOLD.includes(c.type)).map((c) => changeView(c, who)), owner: state?.persons.some((x) => x.id === me && x.role === 'owner') ? NOTICE.left_out_owner(back) : null }
+  return { lost: all.filter((c) => TOLD.includes(c.type)).map((c) => changeView(c, who, state)), owner: state?.persons.some((x) => x.id === me && x.role === 'owner') ? NOTICE.left_out_owner(back) : null }
 }
 
 export const TOLD: readonly string[] = ['join', 'role', 'remove', 'rekey', 'settings', 'recover', 'team-deleted']
-export const changeView = (c: Change, who: ReturnType<typeof names>): ChangeView =>
-  ({ seq: c.seq, at: c.at, type: c.type, ...(changeWords(c, called(who(c.person)), called(who(c.by))) ?? { text: null, by: null }) })
+export const changeView = (c: Change, who: ReturnType<typeof names>, state: LogState | null): ChangeView =>
+  ({ seq: c.seq, at: c.at, type: c.type, ...(changeWords(c, called(who(c.person)), called(who(c.by)), shown(state?.machines.find((m) => m.id === c.machine)?.label ?? '')) ?? { text: null, by: null }) })
 
 function enterView(p: Plugin): EnterView {
   const waiting = p.entering.waiting()
@@ -194,11 +202,17 @@ export function noticesOf(p: Plugin): Notice[] {
   else if (p.restorer.stopped()) add('offer_stopped', NOTICE.offer_stopped, { more: own })
   else if (restoring) add('restoring', NOTICE.restoring, { more: owner && restoring.seq && restoring.hash ? NOTICE.operator(restoring.seq, restoring.hash) : null })
   if (w('update')) add('update', NOTICE.update)
-  for (const x of warned.filter((y) => y.kind === 'two_logs')) add('two_logs', NOTICE.two_logs(called(who(x.person))), { id: `two_logs ${x.seq} ${x.hash}` })
+  for (const [person, all] of proofs(warned)) add('two_logs', NOTICE.two_logs(called(who(person))), { id: proofId(person, all), act: 'dismiss' })
+  if (w('bad_log')) add('bad_log', NOTICE.bad_log, { act: 'check' })
+  if (w('unproved')) add('unproved', NOTICE.unproved, { act: 'check' })
+  const keyless = p.entering.noKeys()
+  if (keyless && !w('not_known')) add('no_keys', NOTICE.no_keys, { act: 'erase', press: gonePress(p) })
   if (w('hidden_change')) add('hidden_change', NOTICE.hidden_change, { act: 'check' })
   const bad = warned.find((x) => x.kind === 'bad_key' && !x.repaired)
-  if (bad) add('bad_key', NOTICE.bad_key(called(who(bad.person))), owner ? { act: 'repair', press: actPress(p.changes, 'repair', null), more: NOTICE.bad_key_owner } : {})
-  if (p.offline() && !restoring && !w('not_known') && !w('update')) add('offline', NOTICE.offline)
+  if (bad && !keyless) add('bad_key', NOTICE.bad_key(called(who(bad.person))), owner ? { act: 'repair', press: actPress(p.changes, 'repair', null), more: NOTICE.bad_key_owner } : {})
+  for (const x of warned) if (x.repaired) add('bad_key_repaired', NOTICE.bad_key_repaired(called(who(x.person))), { id: `bad_key_repaired ${x.seq}`, act: 'dismiss' })
+  if (notSaving(p)) add('not_saving', NOTICE.not_saving)
+  if (p.offline() && !restoring && !keyless && !w('not_known') && !w('update') && !w('unproved')) add('offline', NOTICE.offline)
   if (p.store.size().full) add('full', NOTICE.full)
   const channel = p.channel()?.state
   if (channel === 'other') add('other_orca', NOTICE.other_orca)
@@ -225,17 +239,37 @@ export function noticesOf(p: Plugin): Notice[] {
   const stopped = p.changes.stopped()
   const text = stopped && whyStopped(stopped.why, stopped.act, limitOf(p, stopped.act, stopped.target))
   if (stopped && text) add('stopped', text, { id: 'stopped ' + pressOf(stopped.act, stopped.target, stopped.why), act: 'dismiss' })
+  for (const m of p.mail.missed()) add('missed', NOTICE.missed(called(who(m.to))), { id: `missed ${m.id}`, act: 'dismiss' })
   for (const r of p.mail.refusals()) add('refused', refusedMessage(r.at, r.why), { id: `refused ${r.id}`, act: 'dismiss' })
   return out
 }
+
+type Warned = ReturnType<Plugin['team']['warnings']>[number]
+/** What proved another history, by who wrote it: many computers of one person say the same */
+export function proofs(all: Warned[]): Map<string, Warned[]> {
+  const by = new Map<string, Warned[]>()
+  for (const w of all) if (w.kind === 'two_logs' && w.person) by.set(w.person, [...(by.get(w.person) ?? []), w])
+  return by
+}
+export const proofId = (person: string, all: Warned[]): string => 'two_logs ' + pressOf(person, ...all.map((w) => `${w.seq} ${w.hash}`))
 
 /** The sentence of the limit that the team's log shows as reached */
 export function limitOf(p: Plugin, act: Act, target: string | null): string | null {
   const [s, me] = [p.team.state(), p.team.me().person]
   if (!s) return null
-  if (act === 'computer' && s.machines.filter((m) => m.person === target && m.to === null).length >= MACHINES) return target === me ? SAY.computers : null
+  const now = p.now()
+  if (act === 'computer' && s.machines.filter((m) => m.person === target && m.to === null).length >= MACHINES) return target === me ? SAY.computers : NOTICE.has_computers(called(names(s)(target)))
+  if (act === 'turn-off' && s.persons.some((x) => x.id === me && x.role === 'member')) {
+    const began = new Set(s.epochs.map((e) => e.seq))
+    const mine = new Set(p.team.changes().filter((c) => c.by === me && c.seq > 1 && began.has(c.seq) && Date.parse(c.at) > now - EPOCHS_MS).map((c) => c.seq))
+    if (mine.size >= EPOCHS) return SAY.epochs
+  }
+  // One whose time passed is still open in the log, which knows no clock
+  const open = openInvites(s).filter((i) => Date.parse(i.expiresAt) > now)
   if (act === 'invite' && s.persons.filter((x) => x.to === null).length >= PERSONS) return SAY.full_team
-  return (act === 'invite' || act === 'computer') && openInvites(s).length >= OPEN_INVITES ? SAY.invites : null
+  if ((act === 'invite' || act === 'computer') && open.length >= OPEN_INVITES) return SAY.invites
+  const own = open.filter((i) => i.kind === 'machine' && i.by === i.person)
+  return act === 'computer' && target === me && (own.length >= ALL_OWN_CODES || own.filter((i) => i.person === me).length >= OWN_CODES) ? SAY.own_codes : null
 }
 
 // Inbox
@@ -271,6 +305,7 @@ async function inboxView(p: Plugin, state: LogState | null, who: ReturnType<type
     drafts: await Promise.all(drafts.map((d) => draftView(p, state, who, d))),
     leaving: await Promise.all(leaving.map(async (l) => ({
       id: l.id, to: who(l.to), title: l.title === null ? await title(l.conversation) : shown(l.title), pressedAt: iso(l.pressedAt), canCancel: !l.tried,
+      stuck: l.failing ? NOTICE.not_taken(called(who(l.to))) : null,
     }))),
     toHand: await Promise.all(toHand.map((i) => handView(p, state, who, i))),
     withAgents: await Promise.all(held.map(async ({ i, d }) => ({
@@ -291,7 +326,7 @@ async function draftView(p: Plugin, state: LogState | null, who: ReturnType<type
     id: d.id, to: who(d.to), reply: d.inReplyTo !== null,
     title: d.title === null ? (d.conversation && shownOr(await p.mail.title(d.conversation))) || null : shown(d.title),
     by: workspace ? `${shown(tab ?? '')} in ${shown(workspace.name)}`.trim() : null,
-    counts: countsOf(d.text), why: b && cameBack(b, called(who(d.to))),
+    counts: countsOf(d.text), why: b ? cameBack(b, called(who(d.to))) : here ? null : leftTeam(called(who(d.to))),
     canSend: here && b?.why !== 'recipient_left' && until === null, until,
   }
 }

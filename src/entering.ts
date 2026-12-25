@@ -28,8 +28,10 @@ export type Entry = 'in' | 'waiting'
 /** More than one owner could be the one who comes back: the person says which they are */
 export class WhichOwner extends Error {
   readonly owners: { id: string; name: string }[]
-  constructor(owners: { id: string; name: string }[]) {
+  readonly team: string
+  constructor(owners: { id: string; name: string }[], team: string) {
     super('which_owner')
+    this.team = team
     this.owners = owners
   }
 }
@@ -137,8 +139,7 @@ export class Entering {
     return this.keysMissing ? null : (this.kept()?.kind ?? null)
   }
 
-  /** This computer is in the log and got no key: an owner removes it and invites it again. Nobody asks yet: its sentence waits for
-   * the user (`OPEN`). */
+  /** This computer is in the log and got no key: an owner removes it and invites it again */
   noKeys(): boolean {
     return this.keysMissing
   }
@@ -587,7 +588,7 @@ export class Entering {
     // Whoever the first record brought back is an owner no more
     if (p.touches !== null && !owners.some((x) => x.id === p.person)) throw new Moved()
     const owner = p.person === null ? (owners.length === 1 ? owners[0] : null) : owners.find((x) => x.id === p.person)
-    if (!owner) throw new WhichOwner(owners.map(({ id, name }) => ({ id, name })))
+    if (!owner) throw new WhichOwner(owners.map(({ id, name }) => ({ id, name })), s.teamName)
     const here = s.machines.filter((m) => isCurrent(m, s.seq))
     const touches = JSON.stringify([owner.id, s.recoveryKeys.sign, here.filter((m) => m.person === owner.id).map((m) => m.id)])
     if (p.touches !== null && p.touches !== touches) throw new Moved()

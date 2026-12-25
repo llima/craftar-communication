@@ -11,7 +11,7 @@ import { sameName } from './requests'
 import { NOTICE, SAY } from './sentences'
 import { ServiceError } from './connection'
 import { setServiceForTests } from './service'
-import type { View } from './view'
+import { limitOf, type View } from './view'
 
 afterEach(endWorlds)
 
@@ -336,7 +336,7 @@ test('to enter: what the code is for decides, and what fails says why', async ()
   const a = await acme()
   setServiceForTests(a.s.url)
   const w = await orca()
-  const enter = (code: string, more: object = {}) => asks<Did>(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, ...more })
+  const enter = (code: string, more: object = {}) => asks<Did>(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, person: null, ...more })
   assert.deepEqual(await asks(w, 'cc.code', { code: 'nothing' }), { kind: null, label: 'Computer 1' })
   assert.deepEqual(await enter('nothing'), { ok: false, say: SAY.code, marked: null })
   const { code, id } = await invitation(a.g, a.ana)
@@ -466,10 +466,10 @@ test('entering: what is wrong is not said of something else', async () => {
   const w = await orca()
   await until(() => w.plugin.started())
   const { code } = await invitation(a.g, a.ana)
-  const enter = (more: object) => asks<Did>(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, ...more })
-  for (const more of [{ name: '' }, { name: 'x'.repeat(300) }, { label: '' }]) assert.deepEqual(await enter(more), { ok: false, say: null, marked: null }, JSON.stringify(more).slice(0, 30))
+  const enter = (more: object) => asks<Did>(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, person: null, ...more })
+  for (const more of [{ name: '' }, { name: 'x'.repeat(300) }, { label: '' }]) assert.deepEqual(await enter(more), { ok: false, say: SAY.names, marked: null }, JSON.stringify(more).slice(0, 30))
   assert.deepEqual(await enter({}), { ok: true })
-  assert.deepEqual(await enter({ code: (await invitation(a.g, a.ana)).code }), { ok: false, say: null, marked: null })
+  assert.deepEqual(await enter({ code: (await invitation(a.g, a.ana)).code }), { ok: false, say: SAY.entering, marked: null })
 })
 
 test('a change that stopped says its own reason, and a newer one is not dismissed with it', async () => {
@@ -586,7 +586,7 @@ test('Check again reads the log and the messages; each computer says when it was
   assert.equal(typeof await asks(w, 'cc.seen'), 'object')
 })
 
-test('Changes: in the approved words, and what still waits for its words is only named', async () => {
+test('Changes: in the approved words', async () => {
   const a = await acme('Ana', ['Cora'])
   const w = await owner(a)
   const all = async () => (await asks<any>(w, 'cc.changes', { before: null })).items.map((c: any) => [c.type, c.text, c.by])
@@ -611,7 +611,7 @@ test('a second computer in Changes, and what Remove leaves is shown from the hom
   assert.equal((await asks<any>(w, 'cc.changes', { before: null })).items[0].by, 'code from Ana')
   await record(a, a.t.add('settings', a.ana, { retentionDays: 90 }))
   await until(async () => (await asks<any>(w, 'cc.changes', { before: null })).items[0].type === 'settings')
-  assert.equal((await asks<any>(w, 'cc.changes', { before: null })).items[0].text, null, 'its words wait for the user')
+  assert.equal((await asks<any>(w, 'cc.changes', { before: null })).items[0].text, 'Messages are now kept for 90 days')
   const file = join(w.home, BASE, 'craftar-message')
   writeFileSync(file, readFileSync(file, 'utf8') + '#')
   const seen = (await w.plugin.setup.check(), (await view(w)).setup.press)
@@ -735,7 +735,7 @@ test('a key store that does not answer never says that it is locked over a team 
   await until(() => w.plugin.vault.state() === 'locked')
   await quiet()
   const v = await view(w)
-  assert.deepEqual([v.screen, v.gone?.how, v.gone?.copy], ['gone', 'deleted', 'going'])
+  assert.deepEqual([v.screen, v.gone?.how, v.gone?.copy, v.gone?.stopped], ['gone', 'deleted', 'going', NOTICE.erase_locked])
 })
 
 test('Delete this copy is asked about again when its turn comes: a team that is back is not erased', async () => {
@@ -828,7 +828,7 @@ test('a name of only spaces is not taken', async () => {
   const w = await orca()
   const { code } = await invitation(a.g, a.ana)
   for (const o of [{ label: '  ' }, { name: ' ' }]) {
-    assert.deepEqual(await asks(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, ...o }), { ok: false, say: null, marked: null })
+    assert.deepEqual(await asks(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, person: null, ...o }), { ok: false, say: SAY.names, marked: null })
   }
   assert.equal(w.plugin.entering.inTeam(), false)
 })
@@ -907,4 +907,223 @@ test('handed over as the retention ends it: it changed, and no disk is said to b
   }
   assert.deepEqual(await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press }), { ok: false, say: SAY.changed, marked: null })
   assert.equal(w.plugin.deliveries.waiting(m.id), null)
+})
+
+/** What the panel says, by its kind */
+const told = async (w: Orca, kind: string) => (await view(w)).notices.filter((n) => n.kind === kind)
+
+test('a history that cannot be confirmed, and a removal with no proof: said, with Check again, and gone once it holds', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const its = a.g.service() as any
+  const all = its.team.records
+  its.team.records = all.slice(0, 1)
+  await asks(w, 'cc.check')
+  const [n, ...more] = (await view(w)).notices
+  assert.deepEqual([n.kind, n.text, n.act, more], ['bad_log', NOTICE.bad_log, 'check', []])
+  its.team.records = all
+  assert.deepEqual(await asks(w, 'cc.check'), { ok: true })
+  assert.deepEqual((await view(w)).notices, [])
+
+  a.s.says = 'removed'
+  a.s.drop()
+  await until(async () => (await told(w, 'unproved')).length === 1)
+  await w.pass(60_000)
+  const v = await view(w)
+  assert.deepEqual([v.screen, v.online, v.notices.map((x) => [x.kind, x.text, x.act])], ['team', false, [['unproved', NOTICE.unproved, 'check']]])
+  a.s.says = null
+  assert.deepEqual(await asks(w, 'cc.check'), { ok: true }, 'it asks the service again now')
+  await until(async () => (await view(w)).online && (await view(w)).notices.length === 0)
+})
+
+test('who made a key that did not open, and who has another history: told until dismissed, each by itself', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await member(a)
+  const { team } = w.plugin
+  const [cora] = a.others
+  const other = (n: number) => P.toB64(new Uint8Array(32).fill(n))
+  await team.warn('two_logs', a.ana.id, 1, other(1))
+  await team.warn('two_logs', cora.id, 1, other(1))
+  const texts = async () => (await told(w, 'two_logs')).map((n) => n.text)
+  assert.deepEqual(await texts(), [NOTICE.two_logs('Ana'), NOTICE.two_logs('Cora')])
+  const [first] = await told(w, 'two_logs')
+  const anas = async () => (await told(w, 'two_logs')).find((n) => n.text === NOTICE.two_logs('Ana'))!
+  await team.warn('two_logs', a.ana.id, 2, other(2))
+  assert.deepEqual(await asks(w, 'cc.dismiss', { id: first.id }), CHANGED, 'a newer proof is not dismissed with the one that was read')
+  assert.deepEqual(await asks(w, 'cc.dismiss', { id: (await anas()).id }), { ok: true })
+  assert.deepEqual(await texts(), [NOTICE.two_logs('Cora')])
+
+  const warnings = team.warnings.bind(team)
+  let bad = [{ kind: 'bad_key' as const, person: a.ana.person, seq: 7, repaired: true as const }]
+  team.warnings = () => [...warnings(), ...bad]
+  team.dismiss = async (x) => { assert.deepEqual(x, bad[0]); bad = [] }
+  const [key] = await told(w, 'bad_key_repaired')
+  assert.deepEqual([key.text, key.act, await told(w, 'bad_key')], ['A team key that Ana made did not open here. An owner repaired it. Some messages written meanwhile may stay closed.', 'dismiss', []])
+  assert.deepEqual(await asks(w, 'cc.dismiss', { id: key.id }), { ok: true })
+  assert.deepEqual(await told(w, 'bad_key_repaired'), [])
+})
+
+test('Orca stopped saving: said while it lasts, and an erase that it stopped says to restart', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const { store } = w.plugin
+  let stuck = true
+  store.stuck = () => stuck
+  assert.deepEqual((await view(w)).notices.map((n) => [n.kind, n.text, n.act]), [['not_saving', NOTICE.not_saving, null]])
+  stuck = false
+  assert.deepEqual((await view(w)).notices, [])
+  await record(a, a.t.remove(a.ana, { persons: [w.plugin.team.me().person!] }))
+  await until(async () => (await view(w)).gone?.how === 'removed')
+  assert.equal((await view(w)).gone!.stopped, null)
+  store.erase = async () => { stuck = true; throw new Error('no') }
+  await asks(w, 'cc.erase', { press: (await view(w)).gone!.press })
+  assert.deepEqual([(await view(w)).gone!.copy, (await view(w)).gone!.stopped], ['going', NOTICE.erase_stopped])
+})
+
+test('in the team with no key: nothing else is said of it, and its copy goes by a press', async () => {
+  const a = await acme()
+  setServiceForTests(a.s.url)
+  const w = await orca()
+  const { id, code } = await invitation(a.g, a.ana)
+  a.g.wraps.delete(id)
+  assert.deepEqual(await asks(w, 'cc.enter', { code, teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, person: null }), { ok: true })
+  await until(async () => (await told(w, 'no_keys')).length === 1)
+  await w.pass(60_000)
+  const v = await view(w)
+  const [n] = v.notices
+  assert.deepEqual([v.screen, v.online, v.notices.length, n.text, n.act], ['team', false, 1, NOTICE.no_keys, 'erase'])
+  assert.deepEqual(await asks(w, 'cc.erase', { press: '' }), CHANGED)
+  assert.deepEqual(await asks(w, 'cc.erase', { press: n.press }), { ok: true })
+  assert.equal((await view(w)).screen, 'enter')
+})
+
+test('more than one owner: the person says which one comes back, among the names of that team', async () => {
+  const a = await acme('Ana', ['Ana'])
+  const [other] = a.others
+  await record(a, a.t.add('role', a.ana, { person: other.person, role: 'owner' }))
+  setServiceForTests(a.s.url)
+  const w = await orca()
+  const [code, recovery] = [await P.writeCode({ kind: 'owner', secret: P.randomBytes(32) }), P.writeRecovery(a.t.recovery.first20, a.t.state.team)]
+  a.g.codes.set(code, null)
+  const enter = (person: string | null) => asks<any>(w, 'cc.enter', { code, teamName: null, name: null, label: 'Computer 1', recovery, person })
+  const did = await enter(null)
+  assert.deepEqual([did.ok, did.say, did.owners.team, did.owners.people.map((p: any) => [p.id, p.name])], [false, null, 'acme', [[a.ana.person, 'Ana'], [other.person, 'Ana']]])
+  assert.ok(did.owners.people.every((p: any) => p.short), 'two that read the same have their short ids')
+  assert.equal(w.plugin.entering.inTeam(), false)
+  assert.deepEqual(await enter(other.person), { ok: true })
+  await until(async () => (await view(w)).screen === 'team')
+  assert.equal(w.plugin.team.me().person, other.person)
+})
+
+test('which limit was reached, by what the log shows, and never another one', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await owner(a)
+  const [cora] = a.others
+  const full = async (name: string, target: string | null, press: string) => {
+    a.g.before = async (f: any) => { if (f.type === 'append') throw new ServiceError('limit_reached') }
+    const did = await act(w, name, target, press)
+    a.g.before = async () => {}
+    return (did as any).say
+  }
+  const add = async () => (await view(w)).team!.press.addComputer
+  const me = w.plugin.team.me().person!
+  assert.equal(await full('computer', me, await add()), SAY.limit)
+  for (let i = 0; i < 5; i++) assert.deepEqual(await act(w, 'computer', me, await add()), { ok: true })
+  assert.equal(await full('computer', me, await add()), SAY.own_codes)
+  // What passed its time holds no place
+  const now = w.plugin.now.bind(w.plugin)
+  w.plugin.now = () => now() + 16 * 60_000
+  assert.equal(await full('computer', me, await add()), SAY.limit)
+  w.plugin.now = now
+
+  for (let i = 0; i < 4; i++) await a.t.join(cora, '', await newMachine(cora.person))
+  for (const r of a.t.records.slice(-8)) await record(a, Promise.resolve(r))
+  await until(() => w.plugin.team.state()!.machines.filter((m) => m.person === cora.person).length === 5)
+  // Offered only to somebody with no computer, so only when they came in meanwhile
+  assert.equal(limitOf(w.plugin, 'computer', cora.person), 'Cora has 5 computers. Turn one off first.')
+})
+
+test('a member that began ten keys this month asks an owner to turn the next one off', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const me = w.plugin.team.me().person!
+  const changes = w.plugin.team.changes.bind(w.plugin.team)
+  const its = w.plugin.team.state()!
+  let [n, days] = [9, 1]
+  w.plugin.team.state = () => ({ ...its, epochs: [...its.epochs, ...Array.from({ length: n }, (_, i) => ({ ...its.epochs[0], seq: 1_000 + i }))] })
+  w.plugin.team.changes = () => [...changes(), ...Array.from({ length: n }, (_, i) => ({ seq: 1_000 + i, at: new Date(w.plugin.now() - days * 86_400_000).toISOString(), type: 'remove' as const, by: me, person: me, machine: 'x', is: null }))]
+  const limit = () => limitOf(w.plugin, 'turn-off', w.plugin.team.me().machine)
+  assert.equal(limit(), null)
+  n = 10
+  assert.equal(limit(), SAY.epochs)
+  days = 31
+  assert.equal(limit(), null)
+})
+
+test('a message that the service never takes: its text is read, and Stop trying gives it back', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const d = await drafted(w.plugin, a.ana.person, 'one', 'never taken')
+  a.g.before = async (f: any) => { if (f.type === 'send') throw new ServiceError('internal') }
+  const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
+  await asks(w, 'cc.send', { draft: d.id, press, text: null })
+  await until(async () => (await view(w)).inbox!.leaving[0]?.canCancel === false)
+  await until(() => w.plugin.store.table<any>('outbox').get(d.id)?.fails)
+  assert.equal((await view(w)).inbox!.leaving[0].stuck, null)
+  assert.equal(await asks(w, 'cc.text', { kind: 'draft', id: d.id }), null, 'its text is not on the page')
+  assert.deepEqual(await asks(w, 'cc.stop', { id: d.id }), CHANGED)
+  const table = w.plugin.store.table<any>('outbox')
+  await table.put(d.id, { ...table.get(d.id), fails: { since: 0, long: true } })
+  assert.equal((await view(w)).inbox!.leaving[0].stuck, 'The service does not take this message. If you stop and send it again, Ana may get it twice.')
+  const text = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
+  assert.deepEqual([text.body, text.press], ['never taken', null])
+  assert.deepEqual(await asks(w, 'cc.send', { draft: d.id, press: '', text: null }), CHANGED)
+  assert.deepEqual(await asks(w, 'cc.stop', { id: d.id }), { ok: true })
+  const { leaving, drafts } = (await view(w)).inbox!
+  assert.deepEqual([leaving, drafts.map((x) => [x.title, x.why, x.canSend])], [[], [['one', 'The service cannot confirm that this was sent. Send makes a new message, so Ana may get it twice.', true]]])
+})
+
+test('a draft for somebody who left says so, and one deleted here alone names who may have it', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await member(a)
+  const [cora] = a.others
+  await drafted(w.plugin, cora.person, 'one', 'x')
+  assert.equal((await view(w)).inbox!.drafts[0].why, null)
+  await record(a, a.t.remove(a.ana, { persons: [cora.person] }))
+  await until(async () => (await view(w)).inbox!.drafts[0].canSend === false)
+  assert.equal((await view(w)).inbox!.drafts[0].why, 'Cora is no longer in the team, so this was not sent. Copy what you need, then discard it.')
+  w.plugin.mail.missed = () => [{ id: 'm1', to: cora.person }]
+  let gone = ''
+  w.plugin.mail.dismissMissed = async (id) => { gone = id }
+  const [n] = await told(w, 'missed')
+  assert.deepEqual([n.text, n.act], [NOTICE.missed('Cora'), 'dismiss'])
+  assert.deepEqual(await asks(w, 'cc.dismiss', { id: n.id }), { ok: true })
+  assert.equal(gone, 'm1')
+})
+
+test('files that could not be written, or removed, are said', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const press = async () => (await w.plugin.setup.check(), (await view(w)).setup.press)
+  const { setup } = w.plugin as any
+  const before = setup.p.before
+  setup.p.before = (step: string) => { if (step === 'link') throw Object.assign(new Error('no'), { code: 'ENOSPC' }) }
+  assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen: await press() })).did, { ok: false, say: SAY.files, marked: null })
+  setup.p.before = before
+  assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'install', seen: await press() })).did.ok, true)
+  const remove = setup.remove
+  setup.remove = async () => { throw new Error('no') }
+  assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'remove', seen: await press() })).did, { ok: false, say: SAY.files_stay, marked: null })
+  setup.remove = remove
+})
+
+test('a search with no answer of the service says that only this computer was searched', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const here = async (words: string) => (await asks<any>(w, 'cc.history', { words, before: null })).here
+  assert.equal(await here('x'), false)
+  a.s.instead = async (x) => (x.close(), true)
+  a.s.drop()
+  await until(() => w.plugin.connection.line().state === 'offline')
+  assert.equal(await here('x'), true)
 })

@@ -44,8 +44,8 @@ type Reading = { before: number | null; full: boolean }
 /** What the outbox keeps of one that the service lost */
 type Again = { to: string; conversation: string | null; title: string | null; text: string }
 /** By the day it was received, or deleted. What is as old as `floor`, or older, is no longer known, and is never news. `own`: this person's, deleted
- * here or on another computer of theirs. `lost`: sent by this person, and gone from the service. */
-type Ids = { seen: Record<string, number>; gone: Record<string, number>; own?: Record<string, number>; lost?: Record<string, number>; floor: number }
+ * here or on another computer of theirs. `missed`: deleted here when the service had lost it, and to whom each went, until it is dismissed. `lost`: sent by this person, and gone from the service. */
+type Ids = { seen: Record<string, number>; gone: Record<string, number>; own?: Record<string, number>; lost?: Record<string, number>; missed?: Record<string, string>; floor: number }
 /** `of`: its signature, by which it is known under another number */
 type KeptRefusal = RefusedOne & { of?: string; dismissed: boolean }
 type Header = Pick<MessagePayload, 'inReplyTo' | 'at' | 'epoch'>
@@ -446,15 +446,18 @@ export class Mail {
   }
 
   /** Looks at one page before that event. Without a connection it looks at what is held. */
-  search(words: string, before: number | null): Promise<{ items: Item[]; before: number | null }> {
+  /** `here`: the service did not answer, and only what is held was looked at */
+  search(words: string, before: number | null): Promise<{ items: Item[]; before: number | null; here: boolean }> {
     return this.queue.run(async () => {
       const earlier = () => this.held().filter((k) => before === null || k.event < before)
       let from: number | null
+      let here = false
       try {
         const { lowest, more } = await this.page(null, before)
         from = more ? lowest : null
       } catch (e) {
         if (!(e instanceof ServiceError) || !['lost', 'restoring'].includes(e.code)) throw e
+        here = true
         const rest = earlier()
         from = rest.length > PAGE ? rest[PAGE - 1].event : null
       }
@@ -470,7 +473,7 @@ export class Mail {
         const all = plain([await this.title(k.conversation) ?? '', c.text, name].join('\n'))
         if (wanted.every((w) => all.includes(w))) found.push(k)
       }
-      return { items: this.items(found), before: from }
+      return { items: this.items(found), before: from, here }
     })
   }
 
@@ -523,13 +526,31 @@ export class Mail {
     return this.queue.run(async () => {
       const k = this.local(id)
       if (k && k.from !== this.team.me().person) throw new ServiceError('forbidden')
+      let missed = false
       try {
         await this.ask({ type: 'delete', id }, 'ok')
       } catch (e) {
         // It has it no more: that is what was asked
         if (!k || !(e instanceof ServiceError) || e.code !== 'not_found') throw e
+        // One that was deleted it would still know. It lost this one, or its time came.
+        missed = !this.expired(k.receivedAt)
       }
+      if (missed && k) this.ids.missed = { ...this.ids.missed, [id]: k.to }
       await this.deleted(id)
+      await this.commit()
+    })
+  }
+
+  /** Deleted here, while the service could tell nobody: the other person may still have it */
+  missed(): { id: string; to: string }[] {
+    return Object.entries(this.ids.missed ?? {}).map(([id, to]) => ({ id, to }))
+  }
+
+  dismissMissed(id: string): Promise<void> {
+    return this.queue.run(async () => {
+      const { [id]: _, ...missed } = this.ids.missed ?? {}
+      this.ids.missed = missed
+      this.dirty.add('ids')
       await this.commit()
     })
   }
@@ -575,7 +596,7 @@ export class Mail {
         // For as long as it, or its text, is held
         const still = Object.fromEntries(Object.entries(this.ids.lost ?? {}).filter(([id]) => this.local(id) || rows.get(id)))
         const young = (ids: Record<string, number>) => Object.fromEntries(Object.entries(ids).filter(([, d]) => d > floor))
-        this.ids = { seen: young(this.ids.seen), gone: young(this.ids.gone), own: young(this.ids.own ?? {}), lost: { ...young(this.ids.lost ?? {}), ...still }, floor }
+        this.ids = { seen: young(this.ids.seen), gone: young(this.ids.gone), own: young(this.ids.own ?? {}), lost: { ...young(this.ids.lost ?? {}), ...still }, missed: this.ids.missed, floor }
         this.dirty.add('ids')
       }
       await this.commit()

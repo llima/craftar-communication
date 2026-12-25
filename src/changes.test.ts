@@ -358,6 +358,24 @@ test('deleting a message for both: not done before its answer, and tried again a
   nothing(q)
 })
 
+test('deleted here, and the service had lost it: who may still have it is told until dismissed, a restart included', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const id = await mine(t, ana, ben.person, s, p)
+  answers(s, 'delete', 'not_found')
+  assert.equal((await press(p, 'delete-message', id)).done, true)
+  assert.deepEqual([p.mail.item(id), p.mail.missed()], [null, [{ id, to: ben.person }]])
+  const q = await p.again()
+  await q.mail.sweep()
+  assert.deepEqual(q.mail.missed(), [{ id, to: ben.person }])
+  await q.mail.dismissMissed(id)
+  assert.deepEqual([q.mail.missed(), (await q.again()).mail.missed()], [[], []])
+  // One that it deleted, or whose time came, is said of nobody
+  const other = await mine(t, ana, ben.person, s, p)
+  await press(p, 'delete-message', other)
+  assert.deepEqual(p.mail.missed().filter((x) => x.id === other), [])
+})
+
+
 test('while something waits it is tried by itself, less and less often, and never twice at once', async () => {
   const { s, p } = await acme()
   const sent = answers(s, 'append', ...Array<Code>(5).fill('internal'))
