@@ -1300,13 +1300,13 @@ test('stopped, not there when it was looked for, and its event comes later: it i
   assert.equal(q.outbox.back().length, 0)
 })
 
-for (const how of ['here', 'on another computer', 'on another computer, before its own event came'] as const) test('stopped, and the message that the service had is deleted ' + how + ': its text is not offered', async () => {
+for (const how of ['here', 'on another computer'] as const) test('stopped, and the message that the service had is deleted ' + how + ': its text is not offered', async () => {
   const { ben, s, p } = await acme()
   const d = await stuckOne(p, s, ben, 'Delete me')
   s.before = async (f: any) => { if (f.type === 'send') { s.before = async () => {}; await s.ask(f); throw new ServiceError('internal') } }
   await p.outbox.run()
   assert.equal(await p.outbox.stop(d.id), true)
-  if (!how.includes('before')) await p.mail.event(s.events.at(-1)!)
+  await p.mail.event(s.events.at(-1)!)
   if (how === 'here') await p.mail.remove(d.id)
   else {
     await s.ask({ type: 'delete', id: d.id } as any)
@@ -1317,4 +1317,13 @@ for (const how of ['here', 'on another computer', 'on another computer, before i
   const q = await p.again()
   await q.outbox.restart()
   assert.deepEqual([q.outbox.back(), q.outbox.waiting()], [[], []])
+})
+
+test('stopped, and the service says deleted of what it never showed: the only copy of the text stays', async () => {
+  const { ben, s, p } = await acme()
+  const d = await stuckOne(p, s, ben, 'Only here')
+  assert.equal(await p.outbox.stop(d.id), true)
+  await p.mail.event({ kind: 'deleted', event: s.next(), id: d.id } as any)
+  await p.outbox.run()
+  assert.deepEqual(p.outbox.back().map((b) => [b.why, b.draft.text]), [['unconfirmed', 'Only here']])
 })

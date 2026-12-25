@@ -259,6 +259,7 @@ export class Plugin {
 
   private async reopen(): Promise<void> {
     const there = await this.store.look()
+    if (there !== 'erasing') this.cut = false
     let state = await this.vault.open(there === 'sealed')
     if (there === 'erasing') {
       // It did not answer: nothing says that the key is gone
@@ -266,8 +267,8 @@ export class Plugin {
       try {
         await this.store.endErase(state, () => this.vault.erase())
       } catch (e) {
-        // A key store that does not answer, or is not there, is said first
-        this.cut = state === 'none' || state === 'ready'
+        // A key store that does not answer, or is not there, is said first. A mark of an older key ends no team.
+        this.cut = await this.store.erases(state).catch(() => false)
         throw e
       }
       this.cut = false

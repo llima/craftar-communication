@@ -1280,3 +1280,58 @@ test('an erase that a stop cut, and that the next start cannot end: said, and en
   await until(async () => (await view(next)).screen !== 'gone')
   assert.deepEqual([[...kept.keys()], (await view(next)).screen], [[], 'enter'])
 })
+
+/** An Orca over a storage that the test holds. `del`: `false` answers an error to that delete. */
+async function over(w: Orca, change: (kept: Map<string, any>, secret: string) => Promise<void>, del: (key: string, kept: Map<string, any>) => boolean) {
+  const { storage, secrets } = w.host.data()
+  await w.stop()
+  const kept = new Map<string, any>(Object.entries(storage))
+  await change(kept, JSON.parse((secrets as any).machine).storage)
+  const next = await orca({ home: w.home, secrets: secrets as any, results: {
+    'storage.keys': () => ({ keys: [...kept.keys()] }), 'storage.get': ({ key }: any) => ({ value: kept.get(key) ?? null }),
+    'storage.set': ({ key, value }: any) => { kept.set(key, value); return { ok: true } },
+    'storage.delete': ({ key }: any) => { if (!del(key, kept)) throw new Error('no'); kept.delete(key); return { ok: true } },
+  } })
+  await until(() => next.plugin.started())
+  return next
+}
+
+test('a mark that went although Orca said no: nothing says that an erase is not finished', async () => {
+  let once = true
+  const next = await over(await member(await acme()), async (kept, secret) => void kept.set('erasing', P.toB64(await P.sha256(P.utf8('erase ' + secret)))), (key, kept) => {
+    if (key !== 'erasing' || !once) return true
+    once = false
+    kept.delete(key)
+    return false
+  })
+  await next.pass(60_000)
+  await until(async () => (await view(next)).screen === 'enter')
+})
+
+test('an old mark of another key hides no team, also while Orca refuses to take it out', async () => {
+  for (const took of [true, false]) {
+    let no = true
+    const next = await over(await member(await acme()), async (kept) => void kept.set('erasing', 'of-an-older-key'), (key, kept) => {
+      if (key !== 'erasing' || !no) return true
+      if (took) kept.delete(key)
+      return false
+    })
+    assert.notEqual((await view(next)).screen, 'gone', String(took))
+    no = false
+    await next.pass(60_000)
+    await until(async () => (await view(next)).team !== null, String(took))
+  }
+})
+
+test('what an event ended leaves the disk at once', async () => {
+  const w = await member(await acme())
+  const { outbox, connection } = w.plugin as any
+  let runs = 0
+  outbox.run = async () => void runs++
+  const tell = () => connection.on.event({ kind: 'deleted', event: 1, id: 'nobody' })
+  await tell()
+  assert.equal(runs, 0)
+  outbox.leaves = () => true
+  await tell()
+  assert.equal(runs, 1)
+})

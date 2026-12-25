@@ -153,9 +153,9 @@ export class Outbox {
     return l?.unconfirmed && !this.over.has(id) && !this.ended(l) ? l : null
   }
 
-  /** Stopped, and then the service showed that it had it, or that it was deleted: its text is offered no more */
+  /** Stopped, and then its message was seen here, deleted since or not: its text is offered no more. The service's word alone takes no text away. */
   private ended(l: Kept): boolean {
-    return l.stopped === true && l.unconfirmed && (this.came(l) || this.mail.isGone(l.id))
+    return l.stopped === true && l.unconfirmed && (this.came(l) || this.mail.isDeleted(l.id))
   }
 
   /** Something here ended by what the service showed, and is still on the disk */

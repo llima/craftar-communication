@@ -178,9 +178,18 @@ export class Store {
   endErase(vault: VaultState, key: () => Promise<void>): Promise<void> {
     return this.disk.queue.run(async () => {
       if (vault !== 'none' && vault !== 'ready') throw new StoreFailed()
-      if (vault === 'none' || (await this.disk.marked())) await this.disk.empty(key)
+      if (await this.due(vault)) await this.disk.empty(key)
       else await this.disk.unmark()
     })
+  }
+
+  /** Whether a start would end an erase, and not only take an old mark out */
+  erases(vault: VaultState): Promise<boolean> {
+    return this.disk.queue.run(() => this.due(vault))
+  }
+
+  private async due(vault: VaultState): Promise<boolean> {
+    return vault === 'none' || (vault === 'ready' && (await this.disk.marked()))
   }
 
   private clear(): void {
