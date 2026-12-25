@@ -8,6 +8,8 @@ export type Frame = {
   view: Partial<View>
   /** The text of every message, and the agents of every list */
   text?: string
+  /** Long runs of spaces in it */
+  runs?: number
   rows?: Rows
   history?: { items: FoundView[]; before: number | null; say: string | null; here?: boolean }
   talk?: Talk
@@ -51,8 +53,8 @@ const sent = (id: string, o: Partial<Sent> = {}): Sent => ({ conversation: id, p
 const found = (id: string, o: Partial<Sent> = {}): FoundView => ({ ...sent(id, o), id, receivedAt: at(10, 42), event: 1 })
 const notice = (kind: NoticeKind, text: string, o: Partial<Notice> = {}): Notice => ({ id: kind, kind, title: null, text, more: null, act: null, press: null, code: null, ...o })
 
-export const READY: SetupView = { state: 'ready', hand: true, node: '/usr/bin/node', folders: FOLDERS, notes: [], rule: RULE, card: null, press: 'x' }
-const NOT_SET: SetupView = { ...READY, state: 'none', hand: false, rule: null }
+export const READY: SetupView = { state: 'ready', hand: true, ours: true, node: '/usr/bin/node', folders: FOLDERS, notes: [], rule: RULE, card: null, press: 'x' }
+const NOT_SET: SetupView = { ...READY, state: 'none', hand: false, ours: false, rule: null }
 const EMPTY: Inbox = { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: none }
 
 type Person = TeamView['people'][number]
@@ -162,6 +164,7 @@ export const FRAMES: Record<string, Frame> = {
     notice('recovery_code', 'Ben was an owner and may have the recovery code, so your team has a new one. The old one no longer works. Keep this one somewhere safe. It is shown only now.', { title: 'Ben was removed', act: 'saved', code: 'EXAMPLE-RECOVERY-0000-0000-0000' }),
     notice('invites_cancelled', '1 open invitation stopped working. Invite that person again.', { act: 'dismiss' })] } }), 'EXAMPLE-RECOVERY', 'Add a computer'),
   'team no agents\u2019 files': shows(team({}, [], { end: true, view: { setup: NOT_SET } }), 'Set up'),
+  'team files, half removed': shows(team({}, [], { end: true, view: { setup: { ...READY, state: 'broken', hand: false, rule: null } } }), 'Your agents cannot read messages yet.', 'Skill and program'),
   'team files removed': shows(team({}, ['Skill and program>Remove'], { end: true, then: { setup: NOT_SET } }), 'The skill and the program were removed.'),
 
   'enter': { view: enter() },
@@ -210,6 +213,9 @@ export const FRAMES: Record<string, Frame> = {
   'not erased, locked': { view: gone({ copy: 'going', stopped: 'This copy is not fully erased yet, because the key store of your system does not answer. Unlock it and keep Orca open. Craftar Communication keeps trying.' }) },
   'which owner': shows({ view: enter(), type: ['EXAMPLE-RECOVER-0000', 'EXAMPLE-RECOVERY'], after: ['Recover'], answers: { 'cc.enter': { ok: false, say: null, marked: null, owners: { team: 'acme', people: [P('Ana'), P('Ben')] } } } }, 'This is me'),
   'inbox stop trying': shows(inbox({ leaving: [{ id: 'l', to: P('Ben'), title: T, pressedAt: at(10, 42), canCancel: false, stuck: 'The service does not take this message. If you stop and send it again, Ben may get it twice.' }, { id: 'l2', to: P('Cora'), title: 'Colours of the new shop', pressedAt: at(10, 50), canCancel: true, stuck: null }] }), 'Stop trying'),
+  'inbox recipient left': inbox({ drafts: [draft({ canSend: false, why: 'Ben is no longer in the team, so this was not sent. Copy what you need, then discard it.' })] }),
+  'inbox no room': inbox({ drafts: [draft({ why: 'Not sent. The service has no more room for your messages. Delete old ones that you wrote, then send it again.' })] }),
+  'inbox edit, long runs': shows(inbox({ drafts: [draft()] }, { runs: 1, text: 'The total is' + ' '.repeat(30) + '12.', press: ['Edit'] }), 'They are shown whole here.'),
   'inbox no agent open': shows(inbox({ toHand: [hand()] }, { rows: list() }), 'No agent is open on this computer.'),
   'inbox long to hand over': shows(inbox({ toHand: [hand({ counts: counts(LONG) })] }, { text: LONG, rows: list(agent('acme-api')) }), 'Scroll to the end to hand over.'),
   'left out': { view: gone(LEFT_OUT) },
@@ -235,7 +241,7 @@ export const FRAMES: Record<string, Frame> = {
   'inbox another coordinator': shows(inbox({ toHand: [hand()] }, { rows: { ...list(agent('acme-shop'), agent('acme-api')), chosen: 't acme-shop' }, press: ['Choose another coordinator'] }), 'acme-api'),
   'inbox set up inside': shows(inbox({ toHand: [hand()] }, { view: { setup: NOT_SET }, rows: list(agent('acme-api', { off: 'Your agents cannot read messages yet.' })), press: ['Set up'] }), 'Let your agents write to your team'),
   'inbox other Orca': inbox({ toHand: [hand()] }, { rows: list(agent('acme-api', { off: 'Another Orca on this computer already serves your agents.' })), view: { notices: [notice('other_orca', 'Another Orca on this computer already serves your agents. Hand messages over from there.')] } }),
-  'inbox Windows': inbox({ toHand: [hand()] }, { view: { setup: { ...READY, state: 'unsupported', hand: false, rule: null } }, rows: list(agent('acme-api', { off: 'Your agents cannot read messages yet.' })) }),
+  'inbox Windows': inbox({ toHand: [hand()] }, { view: { setup: { ...READY, state: 'unsupported', hand: false, ours: false, rule: null } }, rows: list(agent('acme-api', { off: 'Your agents cannot read messages yet.' })) }),
   'card no Node': setup({ state: 'no_node', card: 'update', node: null, notes: [{ path: '', why: 'No Node of version 22 or later was found.', folder: false }] }),
   'card another Node': setup({ state: 'none', card: 'setup', notes: [{ path: '/opt/node', why: 'That Node did not answer as version 22 or later. This one is next.', folder: false }] }),
   'storage full': told(notice('full', 'This computer has no more room for messages. Hand over or set aside some, and the others arrive.')),
@@ -256,10 +262,15 @@ export const FRAMES: Record<string, Frame> = {
   'team no limit': shows(team({ retentionDays: null }), 'no limit, for the whole team'),
   'ask no limit': shows(team({}, ['Change'], { type: [''] }), 'Keep messages with no limit?'),
   'team limit of the service': shows(team({}, ['Invite someone'], { answers: { 'cc.act': no('Your team reached a limit of the service. Nothing was changed. Try again later.') } }), 'Your team reached a limit'),
+  'person, too many turned off': shows(team({}, ['Ben', 'Turn off', 'Turn off'], { answers: { 'cc.act': no('You turned off too many computers this month. Ask an owner to turn this one off.') } }), 'You turned off too many computers this month.'),
+  'person, no key yet': shows(team({}, ['Cora', 'Code for a new computer'], { answers: { 'cc.act': no('This computer does not hold the current team key yet. Nothing was changed. Try again later.') } }), 'does not hold the current team key yet.'),
+  'team last change refused': shows(team({}, [], { view: { notices: [notice('stopped', 'Your last change was not made: the service had too many requests. Do it again in a few minutes.', { act: 'dismiss' })] } }), 'Your last change was not made', 'Add a computer'),
+  'team files not removed': shows(team({}, ['Skill and program>Remove'], { end: true, answers: { 'cc.setup': { did: no('Some files for your agents could not be removed. Try again.'), ruleToDelete: null, kept: [] } } }), 'Some files for your agents could not be removed.'),
+  'enter bad name': shows({ view: enter(), type: ['EXAMPLE-INVITE-0000', 'Ben'], after: ['Join'], answers: { 'cc.enter': no('Each name needs 1 to 60 characters, on one line.') } }, 'Each name needs 1 to 60 characters'),
   'team own codes': shows(team({}, ['Add a computer'], { answers: { 'cc.act': no('Too many codes for new computers are open. Wait 15 minutes, or cancel one of yours.') } }), 'Too many codes'),
   'team not changed': shows(team({}, ['Invite someone'], { answers: { 'cc.act': no('The service did not answer. Try again when you are connected.') } }), 'The service did not answer.'),
   'team files, one stays': shows(team({}, ['Skill and program>Remove'], { end: true, then: { setup: NOT_SET }, answers: { 'cc.setup': { did: { ok: true }, ruleToDelete: RULE, kept: ['~/.claude/skills/craftar-communication/SKILL.md'] } } }), 'This file was changed by hand, so it stays:'),
-  'team Windows': shows(team({}, [], { end: true, view: { setup: { ...READY, state: 'unsupported', hand: false, rule: null } } }), 'Agents cannot use Craftar Communication on Windows yet.'),
+  'team Windows': shows(team({}, [], { end: true, view: { setup: { ...READY, state: 'unsupported', hand: false, ours: false, rule: null } } }), 'Agents cannot use Craftar Communication on Windows yet.'),
   'enter create waits': { view: enter({ waiting: 'create', text: 'Your team is not ready yet. You do not need to paste the code again.' + KEEPS }) },
   'enter refused': shows({ view: enter(), type: ['EXAMPLE-INVITE-0000', 'Ben'], after: ['Join'], answers: { 'cc.enter': no('This code no longer works. Ask for a new one.') } }, 'This code no longer works.'),
   'markup person': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)] })] }, [BAD + ' \u00b7 7kq2']), 'Make owner'),

@@ -67,7 +67,7 @@ export type GoneView = { mine?: boolean; lost?: ChangeView[]; owner?: string | n
 /** `text`: `null` for one that *Changes* does not tell. `by`: empty when nobody else did it. */
 export type ChangeView = { seq: number; at: string; type: string; text: string | null; by: string | null }
 export type SetupView = {
-  state: Look['state']; hand: boolean; node: string | null; folders: string[]; notes: { path: string; why: string; folder: boolean }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null; press: Press
+  state: Look['state']; hand: boolean; /** Files that Set up wrote are there */ ours: boolean; node: string | null; folders: string[]; notes: { path: string; why: string; folder: boolean }[]; rule: string | null; card: 'setup' | 'rule' | 'update' | null; press: Press
 }
 export type EnterView = { waiting: 'create' | 'join' | 'recover' | null; text: string | null; stopped: string | null }
 export type View = {
@@ -148,8 +148,7 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   const team = screen === 'team' && state ? teamView(p, state, who) : null
   const online = p.online() && !p.entering.noKeys()
   const erase = gonePress(p)
-  // Orca writes nothing more before a restart, and one would bring back a team whose key was not erased yet
-  const stopped = gone?.copy !== 'going' ? null : notSaving(p) ? NOTICE.erase_stopped : p.vault.state() === 'locked' ? NOTICE.erase_locked : null
+  const stopped = STOPPED[(gone?.copy === 'going' && p.eraseStopped()) || 'no']
   const inbox = screen === 'team' ? await inboxView(p, state, who) : null
   return {
     screen,
@@ -166,6 +165,7 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   }
 }
 
+const STOPPED = { no: null, restart: NOTICE.erase_stopped, saving: NOTICE.not_saving, locked: NOTICE.erase_locked }
 const notSaving = (p: Plugin): boolean => p.store.stuck() || p.vault.stuck()
 
 /** Which records the team's log lacks, and what an owner does first */
@@ -334,7 +334,8 @@ async function draftView(p: Plugin, state: LogState | null, who: ReturnType<type
     id: d.id, to: who(d.to), reply: d.inReplyTo !== null,
     title: d.title === null ? (d.conversation && shownOr(await p.mail.title(d.conversation))) || null : shown(d.title),
     by: workspace ? `${shown(tab ?? '')} in ${shown(workspace.name)}`.trim() : null,
-    counts: countsOf(d.text), why: b ? cameBack(b, called(who(d.to))) : here ? null : leftTeam(called(who(d.to))),
+    counts: countsOf(d.text), // One that may have left is not said to be unsent
+    why: !here && b?.why !== 'unconfirmed' ? leftTeam(called(who(d.to))) : b && cameBack(b, called(who(d.to))),
     canSend: here && b?.why !== 'recipient_left' && until === null, until,
   }
 }
@@ -432,8 +433,9 @@ function setupView(p: Plugin, look: Look): SetupView {
     : state === 'no_node' || (state === 'update' && update !== p.version) ? 'update'
     : state === 'ready' && look.rule !== null && !rule ? 'rule' : null
   return {
-    state, hand: look.hand, node: look.node && shown(look.node.path), folders: look.folders.map((f) => shown(p.setup.fromHome(f))),
+    state, hand: look.hand, ours: look.ours, node: look.node && shown(look.node.path), folders: look.folders.map((f) => shown(p.setup.fromHome(f))),
     notes: look.notes.map((n) => ({ path: shown(p.setup.fromHome(n.path)), why: WHY[n.why], folder: ofFolder(n) })), rule: look.rule,
-    card: p.entering.inTeam() ? card : null, press: setupPress(look),
+    // With no key there is nothing to read or to write
+    card: p.entering.inTeam() && !p.entering.noKeys() ? card : null, press: setupPress(look),
   }
 }

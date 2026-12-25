@@ -373,8 +373,12 @@ test('deleted here, and the service had lost it: who may still have it is told u
   const other = await mine(t, ana, ben.person, s, p)
   await press(p, 'delete-message', other)
   assert.deepEqual(p.mail.missed().filter((x) => x.id === other), [])
+  const old = await mine(t, ana, ben.person, s, p)
+  ;(p.mail as any).expired = () => true
+  answers(s, 'delete', 'not_found')
+  await press(p, 'delete-message', old)
+  assert.deepEqual(p.mail.missed().filter((x) => x.id === old), [])
 })
-
 
 test('while something waits it is tried by itself, less and less often, and never twice at once', async () => {
   const { s, p } = await acme()

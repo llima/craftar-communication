@@ -216,17 +216,19 @@ const wereRemoved = (ui: Ui, { rule, kept: files }: NonNullable<typeof removed>)
   ]
 }
 
-const filesRow = (ui: Ui): Node_ => row('files', 'Skill and program', 'ready', setupAct(ui, 'remove', 'Remove', (answer) => {
+const filesRow = (ui: Ui): Node_ => row('files', 'Skill and program', ui.view.setup.hand ? 'ready' : '', setupAct(ui, 'remove', 'Remove', (answer) => {
   const { did, ruleToDelete, kept: files } = answer as { did: { ok: boolean }; ruleToDelete: string | null; kept: string[] }
   if (did.ok) removed = { rule: ruleToDelete, kept: files }
 }))
 
+/** Also those that no agent can use: one that could not be removed is removed again */
+const oursOf = (ui: Ui): Kid[] => (ui.view.setup.ours ? [h('div', { class: 'card rows', key: 'agents' }, filesRow(ui)), ui.said('setup')] : [])
+
 /** Out of the team the tab is not there, and the files are. Nothing is set up from here. */
 export function agentFiles(ui: Ui): Kid[] {
-  const { setup } = ui.view
   outside = true
-  if (removed === null && !setup.hand) return []
-  return [sec('Your agents'), ...(removed ? wereRemoved(ui, removed) : [h('div', { class: 'card rows', key: 'agents' }, filesRow(ui)), ui.said('setup')])]
+  const files = removed ? wereRemoved(ui, removed) : oursOf(ui)
+  return files.length === 0 ? [] : [sec('Your agents'), ...files]
 }
 
 function yourAgents(ui: Ui): Kid[] {
@@ -235,7 +237,7 @@ function yourAgents(ui: Ui): Kid[] {
   if (removed) return wereRemoved(ui, removed)
   if (!setup.hand || settingUp) {
     return settingUp ? [h('div', { class: 'card', key: 'set up' }, ...repairCard(ui, () => { settingUp = false; ui.redraw() }))]
-      : [note('Your agents cannot read messages yet.', false, 'agents off'), turn('Set up', () => { settingUp = true; ui.redraw() }, 'b go')]
+      : [note('Your agents cannot read messages yet.', false, 'agents off'), turn('Set up', () => { settingUp = true; ui.redraw() }, 'b go'), ...oursOf(ui)]
   }
   const { rule } = setup
   return [

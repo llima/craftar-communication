@@ -459,7 +459,7 @@ test('out of the team, the agents\u2019 files can still be removed', async () =>
   w.says('Your agents', 'Skill and programready')
   assert.deepEqual(w.buttons().at(-1), 'Remove')
   const { READY } = await import('../test-support/frames')
-  const none = { ...READY, state: 'none' as const, hand: false, rule: null }
+  const none = { ...READY, state: 'none' as const, hand: false, ours: false, rule: null }
   await w.click('Remove')
   assert.equal(w.of('cc.setup')[0].act, 'remove')
   await gone({}, 'acme', { setup: none })
@@ -474,4 +474,28 @@ test('out of the team, the agents\u2019 files can still be removed', async () =>
   w.not('Set up', 'Your agents')
   await gone({ copy: 'going' })
   w.not('Your agents')
+  // The Node that ran it is gone, and the files are there
+  await gone({ press: 'p2' }, 'acme', { setup: { ...none, state: 'no_node', ours: true } })
+  w.says('Skill and program')
+})
+
+test('which owner: asked for the code that was pressed, whatever is typed or drawn meanwhile', async () => {
+  let answer: (v: unknown) => void = () => {}
+  const people = [{ ...person('Ana'), id: 'a1' }, { ...person('Cora'), id: 'a2' }]
+  did = () => new Promise((r) => { answer = r })
+  await enter()
+  await write(CODE, 'c4')
+  await write('Recovery code of your team', 'r1')
+  await w.click('Recover')
+  type(input('Recovery code of your team'), 'r2')
+  answer({ ok: false, say: null, marked: null, owners: { team: 'acme', people } })
+  await settle()
+  // One read before the answer
+  await enter({ waiting: 'recover', text: 'Not yet.' })
+  w.not('This is me')
+  await enter()
+  did = () => ({ ok: true })
+  await w.click('This is me', w.place().all.filter((e) => e.className === 'row')[1])
+  const sent = w.of('cc.enter').at(-1)
+  assert.deepEqual([sent.code, sent.recovery, sent.person], ['c4', 'r1', 'a2'])
 })

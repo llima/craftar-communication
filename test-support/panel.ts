@@ -9,7 +9,7 @@ import type { Inbox, Notice, Sent, SetupView, TeamView, View, Who } from '../src
 export const person = (name: string, short: string | null = null): Who => ({ id: name, name, short })
 export const today = (h: number, m: number) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString() }
 export const RULE = 'Bash(/home/ana/.local/share/craftar/communication/craftar-message read *)'
-export const READY: SetupView = { state: 'ready', hand: true, node: '/usr/bin/node', folders: ['~/a', '~/b'], notes: [], rule: RULE, card: null, press: 'set' }
+export const READY: SetupView = { state: 'ready', hand: true, ours: true, node: '/usr/bin/node', folders: ['~/a', '~/b'], notes: [], rule: RULE, card: null, press: 'set' }
 const none = { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 }
 export const EMPTY: Inbox = { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: none }
 export const sent = (o: Partial<Sent> = {}): Sent => ({ conversation: 'c1', person: person('Ben'), title: 'one', state: 'delivered', at: today(10, 42), ...o })

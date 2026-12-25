@@ -248,7 +248,7 @@ test('the agents\u2019 files: Remove, what stays, and the rule that is the perso
   await w.click('Copy')
   assert.deepEqual(w.copied, [RULE])
   more['cc.setup'] = () => {
-    w.view!.setup = { ...READY, state: 'none', hand: false, rule: null }
+    w.view!.setup = { ...READY, state: 'none', hand: false, ours: false, rule: null }
     return { did: { ok: true }, ruleToDelete: RULE, kept: [] }
   }
   await w.click('Remove', w.place().all.find((e) => e.className === 'row' && e.textContent.startsWith('Skill and program'))!)
@@ -258,7 +258,7 @@ test('the agents\u2019 files: Remove, what stays, and the rule that is the perso
   await w.show()
   await w.tab('Team')
   more['cc.setup'] = () => {
-    w.view!.setup = { ...READY, state: 'none', hand: false, rule: null }
+    w.view!.setup = { ...READY, state: 'none', hand: false, ours: false, rule: null }
     return { did: { ok: true }, ruleToDelete: RULE, kept: ['~/b/craftar-message'] }
   }
   await w.click('Remove', w.place().all.find((e) => e.className === 'row' && e.textContent.startsWith('Skill and program'))!)
@@ -267,7 +267,7 @@ test('the agents\u2019 files: Remove, what stays, and the rule that is the perso
 })
 
 test('agents\u2019 files that are not there', async () => {
-  await w.show({}, { setup: { ...READY, state: 'none', hand: false, rule: null } })
+  await w.show({}, { setup: { ...READY, state: 'none', hand: false, ours: false, rule: null } })
   w.says('Your agents cannot read messages yet.')
   await w.click('Set up')
   assert.ok(w.buttons().includes('Not now'))
@@ -423,4 +423,15 @@ test('a change that nobody else made has only its time', async () => {
   changes = { items: [{ seq: 3, at: today(8, 10), type: 'recover', text: 'Ana came back with the recovery code', by: '' }], before: null }
   await w.show()
   w.says('Ana came back with the recovery code08:10')
+})
+
+test('files that were removed only in part: why, and Remove again', async () => {
+  const setup = { ...READY, state: 'broken' as const, hand: false, rule: null }
+  more['cc.setup'] = () => ({ did: { ok: false, say: 'Some files for your agents could not be removed. Try again.', marked: null }, ruleToDelete: null, kept: [] })
+  await w.show({}, { setup })
+  await w.click('Remove', w.place().all.find((e) => e.className === 'row' && e.textContent.startsWith('Skill and program'))!)
+  w.says('Your agents cannot read messages yet.', 'Skill and program', 'Some files for your agents could not be removed. Try again.')
+  w.not('Skill and programready')
+  await w.show({}, { setup: { ...setup, ours: false } })
+  w.not('Skill and program')
 })

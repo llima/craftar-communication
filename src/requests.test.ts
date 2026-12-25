@@ -1,5 +1,6 @@
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { chmodSync } from 'node:fs'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newMachine } from '../test-support/acme-team'
@@ -975,9 +976,14 @@ test('Orca stopped saving: said while it lasts, and an erase that it stopped say
   await record(a, a.t.remove(a.ana, { persons: [w.plugin.team.me().person!] }))
   await until(async () => (await view(w)).gone?.how === 'removed')
   assert.equal((await view(w)).gone!.stopped, null)
+  // Only what is written on the disk is ended by a restart
+  let marked = false
+  store.erasing = () => marked
   store.erase = async () => { stuck = true; throw new Error('no') }
   await asks(w, 'cc.erase', { press: (await view(w)).gone!.press })
-  assert.deepEqual([(await view(w)).gone!.copy, (await view(w)).gone!.stopped], ['going', NOTICE.erase_stopped])
+  assert.deepEqual([(await view(w)).gone!.copy, (await view(w)).gone!.stopped], ['going', NOTICE.not_saving])
+  marked = true
+  assert.equal((await view(w)).gone!.stopped, NOTICE.erase_stopped)
 })
 
 test('in the team with no key: nothing else is said of it, and its copy goes by a press', async () => {
@@ -1157,4 +1163,44 @@ test('the recovery code comes before every warning', async () => {
   const its = w.plugin.team.warnings.bind(w.plugin.team)
   w.plugin.team.warnings = () => [...its(), { kind: 'hidden_change' }]
   assert.deepEqual((await view(w)).notices.map((n) => n.kind), ['recovery_code', 'hidden_change'])
+})
+
+test('a Remove that stopped half way still says so, and can be pressed again', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const press = async () => (await w.plugin.setup.check(), (await view(w)).setup)
+  assert.equal((await press()).ours, false)
+  await asks(w, 'cc.setup', { act: 'install', seen: (await press()).press })
+  const folder = (await w.plugin.setup.look()).folders[1]
+  chmodSync(folder, 0o500)
+  assert.equal((await asks<any>(w, 'cc.setup', { act: 'remove', seen: (await press()).press })).did.say, SAY.files_stay)
+  const half = await press()
+  chmodSync(folder, 0o700)
+  assert.deepEqual([half.ours, half.hand], [true, false])
+  assert.deepEqual((await asks<any>(w, 'cc.setup', { act: 'remove', seen: (await press()).press })).did, { ok: true })
+  assert.equal((await press()).ours, false)
+})
+
+test('who left is said of a draft that had come back for another reason, and not of one that may have left', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await member(a)
+  const [cora] = a.others
+  await drafted(w.plugin, cora.person, 'one', 'x')
+  const [d] = w.plugin.drafts.all()
+  let why: any = 'refused'
+  w.plugin.outbox.back = () => [{ draft: d, why, code: why === 'refused' ? 'limit_reached' : null, until: null }]
+  await record(a, a.t.remove(a.ana, { persons: [cora.person] }))
+  await until(async () => (await view(w)).inbox!.drafts[0].canSend === false)
+  const said = async () => (await view(w)).inbox!.drafts[0].why
+  assert.equal(await said(), 'Cora is no longer in the team, so this was not sent. Copy what you need, then discard it.')
+  why = 'unconfirmed'
+  assert.match((await said())!, /^The service cannot confirm/)
+})
+
+test('with no key nothing offers to set the agents up', async () => {
+  const a = await acme()
+  const w = await member(a)
+  assert.equal((await view(w)).setup.card, 'setup')
+  w.plugin.entering.noKeys = () => true
+  assert.equal((await view(w)).setup.card, null)
 })

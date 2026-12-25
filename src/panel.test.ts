@@ -7,7 +7,7 @@ const bad = '<img src=x onerror=alert(1)>'
 const inbox = { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 } }
 const base: View = {
   screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, inbox, team: null, gone: null,
-  setup: { state: 'ready', hand: true, node: null, folders: [], notes: [], rule: null, card: null, press: '' },
+  setup: { state: 'ready', hand: true, ours: true, node: null, folders: [], notes: [], rule: null, card: null, press: '' },
 }
 const page = fakePage()
 let view: View = { ...base, screen: 'loading', teamName: null, inbox: null }

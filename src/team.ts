@@ -322,7 +322,7 @@ export class Team {
     // Its key may have come another way
     const opens = (seq: number) => this.vault.state() === 'ready' && held.state.epochs.some((e) => e.seq === seq && this.key(e.number))
     // Whoever made it is told of also after another repaired it (Spec 68 section 5.1)
-    for (const seq of held.bad) if (seq !== bad && !held.read.includes(seq) && !opens(seq)) out.push({ kind: 'bad_key', person: by(seq), seq, repaired: true })
+    for (const seq of held.bad) if (!bad && !held.read.includes(seq) && !opens(seq)) out.push({ kind: 'bad_key', person: by(seq), seq, repaired: true })
     for (const { kind, machine, seq, hash } of held.said) {
       const m = this.machine(machine)
       const here = held.hashes[seq - 1]

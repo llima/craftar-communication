@@ -91,7 +91,7 @@ test('looking writes nothing and runs nothing, and names the three folders and t
   const w = place(t)
   const was = tree(w.home)
   const l = await w.make().look()
-  assert.deepEqual(l, { state: 'none', hand: false, node: w.nodes[0], folders: [w.at(BASE), w.at(AGENTS), w.at(CLAUDE)], notes: [], rule: null })
+  assert.deepEqual(l, { state: 'none', hand: false, ours: false, node: w.nodes[0], folders: [w.at(BASE), w.at(AGENTS), w.at(CLAUDE)], notes: [], rule: null })
   assert.deepEqual(tree(w.home), was)
   assert.deepEqual([w.ran, w.saves], [[], []])
 })
@@ -510,7 +510,7 @@ test('a folder moved away after Set up is not followed', async (t) => {
 test('on Windows nothing is offered', async (t) => {
   const w = place(t)
   w.platform = 'win32'
-  const none = { state: 'unsupported', hand: false, node: null, folders: [], notes: [], rule: null }
+  const none = { state: 'unsupported', hand: false, ours: false, node: null, folders: [], notes: [], rule: null }
   const s = w.make()
   assert.deepEqual(await s.look(), none)
   assert.deepEqual(await s.install(none), none)

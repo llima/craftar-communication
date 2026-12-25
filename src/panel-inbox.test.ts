@@ -14,7 +14,7 @@ const counts = (lines = 1) => ({ lines, characters: 60, bytes: 60 })
 const none = { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 }
 const empty: Inbox = { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: none }
 const RULE = 'Bash(/home/ana/.local/share/craftar/communication/craftar-message read *)'
-const ready: SetupView = { state: 'ready', hand: true, node: '/usr/bin/node', folders: ['~/a', '~/b'], notes: [], rule: RULE, card: null, press: 'set' }
+const ready: SetupView = { state: 'ready', hand: true, ours: true, node: '/usr/bin/node', folders: ['~/a', '~/b'], notes: [], rule: RULE, card: null, press: 'set' }
 const draft = (o: Partial<DraftView> = {}): DraftView => ({
   id: 'd1', to: person('Ben'), reply: false, title: TITLE, by: 'COORDINATOR in acme-shop', counts: counts(), why: null, canSend: true, until: null, ...o,
 })

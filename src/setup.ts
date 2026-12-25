@@ -28,6 +28,8 @@ export type Note = { path: string; why: keyof typeof WHY }
 export type Look = {
   state: 'unsupported' | 'none' | 'ready' | 'update' | 'broken' | 'no_node'
   hand: boolean
+  /** Files that it wrote are recorded */
+  ours: boolean
   node: Node | null
   folders: string[]
   notes: Note[]
@@ -243,7 +245,7 @@ export class Setup {
   /** What is on the disk now. Nothing is written and nothing runs. */
   private async read(): Promise<Read> {
     if (!this.supported()) {
-      const look: Look = { state: 'unsupported', hand: false, node: null, folders: [], notes: [], rule: null }
+      const look: Look = { state: 'unsupported', hand: false, ours: false, node: null, folders: [], notes: [], rule: null }
       return { look, blocked: true, record: null, missing: [] }
     }
     const record = await this.p.load()
@@ -302,7 +304,7 @@ export class Setup {
     const state = !has ? 'none' : !right ? 'broken' : !alive ? 'no_node' : current ? 'ready' : 'update'
     if (!node) notes.push({ path: '', why: 'node' })
     const hand = state === 'ready' || (state === 'update' && ACCEPTED.includes(record!.protocol))
-    return { look: { state, hand, node, folders, notes, rule: hand ? this.rule() : null }, blocked, record, missing }
+    return { look: { state, hand, ours: has, node, folders, notes, rule: hand ? this.rule() : null }, blocked, record, missing }
   }
 
   /** Of this account, and with the mode it was written with */

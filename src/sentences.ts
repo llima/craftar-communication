@@ -11,8 +11,8 @@ import type { Refusal } from './mail'
 import type { Back } from './outbox'
 import type { Change } from './team'
 
-/** Waiting for the user */
-export const OPEN = [] as const
+/** Waiting for the user: what a computer that was left out says of an invitation */
+export const OPEN = ['lost_invitations'] as const
 
 export const SAY = {
   changed: 'This changed while you were looking. Read it again.',

@@ -1149,3 +1149,14 @@ test('a proof that was ahead of the log and then differed is dismissed as what i
   await p.team.dismiss(p.team.warnings()[0])
   assert.deepEqual(p.team.warnings().map((w) => w.person), [cat.person])
 })
+
+test('nobody repaired a key while the current one does not open here', async () => {
+  const { t, ana, ben } = await acme()
+  await t.add('role', ana, { person: ben.person, role: 'owner' })
+  const p = await plugin(t, ana)
+  await p.team.catchUp()
+  await t.rekey(ben, ana.id)
+  await t.rekey(ben, ana.id)
+  await p.team.catchUp()
+  assert.deepEqual(p.team.warnings(), [{ kind: 'bad_key', person: ben.person, seq: t.state.seq }])
+})

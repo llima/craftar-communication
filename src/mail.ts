@@ -445,8 +445,7 @@ export class Mail {
     })
   }
 
-  /** Looks at one page before that event. Without a connection it looks at what is held. */
-  /** `here`: the service did not answer, and only what is held was looked at */
+  /** Looks at one page before that event. `here`: the service did not answer, and only what is held was looked at. */
   search(words: string, before: number | null): Promise<{ items: Item[]; before: number | null; here: boolean }> {
     return this.queue.run(async () => {
       const earlier = () => this.held().filter((k) => before === null || k.event < before)

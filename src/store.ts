@@ -103,6 +103,11 @@ export class Store {
   }
 
   /** Orca did not answer a write: nothing is written until it does, or before a restart of Orca */
+  /** An erase that began is on the disk, and the next start ends it */
+  erasing(): boolean {
+    return this.disk.erasing
+  }
+
   stuck(): boolean {
     return !this.disk.host.settled()
   }
@@ -252,6 +257,9 @@ class Disk {
     }
   }
 
+  /** Its mark is on the disk */
+  erasing = false
+
   /** The mark first and last: a stop in between is ended by the next start */
   async empty(key: () => Promise<void>): Promise<void> {
     const names = await this.names()
@@ -259,10 +267,12 @@ class Disk {
     // One that failed after the key store closed keeps the name it had
     const mark = await this.mark()
     if (mark !== null || !names.includes(ERASING)) await this.host.write(() => this.storage.set(ERASING, mark ?? true))
+    this.erasing = true
     for (const entry of all) await this.host.write(() => this.storage.delete(entry)).catch(() => {})
     if ((await this.names()).some((e) => e !== ERASING)) throw new StoreFailed()
     await key()
     await this.host.write(() => this.storage.delete(ERASING))
+    this.erasing = false
     this.sizes.clear()
     this.broken.clear()
     this.doubtful.clear()

@@ -85,7 +85,7 @@ export class Plugin {
   /** Somebody pressed to enter after that erase: another press to erase is another one */
   private entered = false
   /** An erase that did not end. It is made again before anything is opened: nobody gets back what they erased. */
-  private unerased: { key: string | null } | null = null
+  private unerased: { key: string | null; locked?: boolean } | null = null
   /** The team whose copy is erased: why, who and when, in memory only. Of one that was deleted, until the person goes on. */
   private last: Farewell | null = null
   /** What the settings said last. Without an answer nothing is shown. */
@@ -236,6 +236,7 @@ export class Plugin {
       this.failed = false
     } catch {
       this.failed = true
+      if (this.unerased) this.unerased.locked = this.vault.state() === 'locked'
       this.mend()
       throw new Error('store_failed')
     } finally {
@@ -378,6 +379,13 @@ export class Plugin {
     if (!this.last) return null
     if (this.unerased) return { ...this.last, erased: false }
     return this.last.how === 'deleted' ? { ...this.last, erased: true } : null
+  }
+
+  /** Why the last try to erase did not end, when only the person can help. `saving`: Orca took not even the mark, and a restart forgets it. */
+  eraseStopped(): 'restart' | 'saving' | 'locked' | null {
+    if (!this.unerased) return null
+    if (this.store.stuck() || this.vault.stuck()) return this.store.erasing() ? 'restart' : 'saving'
+    return this.unerased.locked ? 'locked' : null
   }
 
   forget(): void {

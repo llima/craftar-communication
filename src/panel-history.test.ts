@@ -464,6 +464,14 @@ test('an empty history, a search that finds nothing, and one with no connection'
   await w.types('invoice', 330)
   w.says(here, 'answered')
   w.not(no)
+  // Out of the team only this computer is ever searched
+  await w.show({}, { screen: 'gone', team: null, inbox: null, online: false, gone: { how: 'removed', by: 'Ana', at: null, copy: 'here', stopped: null, press: 'g' } })
+  await w.click('Read the history')
+  await w.types('invoice', 330)
+  w.says('answered')
+  w.not(here)
+  await w.show()
+  await w.tab('History')
   // With no words nothing was searched, and with no connection the service may hold more
   list = { ...nothing, here: true }
   await w.types('', 330)
