@@ -206,13 +206,13 @@ export class Outbox {
     })
   }
 
-  /** The person's *Stop trying*, of one that the service failed with for more than a day. Its text is a draft with a new id: whoever has it already
-   * would get it twice. `false`: it is not one of those now. */
+  /** The person's *Stop trying*, of one that the service failed with for more than a day. Its text goes again only as a new message, and is withdrawn
+   * when the service turns out to have this one. `false`: it is not one of those now. */
   stop(id: string): Promise<boolean> {
     return this.moves.run(async () => {
       const l = this.table.get(id)
       if (!l?.fails?.long || l.unconfirmed || l.lost || this.over.has(id) || this.came(l)) return false
-      await this.asDraft(l, this.draftOf(l))
+      await this.table.put(id, { ...l, fails: undefined, wire: null, unconfirmed: true, asks: true })
       return true
     })
   }
@@ -419,7 +419,7 @@ export class Outbox {
     try {
       const { event, receivedAt } = await this.ask({ type: 'send', message: wire }, 'ok')
       // Without them it waits for its own event: until then its text is only here
-      if (event === undefined || receivedAt === undefined) return 'busy'
+      if (event === undefined || receivedAt === undefined) return this.failed(tried)
       // Deleted while it was on its way: there too
       if (this.mail.isDeleted(l.id)) await this.mail.removeAgain(l.id)
       else await this.mail.sent(wire, event, receivedAt)
@@ -431,14 +431,16 @@ export class Outbox {
     }
   }
 
+  private async failed(l: Kept): Promise<'busy'> {
+    const { since, long } = l.fails ?? { since: this.now(), long: false }
+    const now = { since, long: this.now() - since > DAY_MS }
+    // Twice at most, and not at each try. A disk that refuses it is asked at the next one.
+    if (!l.fails || now.long !== long) await this.still(l, { fails: now }).catch(() => {})
+    return 'busy'
+  }
+
   private async refused(l: Kept, e: ServiceError): Promise<'done' | 'wait' | 'busy' | 'again'> {
-    if (e.code === 'internal') {
-      const { since, long } = l.fails ?? { since: this.now(), long: false }
-      const now = { since, long: this.now() - since > DAY_MS }
-      // Twice at most, and not at each try. A disk that refuses it is asked at the next one.
-      if (!l.fails || now.long !== long) await this.still(l, { fails: now }).catch(() => {})
-      return 'busy'
-    }
+    if (e.code === 'internal') return this.failed(l)
     if (LATER.includes(e.code)) return 'wait'
     switch (e.code) {
       case 'stale_epoch':
@@ -465,10 +467,16 @@ export class Outbox {
     }
   }
 
-  /** `false`: its message was deleted, or its text taken elsewhere, while the service answered */
+  /** Not pressed again, stopped, deleted or taken elsewhere while the service answered */
+  private stands(l: Kept): boolean {
+    const now = this.table.get(l.id)
+    return !this.over.has(l.id) && now?.pressedAt === l.pressedAt && now.unconfirmed === l.unconfirmed
+  }
+
+  /** `false`: it does not stand any more */
   private still(l: Kept, now: Partial<Kept>): Promise<boolean> {
     return this.moves.run(async () => {
-      if (this.over.has(l.id) || this.table.get(l.id)?.pressedAt !== l.pressedAt) return false
+      if (!this.stands(l)) return false
       await this.table.put(l.id, { ...l, ...now })
       return true
     })
@@ -477,7 +485,7 @@ export class Outbox {
   /** A draft again, which only a new press sends */
   private giveBack(l: Kept, why: Why, code: ErrorCode | null, until: string | null = null): Promise<'done'> {
     return this.moves.run<'done'>(async () => {
-      if (this.over.has(l.id) || this.table.get(l.id)?.pressedAt !== l.pressedAt) return 'done'
+      if (!this.stands(l)) return 'done'
       // Somebody may have it already: it stays the same message, unless its conversation is gone
       if (this.mail.isLost(l.id) && why !== 'conversation_gone') {
         await this.returned.put(l.id, { id: l.id, why, code, until })

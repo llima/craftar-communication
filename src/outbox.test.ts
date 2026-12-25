@@ -1110,16 +1110,18 @@ test('one that the service never takes, for more than a day: Stop trying gives i
   assert.equal(await q.outbox.stop(d.id), true)
   assert.equal(await q.outbox.stop(d.id), false)
   assert.deepEqual([q.outbox.waiting(), q.outbox.back().map((b) => [b.draft.text, b.why])], [[], [['Never taken', 'unconfirmed']]])
-  assert.notEqual(q.outbox.back()[0].draft.id, d.id, 'the service may have it under that id')
   refuse(s, null)
   await q.outbox.run()
   assert.equal(sends(s).length, n)
   const r = await q.again()
   await r.outbox.restart()
-  assert.deepEqual(r.outbox.back().map((b) => b.draft.text), ['Never taken'])
+  const [back] = r.outbox.back()
+  assert.equal(back.draft.text, 'Never taken')
+  assert.equal(await r.outbox.press(back.draft, 'Never taken'), true)
+  assert.notEqual(r.outbox.waiting()[0].id, d.id, 'the service may have it under that id')
 })
 
-test('Stop trying while a try is on its way: the text is a draft, and the message is there once', async () => {
+test('Stop trying while a try is on its way: whatever that says, it is not tried again, and one that left is no draft', async () => {
   const { ben, s, p } = await acme()
   const d = await press(p, ben.person, 'Slow')
   refuse(s, 'internal')
@@ -1127,13 +1129,81 @@ test('Stop trying while a try is on its way: the text is a draft, and the messag
   p.time.ms += 25 * 60 * 60_000
   await p.outbox.run()
   let go = () => {}
-  s.before = async (f) => { if (f.type === 'send') await new Promise<void>((r) => { go = r }) }
-  const run = p.outbox.run()
+  s.before = async (f) => { if (f.type === 'send') { await new Promise<void>((r) => { go = r }); throw new ServiceError('internal') } }
+  let run = p.outbox.run()
   await soon()
   assert.equal(await p.outbox.stop(d.id), true)
   go()
   await run
   assert.deepEqual([p.outbox.waiting().length, p.outbox.back().map((b) => b.why)], [0, ['unconfirmed']])
+  // The same with one that arrives
+  s.before = async () => {}
+  const e = await press(p, ben.person, 'Slow')
+  refuse(s, 'internal')
+  await p.outbox.run()
+  p.time.ms += 25 * 60 * 60_000
+  await p.outbox.run()
+  s.before = async (f) => { if (f.type === 'send') await new Promise<void>((r) => { go = r }) }
+  run = p.outbox.run()
+  await soon()
+  assert.equal(await p.outbox.stop(e.id), true)
+  go()
+  await run
+  assert.deepEqual([p.outbox.waiting().length, p.outbox.back().map((b) => b.draft.id)], [0, [d.id]])
   await p.outbox.run()
   assert.equal(s.events.filter((e) => e.kind === 'message').length, 1)
+})
+
+test('stopped, and the service had it: once it shows the message, no draft of it stays', async () => {
+  const { ben, s, p } = await acme()
+  const d = await press(p, ben.person, 'It was there')
+  // It keeps the message, and says that it failed
+  const fails = async (f: Ask) => {
+    if (f.type !== 'send') return
+    s.before = async () => {}
+    await s.ask(f)
+    s.before = fails
+    throw new ServiceError('internal')
+  }
+  s.before = fails
+  await p.outbox.run()
+  p.time.ms += 25 * 60 * 60_000
+  await p.outbox.run()
+  assert.equal(await p.outbox.stop(d.id), true)
+  s.before = async () => {}
+  assert.equal(p.outbox.back().length, 1)
+  await p.outbox.run()
+  assert.deepEqual([p.outbox.waiting(), p.outbox.back()], [[], []])
+  assert.equal(s.events.filter((e) => e.kind === 'message').length, 1)
+})
+
+test('an answer that says neither where nor when it is kept counts as a failure', async () => {
+  const { ben, s, p } = await acme()
+  await press(p, ben.person, 'one')
+  s.closed = async (f) => (f.type === 'send' ? { type: 'ok' } : null)
+  await p.outbox.run()
+  p.time.ms += 25 * 60 * 60_000
+  await p.outbox.run()
+  assert.equal(p.outbox.waiting()[0].failing, true)
+})
+
+test('stopped while a try is on its way that ends another way: it stays stopped', async () => {
+  for (const code of ['stale_epoch', 'rate_limited'] as const) {
+    const { ben, s, p } = await acme()
+    const d = await press(p, ben.person, 'Slow')
+    refuse(s, 'internal')
+    await p.outbox.run()
+    p.time.ms += 25 * 60 * 60_000
+    await p.outbox.run()
+    let go = () => {}
+    s.before = async (f) => { if (f.type === 'send') { await new Promise<void>((r) => { go = r }); s.before = async () => {}; throw new ServiceError(code, 60) } }
+    const run = p.outbox.run()
+    await soon()
+    assert.equal(await p.outbox.stop(d.id), true)
+    go()
+    await run
+    await p.outbox.run()
+    assert.deepEqual([p.outbox.waiting(), p.outbox.back().map((b) => b.why), p.drafts.all().length], [[], ['unconfirmed'], 0], code)
+    assert.equal(s.events.filter((e) => e.kind === 'message').length, 0, code)
+  }
 })
