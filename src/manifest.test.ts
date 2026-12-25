@@ -105,7 +105,7 @@ test('contributes.settings deep equal the three settings', () => {
   ])
 })
 
-const DESCRIPTION = "Messages between people whose agents work on the same project, encrypted end to end. Nothing leaves or reaches an agent without your click. Know before you install: it keeps a connection to its service, and Set up writes a skill and a small program into three folders of yours."
+const DESCRIPTION = "Messages between people whose agents work on the same project, encrypted end to end. No message leaves or reaches an agent without your click. Know before you install: it keeps a connection to its service, and Set up writes a skill and a small program into three folders of yours."
 
 test('description is the one agreed, within 300 characters', () => {
   assert.equal(manifest.description, DESCRIPTION)

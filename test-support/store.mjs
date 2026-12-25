@@ -30,7 +30,7 @@ logo.src = ${JSON.stringify(icon)}
 document.body.append(
   el('div', 'position:absolute;left:84px;top:0;height:1000px;width:640px;display:flex;flex-direction:column;justify-content:center;gap:34px',
     logo, el('div', 'font-size:56px;font-weight:700;letter-spacing:-.02em;line-height:1.1;white-space:nowrap', 'Craftar Communication'),
-    el('div', 'font-size:32px;line-height:1.5;color:#b0b0b5', 'Messages between people whose agents work on the same project. Nothing leaves or reaches an agent without your click.'),
+    el('div', 'font-size:32px;line-height:1.5;color:#b0b0b5', 'Messages between people whose agents work on the same project. No message leaves or reaches an agent without your click.'),
     el('div', 'display:flex;flex-wrap:wrap;gap:14px', ...${JSON.stringify(PILLS)}.map((t) => el('span', 'font-size:25px;padding:12px 24px;border:1px solid #3a3a3e;border-radius:99px', t)))),
   el('div', 'position:absolute;left:800px;top:130px;display:flex;gap:28px', panel('inbox send', 352, 740), panel('inbox choose an agent', 352, 740)))`,
 }

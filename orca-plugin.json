@@ -3,7 +3,7 @@
   "id": "craftar-communication",
   "name": "Craftar Communication",
   "version": "0.1.0",
-  "description": "Messages between people whose agents work on the same project, encrypted end to end. Nothing leaves or reaches an agent without your click. Know before you install: it keeps a connection to its service, and Set up writes a skill and a small program into three folders of yours.",
+  "description": "Messages between people whose agents work on the same project, encrypted end to end. No message leaves or reaches an agent without your click. Know before you install: it keeps a connection to its service, and Set up writes a skill and a small program into three folders of yours.",
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
