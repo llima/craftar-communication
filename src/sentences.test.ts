@@ -4,7 +4,7 @@ import { Refused } from '../protocol/index'
 import { Stopped } from './changes'
 import { ServiceError } from './connection'
 import { StoreFailed } from './host'
-import { SAY, cameBack, changeWords, notDone, notRead, why, whyStopped, type During } from './sentences'
+import { SAY, cameBack, changeWords, lostAndLeft, notDone, notRead, why, whyStopped, type During } from './sentences'
 
 const at = (h: number, m: number) => new Date(2026, 0, 2, h, m).getTime()
 
@@ -55,6 +55,8 @@ test('a text that came back, and a message that nobody read, say why', () => {
   assert.equal(back('refused', 'too_large'), SAY.long)
   assert.equal(back('refused', 'limit_reached'), 'Not sent. The service has no more room for your messages. Delete old ones that you wrote, then send it again.')
   assert.equal(back('recipient_left'), 'Ben is no longer in the team, so this was not sent. Copy what you need, then discard it.')
+  assert.equal(back('not_delivered'), 'Not delivered. The service lost it in a restore. Send it again if you still want to.')
+  assert.equal(lostAndLeft('Ben'), 'Ben is no longer in the team, and the service lost this message in a restore. Copy what you need, then discard it.')
   assert.equal(notRead('unread', 'COORDINATOR', 'acme-shop'), 'COORDINATOR in acme-shop did not read it in 24 hours. Choose again.')
   assert.equal(notRead('changed', 'COORDINATOR', 'acme-shop'), 'COORDINATOR in acme-shop started a new conversation before it read this. Choose again.')
   assert.equal(notRead('closed', 'COORDINATOR', 'acme-shop'), null)
@@ -74,5 +76,7 @@ test('each record of the log in the words of Changes', () => {
   assert.deepEqual(says('settings', { is: 365 }), { text: 'Messages are now kept for 12 months', by })
   assert.deepEqual(says('settings'), { text: 'Messages are now kept with no limit', by })
   assert.deepEqual(says('recover', { machine: 'm', is: 'recovery' }), { text: 'Ben came back with the recovery code', by: '' })
+  assert.deepEqual(says('invite'), { text: 'An invitation was made', by })
+  assert.deepEqual(says('invite-revoked'), { text: 'An invitation was cancelled', by })
   assert.equal(says('team-deleted'), null)
 })

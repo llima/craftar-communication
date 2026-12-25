@@ -8,7 +8,7 @@ import type { Delivery } from './deliveries'
 import type { Draft } from './drafts'
 import type { Item } from './mail'
 import type { Plugin } from './plugin'
-import { NOTICE, SAY, cameBack, leftTeam, changeWords, notDone, notRead, refusedMessage, why, whyStopped } from './sentences'
+import { NOTICE, SAY, cameBack, leftTeam, lostAndLeft, changeWords, notDone, notRead, refusedMessage, why, whyStopped } from './sentences'
 import { ServiceError } from './connection'
 import type { Change } from './team'
 import { service } from './service'
@@ -176,7 +176,7 @@ function leftOut(p: Plugin, state: LogState | null, who: ReturnType<typeof names
   const persons = out.filter((c) => c.machine === null).map((c) => c.person)
   // One of somebody who is back too goes with them
   const computers = out.filter((c) => c.machine !== null && !persons.includes(c.person)).map((c) => `${labelOf(state, c.machine)} of ${called(who(c.person))}`)
-  return { lost: all.filter((c) => TOLD.includes(c.type)).map((c) => changeView(c, who, state)), owner: state?.persons.some((x) => x.id === me && x.role === 'owner') ? NOTICE.left_out_owner(persons.map((x) => called(who(x))), computers) : null }
+  return { lost: all.filter((c) => [...TOLD, 'invite', 'invite-revoked'].includes(c.type)).map((c) => changeView(c, who, state)), owner: state?.persons.some((x) => x.id === me && x.role === 'owner') ? NOTICE.left_out_owner(persons.map((x) => called(who(x))), computers) : null }
 }
 
 const labelOf = (state: LogState | null, machine: string | null): string => shown(state?.machines.find((m) => m.id === machine)?.label ?? '')
@@ -335,7 +335,7 @@ async function draftView(p: Plugin, state: LogState | null, who: ReturnType<type
     title: d.title === null ? (d.conversation && shownOr(await p.mail.title(d.conversation))) || null : shown(d.title),
     by: workspace ? `${shown(tab ?? '')} in ${shown(workspace.name)}`.trim() : null,
     counts: countsOf(d.text), // One that may have left is not said to be unsent
-    why: !here && b?.why !== 'unconfirmed' ? leftTeam(called(who(d.to))) : b && cameBack(b, called(who(d.to))),
+    why: !here && b?.why !== 'unconfirmed' ? (b?.why === 'not_delivered' ? lostAndLeft : leftTeam)(called(who(d.to))) : b && cameBack(b, called(who(d.to))),
     canSend: here && b?.why !== 'recipient_left' && until === null, until,
   }
 }

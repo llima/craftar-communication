@@ -140,6 +140,7 @@ export function entry(ui: Ui): Kid[] {
       then: asksWhich(ui, () => pressed),
     }),
     waiting === null && words.more !== null && quiet(words.more),
+    ...agentFiles(ui),
   ]
 }
 
@@ -160,6 +161,7 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
     title,
     quiet(g.by !== null && `${g.by}, an owner, deleted the team${at}.`, g.copy === 'gone' && `${g.by === null ? '' : ' '}Its messages and keys were deleted from this computer.`),
     ui.said('erase'), erase(ui, 'erase', 'Paste a code', g.press),
+    ...(g.copy === 'gone' ? agentFiles(ui) : []),
   ]
   const turnTo = (d: boolean) => () => { deleting = d; ui.say('erase', null) }
   const code = notices(ui, ui.view.notices)
@@ -182,6 +184,7 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
     g.owner ? note(g.owner, true, 'owner') : quiet('Show this list to an owner. To come back, delete this copy and ask for a new code.'),
     line(read('Read the history', 'b go'), turn('Delete this copy', turnTo(true))),
     ...(reading ? book(ui) : []),
+    ...agentFiles(ui),
   ]
   return [
     title,
@@ -189,6 +192,6 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
     ...code,
     line(left && read('Read the history', 'b go'), turn('Delete this copy', turnTo(true), left ? 'b' : go), !left && read('Keep it')),
     ...(reading ? book(ui) : []),
-    ...(left ? agentFiles(ui) : []),
+    ...agentFiles(ui),
   ]
 }

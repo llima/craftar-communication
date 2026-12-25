@@ -1,16 +1,17 @@
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { button, press, type } from '../test-support/dom'
+import { NOT_SET, READY } from '../test-support/frames'
 import { notice, person, sent, settle, w } from '../test-support/panel'
 import { NOTICE, notDone } from './sentences'
-import type { EnterView, GoneView, View } from './view'
+import type { EnterView, GoneView, SetupView, View } from './view'
 
 type Known = { kind: string | null; label: string }
 let known: Record<string, string> = {}
 let slow: Record<string, Promise<void>> = {}
 let did: (i: any) => unknown = () => ({ ok: true })
 const out = (o: Partial<View>) => w.show({}, { teamName: null, inbox: null, team: null, online: false, ...o })
-const enter = (o: Partial<EnterView> = {}) => out({ screen: 'enter', enter: { waiting: null, text: null, stopped: null, ...o } })
+const enter = (o: Partial<EnterView> = {}, setup: SetupView = NOT_SET) => out({ screen: 'enter', setup, enter: { waiting: null, text: null, stopped: null, ...o } })
 const gone = (g: Partial<GoneView> = {}, team: string | null = 'acme', o: Partial<View> = {}) =>
   out({ screen: 'gone', teamName: team, gone: { how: 'removed', by: 'Ana', at: '2020-12-24T14:10:00', copy: 'here', stopped: null, press: 'gone', ...g }, ...o })
 const input = (words: string) => {
@@ -48,7 +49,7 @@ test('left out after a restore: what the team lacks, what to do, and what is her
   ]
   await gone({ how: 'left_out', by: null, at: null, lost, owner: null })
   const first = 'This computer is out of step with acmeThe team went on without these changes, which this computer has. It no longer sends or receives. What it had stays here.Cora was removedby Ana \u00b7 24 Dec, 14:10Dan joinedinvited by Ana \u00b7 24 Dec, 14:22'
-  assert.equal(w.words(), `${first}Show this list to an owner. To come back, delete this copy and ask for a new code.Read the historyDelete this copy`)
+  assert.equal(w.words(), `${first}Show this list to an owner. To come back, delete this copy and ask for a new code.Read the historyDelete this copyYour agentsSkill and programreadyRemove`)
   assert.ok(!tabs())
   await w.click('Read the history')
   assert.equal(w.of('cc.history').length, 1)
@@ -61,7 +62,7 @@ test('left out after a restore: what the team lacks, what to do, and what is her
   const owner = NOTICE.left_out_owner(['Cora'])
   assert.equal(owner, 'Cora is in the team again. From a computer that still follows the team, make these changes again, and remove Cora first. If no owner has one, ask the operator for a code, and use it with your recovery code from before.')
   await gone({ how: 'left_out', by: null, at: null, lost, owner })
-  assert.equal(w.words(), `${first}${owner}Read the historyDelete this copy`)
+  assert.equal(w.words(), `${first}${owner}Read the historyDelete this copyYour agentsSkill and programreadyRemove`)
 })
 
 test('a computer that the restored service does not know: its copy is deleted by a press and a second one', async () => {
@@ -399,7 +400,7 @@ test('nothing of a history that is left can be changed or handed over, or asked 
 
 test('the service does not know the team: nothing goes without a press', async () => {
   await gone({ how: 'unknown', by: null, at: null })
-  assert.equal(w.words(), 'acme no longer exists on the serverThe server says it does not know this team. It may have been deleted. Your copy is still on this computer.Delete this copyKeep it')
+  assert.equal(w.words(), 'acme no longer exists on the serverThe server says it does not know this team. It may have been deleted. Your copy is still on this computer.Delete this copyKeep itYour agentsSkill and programreadyRemove')
   await w.click('Keep it')
   await settle()
   w.says('Search', 'one')
@@ -410,8 +411,10 @@ test('the team was deleted: who did it, and what is gone from here only once it 
   const first = 'acme was deletedAna, an owner, deleted the team on 24 Dec, 14:10.'
   await gone({ how: 'deleted' })
   assert.equal(w.words(), first + 'Paste a code')
+  await gone({ how: 'deleted', copy: 'going' })
+  assert.equal(w.words(), first + 'Paste a code')
   await gone({ how: 'deleted', copy: 'gone' })
-  assert.equal(w.words(), first + ' Its messages and keys were deleted from this computer.Paste a code')
+  assert.equal(w.words(), first + ' Its messages and keys were deleted from this computer.Paste a codeYour agentsSkill and programreadyRemove')
   await w.click('Paste a code')
   assert.deepEqual(w.of('cc.erase'), [{ press: 'gone' }])
 })
@@ -458,8 +461,7 @@ test('out of the team, the agents\u2019 files can still be removed', async () =>
   await gone()
   w.says('Your agents', 'Skill and programready')
   assert.deepEqual(w.buttons().at(-1), 'Remove')
-  const { READY } = await import('../test-support/frames')
-  const none = { ...READY, state: 'none' as const, hand: false, ours: false, rule: null }
+  const none = NOT_SET
   await w.click('Remove')
   assert.equal(w.of('cc.setup')[0].act, 'remove')
   await gone({}, 'acme', { setup: none })
@@ -477,6 +479,39 @@ test('out of the team, the agents\u2019 files can still be removed', async () =>
   // The Node that ran it is gone, and the files are there
   await gone({ press: 'p2' }, 'acme', { setup: { ...none, state: 'no_node', ours: true } })
   w.says('Skill and program')
+})
+
+test('with no team, the agents\u2019 files can still be removed, on every such screen', async () => {
+  const none = NOT_SET
+  const lost: GoneView['lost'] = []
+  const screens: [string, (s: SetupView) => Promise<unknown>][] = [
+    ['Join your team', (s) => enter({}, s)],
+    ['Join your team', (s) => enter({ waiting: 'join', text: 'Not yet.' }, s)],
+    ['acme was deleted', (s) => gone({ how: 'deleted', copy: 'gone' }, 'acme', { setup: s })],
+    ['acme no longer exists on the server', (s) => gone({ how: 'unknown', by: null, at: null }, 'acme', { setup: s })],
+    ['This computer is out of step with acme', (s) => gone({ how: 'left_out', by: null, at: null, lost, owner: null }, 'acme', { setup: s })],
+  ]
+  for (const [title, show] of screens) {
+    await show(READY)
+    assert.ok(w.words().startsWith(title), w.words())
+    assert.ok(w.words().endsWith('Your agentsSkill and programreadyRemove'), w.words())
+    w.asked = []
+    w.wait()
+    await w.click('Remove')
+    assert.deepEqual(w.of('cc.setup'), [{ act: 'remove', seen: READY.press }], title)
+    await show(none)
+    w.says(title, 'The skill and the program were removed.')
+    w.not('Skill and programready', 'Set up')
+    // In a team again nothing of it is told
+    await w.show({}, { setup: none })
+    await w.tab('Team')
+    await show(none)
+    w.not('Your agents', 'The skill and the program')
+  }
+  // Nor beside a question
+  await gone({ how: 'left_out', by: null, at: null, lost, owner: null }, 'acme', { setup: READY })
+  await w.click('Delete this copy')
+  w.not('Your agents')
 })
 
 test('which owner: asked for the code that was pressed, whatever is typed or drawn meanwhile', async () => {

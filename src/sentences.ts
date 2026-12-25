@@ -11,8 +11,8 @@ import type { Refusal } from './mail'
 import type { Back } from './outbox'
 import type { Change } from './team'
 
-/** Waiting for the user: what a computer that was left out says of an invitation */
-export const OPEN = ['lost_invitations'] as const
+/** Waiting for the user: none */
+export const OPEN = [] as const
 
 export const SAY = {
   changed: 'This changed while you were looking. Read it again.',
@@ -131,6 +131,9 @@ export function notDone(act: Act | 'join' | 'create' | 'recover', who = '', comp
 
 export const leftTeam = (who: string): string => `${who} is no longer in the team, so this was not sent. Copy what you need, then discard it.`
 
+/** The service had it, and lost it: it is not said to be unsent */
+export const lostAndLeft = (who: string): string => `${who} is no longer in the team, and the service lost this message in a restore. Copy what you need, then discard it.`
+
 /** Why a text is again in *To send* */
 export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): string {
   switch (b.why) {
@@ -158,7 +161,8 @@ export function notRead(why: 'closed' | 'changed' | 'unread' | 'replaced' | null
 /** As the panel says how long messages stay */
 const kept = (days: number) => (days === 365 ? '12 months' : `${days} days`)
 
-/** A record of the team's log, in the words of *Changes*. `computer`: the name of the one it touched. `null`: it is not told there. */
+/** A record of the team's log, in the words of *Changes*, which does not ask for the invitations: only the list of a computer that was left out tells them.
+ * `computer`: the name of the one it touched. `null`: it is told nowhere. */
 export function changeWords(c: Pick<Change, 'type' | 'machine' | 'is'>, who: string, by: string, computer: string): { text: string; by: string } | null {
   if (c.type === 'join') return c.is === 'person' ? { text: `${who} joined`, by: `invited by ${by}` } : { text: `${who} has a new computer`, by: `code from ${by}` }
   // It is signed by the computer that came back, with nobody else
@@ -167,6 +171,8 @@ export function changeWords(c: Pick<Change, 'type' | 'machine' | 'is'>, who: str
     role: c.is === 'owner' ? `${who} is now an owner` : `${who} is now a member`,
     remove: c.machine === null ? NOTICE.removed(who) : `${computer} of ${who} was turned off`,
     rekey: c.is === 'recovery' ? 'The team has a new recovery code' : 'The team has a new key',
+    invite: 'An invitation was made',
+    'invite-revoked': 'An invitation was cancelled',
     settings: typeof c.is === 'number' ? `Messages are now kept for ${kept(c.is)}` : 'Messages are now kept with no limit',
   }
   const text = says[c.type]

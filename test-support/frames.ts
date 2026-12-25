@@ -54,7 +54,7 @@ const found = (id: string, o: Partial<Sent> = {}): FoundView => ({ ...sent(id, o
 const notice = (kind: NoticeKind, text: string, o: Partial<Notice> = {}): Notice => ({ id: kind, kind, title: null, text, more: null, act: null, press: null, code: null, ...o })
 
 export const READY: SetupView = { state: 'ready', hand: true, ours: true, node: '/usr/bin/node', folders: FOLDERS, notes: [], rule: RULE, card: null, press: 'x' }
-const NOT_SET: SetupView = { ...READY, state: 'none', hand: false, ours: false, rule: null }
+export const NOT_SET: SetupView = { ...READY, state: 'none', hand: false, ours: false, rule: null }
 const EMPTY: Inbox = { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: none }
 
 type Person = TeamView['people'][number]
@@ -93,6 +93,8 @@ const enter = (o: Partial<NonNullable<View['enter']>> = {}) => out('enter', { en
 const gone = (o: Partial<GoneView> = {}) => out('gone', { teamName: 'acme', gone: { how: 'removed', by: 'Ana', at: day(12, 24, 14), copy: 'here', stopped: null, press: 'g', ...o } })
 const LEFT_OUT: Partial<GoneView> = { how: 'left_out', by: null, at: null, owner: null, lost: [
   { seq: 13, at: at(14, 10), type: 'x', text: 'Cora was removed', by: 'by Ana' }, { seq: 14, at: at(14, 22), type: 'x', text: 'Dan joined', by: 'invited by Ana' }] }
+const LOST_INVITES: Partial<GoneView> = { ...LEFT_OUT, lost: [
+  { seq: 13, at: at(14, 10), type: 'x', text: 'An invitation was made', by: 'by Ana' }, { seq: 14, at: at(14, 22), type: 'x', text: 'An invitation was cancelled', by: 'by Ana' }] }
 const CODE_FIRST = notice('recovery_code', 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })
 const CODE_LEFT = { ...CODE_FIRST, title: null }
 const NO_KEYS = notice('no_keys', 'This computer is in the team, but the team key did not come with the code. It cannot read or send. Ask an owner to remove it and invite you again.', { act: 'erase', press: 'p' })
@@ -219,6 +221,11 @@ export const FRAMES: Record<string, Frame> = {
   'inbox no agent open': shows(inbox({ toHand: [hand()] }, { rows: list() }), 'No agent is open on this computer.'),
   'inbox long to hand over': shows(inbox({ toHand: [hand({ counts: counts(LONG) })] }, { text: LONG, rows: list(agent('acme-api')) }), 'Scroll to the end to hand over.'),
   'left out': { view: gone(LEFT_OUT) },
+  'left out, invitations': { view: gone(LOST_INVITES) },
+  'left out, files removed': shows({ view: gone(LEFT_OUT), press: ['Skill and program>Remove'], then: { setup: NOT_SET } }, 'The skill and the program were removed.'),
+  'enter, files removed': shows({ view: enter(), press: ['Skill and program>Remove'], then: { setup: NOT_SET } }, 'The skill and the program were removed.'),
+  'enter, no files': { view: { ...enter(), setup: NOT_SET } },
+  'inbox lost, recipient left': inbox({ drafts: [draft({ canSend: false, why: 'Ben is no longer in the team, and the service lost this message in a restore. Copy what you need, then discard it.' })] }),
   'left out, an owner': { view: gone({ ...LEFT_OUT, owner: 'Cora is in the team again. From a computer that still follows the team, make these changes again, and remove Cora first. If no owner has one, ask the operator for a code, and use it with your recovery code from before.' }) },
   'left out, a computer too': { view: gone({ ...LEFT_OUT, owner: 'Cora and Laptop of Ben are in the team again. From a computer that still follows the team, make these changes again. Remove Cora and turn off Laptop of Ben first. If no owner has one, ask the operator for a code, and use it with your recovery code from before.' }) },
   'left out, its history': shows({ view: gone(LEFT_OUT), press: ['Read the history'], history: FOUND }, 'Search'),

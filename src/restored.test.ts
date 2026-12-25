@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { acme, drafted, endWorlds, enter, member, orca, quiet, sends, until, type Acme, type Orca } from '../test-support/acme-world'
+import { invitation } from '../test-support/acme-computer'
 import { restore } from '../test-support/acme-restore'
 import { newMachine } from '../test-support/acme-team'
 import { nonJsonPath } from '../test-support/orca-json'
@@ -93,6 +94,21 @@ test('left out: the page says what the team lacks, the history opens, and the co
   await until(async () => (await view(again)).screen === 'enter')
   await enter(a, again, 'Ben')
   assert.equal((await view(again)).screen, 'team')
+})
+
+test('left out with nothing but invitations: they are told there, and not in Changes', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const seq = a.t.state.seq
+  const { id } = await invitation(a.g, a.ana)
+  await a.t.keep(await a.t.signed('invite-revoked', a.ana, { invite: id }))
+  await w.plugin.mail.check()
+  assert.equal((await asks<{ items: ChangeView[] }>(w, 'cc.changes', { before: null })).items.some((c) => c.type.startsWith('invite')), false)
+  const r = await back(a, seq)
+  await r.open()
+  await until(async () => (await view(w)).screen === 'gone')
+  const { lost } = (await view(w)).gone!
+  assert.deepEqual(lost!.map((c) => [c.seq, c.text, c.by]), [[seq + 1, 'An invitation was made', 'by Ana'], [seq + 2, 'An invitation was cancelled', 'by Ana']])
 })
 
 test('a computer that the restored service does not know keeps trying, and its copy goes only by a press', async () => {
