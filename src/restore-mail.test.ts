@@ -1041,6 +1041,26 @@ test('the text of a message that was not delivered outlives a full disk, a resta
   assert.equal(s.events.filter((e) => e.kind === 'message' && P.readMessage(e.message).id === id).length, 1)
 })
 
+test('a lost message that was pressed again, and still waits, leaves also after damaged marks and a restart', async () => {
+  const a = await acme()
+  const { p, s } = a
+  const { id, r } = await lostOne(a)
+  // The service takes nothing meanwhile
+  s.before = async (f) => { if (f.type === 'send') throw new ServiceError('lost') }
+  await p.outbox.press({ id }, 'lost')
+  await p.outbox.run()
+  await p.store.blob('ids').put(null)
+  s.before = async () => {}
+  const q = await p.again()
+  await q.outbox.restart()
+  assert.deepEqual(q.outbox.waiting().map((l) => l.id), [id])
+  await q.connect(r.incarnation)
+  await over(q)
+  await q.outbox.run()
+  assert.deepEqual([back(q), q.outbox.waiting(), q.mail.item(id)?.sent], [[], [], 'sent'])
+  assert.equal(s.events.filter((e) => e.kind === 'message' && P.readMessage(e.message).id === id).length, 1)
+})
+
 test('one that the disk would drop before the history was read is still said to be not delivered', async () => {
   const a = await acme()
   const { p, s, t, ana, ben } = a

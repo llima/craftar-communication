@@ -129,8 +129,8 @@ export class Mail {
     this.cursor = this.blobs.cursor.get()
     const ids = this.blobs.ids.get()
     this.ids = ids ?? { seen: {}, gone: {}, floor: 0 }
-    // The text that waits to be sent again says by itself that it was lost
-    if (!ids) for (const { id, lost } of this.store.table<{ id: string; lost?: boolean }>('outbox').all()) if (lost) this.ids.lost = { ...this.ids.lost, [id]: this.today() }
+    // The text that waits to be sent again, pressed already or not, says by itself that it was lost: only such a row has the field
+    if (!ids) for (const { id, lost } of this.store.table<{ id: string; lost?: boolean }>('outbox').all()) if (lost !== undefined) this.ids.lost = { ...this.ids.lost, [id]: this.today() }
     this.refused = this.blobs.refusals.get() ?? []
     this.dirty.clear()
     this.news = []
