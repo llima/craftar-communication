@@ -244,6 +244,28 @@ test('Changes: the approved ones, and the older ones near the end of the page', 
   w.says('Ben joined')
 })
 
+test('the permission rule is on the page only when it could not be copied, and is what is selected', async () => {
+  const FAILED = 'Could not copy. The text is selected: copy it with your keyboard.'
+  const { clipboard } = navigator
+  const chosen = w.page.selected.length
+  await w.show()
+  w.not(RULE)
+  try {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('no') } } })
+    for (const n of [1, 2]) {
+      await w.click('Copy')
+      w.says(RULE + FAILED)
+      assert.equal(w.page.selected.length, chosen + n)
+      assert.equal(w.page.selected.at(-1)?.textContent, RULE)
+    }
+  } finally {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard })
+  }
+  await w.click('Copy')
+  w.not(RULE, FAILED)
+  w.copied.splice(0)
+})
+
 test('the agents\u2019 files: Remove, what stays, and the rule that is the person\u2019s to delete', async () => {
   await w.click('Copy')
   assert.deepEqual(w.copied, [RULE])

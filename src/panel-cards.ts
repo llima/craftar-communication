@@ -24,8 +24,9 @@ export async function copy(ui: Ui, at: string, text: string): Promise<boolean> {
   } catch {
     did = copied(text)
   }
-  if (!did) select(at)
+  // Said first: a text that is on the page only then is drawn by it
   ui.say(at, did ? null : 'Could not copy. The text is selected: copy it with your keyboard.')
+  if (!did) select(at)
   return did
 }
 /** What `copy` copies, with the name it selects it by */

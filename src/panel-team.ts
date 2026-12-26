@@ -243,11 +243,14 @@ function yourAgents(ui: Ui): Kid[] {
       : [note('Your agents cannot read messages yet.', false, 'agents off'), turn('Set up', () => { settingUp = true; ui.redraw() }, 'b go'), ...oursOf(ui)]
   }
   const { rule } = setup
+  const refused = ui.said('team rule')
   return [
     h('div', { class: 'card rows', key: 'agents' },
       filesRow(ui),
       rule !== null && row('rule', 'Permission rules', 'Claude Code', turn('Copy', () => void copy(ui, 'team rule', rule)))),
-    ui.said('setup'), ui.said('team rule'),
+    ui.said('setup'),
+    // Only then: what the sentence says is selected has to be there
+    refused && rule !== null && toCopy('team rule', rule), refused,
   ]
 }
 
