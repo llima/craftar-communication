@@ -29,7 +29,9 @@ function tree(folder: string): Record<string, string> {
     else if (its.isDirectory()) {
       all[name] = `folder ${mode}`
       for (const f of readdirSync(at)) walk(join(at, f), join(name, f))
-    } else all[name] = `file ${mode} ${hash(readFileSync(at))}`
+    } else if (its.isFile()) all[name] = `file ${mode} ${hash(readFileSync(at))}`
+    // The socket of a plugin that is in use on this computer: it cannot be read
+    else all[name] = `other ${mode}`
   }
   if (existsSync(folder)) walk(folder, '.')
   return all
