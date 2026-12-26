@@ -1,5 +1,6 @@
 // The agents of this computer a message can be handed over to (Spec 69 section 5.1)
 
+import { basename } from 'node:path'
 import type { HostApi } from 'orca/host'
 import type { Live, Origin } from './deliveries'
 import { skeleton } from './shown-text'
@@ -8,6 +9,7 @@ type Host = HostApi<'worker'>
 
 export type Row = {
   terminal: string
+  /** `name`: with its project, as every place shows it and a delivery or a draft keeps it */
   workspace: { id: string; name: string }
   title: string
   /** Empty when Orca does not say which: such an agent could never read the message again */
@@ -72,10 +74,18 @@ async function each<T, R>(all: T[], work: (one: T) => Promise<R>): Promise<(R | 
 
 type Workspace = { id: string; name: string }
 
-async function localWorkspaces(host: Host, here: (path: string) => boolean): Promise<{ all: Workspace[]; cut: boolean }> {
+/** "acme-shop \u00b7 main": the project by its name in Orca's sidebar, or the folder when Orca names none. The same name is said once. */
+function placeName(w: { name: string; project?: string | null; path: string }): string {
+  const name = w.name.trim()
+  const project = w.project?.trim() || basename(w.path).trim()
+  return [...new Set([project, name])].filter((x) => x !== '').join(' \u00b7 ')
+}
+
+/** `alone`: the workspace's own name, without its project */
+async function localWorkspaces(host: Host, here: (path: string) => boolean): Promise<{ all: { workspace: Workspace; alone: string }[]; cut: boolean }> {
   const { workspaces, truncated } = await patient(() => host.call('workspace.list'))
   const local = workspaces.filter((w) => w.hostId === 'local' || (w.hostId === null && here(w.path)))
-  return { all: local.map((w) => ({ id: w.id, name: w.name })), cut: truncated }
+  return { all: local.map((w) => ({ workspace: { id: w.id, name: placeName(w) }, alone: w.name })), cut: truncated }
 }
 
 /** The agent in a terminal: the newest, were Orca to name two */
@@ -102,11 +112,11 @@ export async function listRows(
   let cut = found.cut
 
   // Two calls for each workspace, all of them in the same four lanes. One that is late is left out, and the list is cut.
-  const calls = found.all.flatMap((w) => [() => terminalsOf(host, w.id), () => agentsOf(host, w.id)])
+  const calls = found.all.flatMap(({ workspace: { id } }) => [() => terminalsOf(host, id), () => agentsOf(host, id)])
   const answers = await each<() => Promise<Terminals | Agents>, Terminals | Agents | null>(calls, (call) => timely(call))
 
   const rows: Row[] = []
-  found.all.forEach((workspace, i) => {
+  found.all.forEach(({ workspace }, i) => {
     const terminals = answers[2 * i] as Terminals | null
     const agents = answers[2 * i + 1] as Agents | null
     if (!terminals || !agents || terminals.truncated) cut = true
@@ -131,10 +141,12 @@ export async function listRows(
 
   // As they look: a program can give its tab a title that differs only in spaces, hidden characters or look alike letters
   const seen = (s: string) => skeleton(s).replace(/\s+/g, ' ').trim()
-  const reads = (r: Row) => JSON.stringify([seen(r.workspace.name), seen(r.title), r.state])
+  const alone = new Map(found.all.map((w) => [w.workspace.id, w.alone]))
+  // Also when only the project tells them apart: the same tab in two workspaces named `main` still says since when
+  const reads = (r: Row) => [r.workspace.name, alone.get(r.workspace.id)!].map((name, i) => JSON.stringify([i, seen(name), seen(r.title), r.state]))
   const times = new Map<string, number>()
-  for (const r of rows) times.set(reads(r), (times.get(reads(r)) ?? 0) + 1)
-  for (const r of rows) r.showSince = r.since !== null && times.get(reads(r))! > 1
+  for (const key of rows.flatMap(reads)) times.set(key, (times.get(key) ?? 0) + 1)
+  for (const r of rows) r.showSince = r.since !== null && reads(r).some((key) => times.get(key)! > 1)
   return { rows: [...rows.filter((r) => r.coordinator), ...rows.filter((r) => !r.coordinator)], cut }
 }
 
@@ -179,7 +191,7 @@ export function origin(host: Host, here: (path: string) => boolean = () => true,
     const ask = async (): Promise<Origin> => {
       const { all } = await localWorkspaces(host, here)
       const at = await new Promise<{ workspace: Workspace; tab: string | null } | null>((found) => {
-        void each(all, async (workspace) => {
+        void each(all, async ({ workspace }) => {
           if (over) return
           const its = (await terminalsOf(host, workspace.id)).terminals.find((x) => x.id === terminal)
           if (!its) return

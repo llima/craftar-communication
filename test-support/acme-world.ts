@@ -97,7 +97,7 @@ export async function orca(o: Options = {}) {
     storage: structuredClone(o.storage ?? {}),
     secrets: { ...o.secrets },
     results: {
-      'workspace.list': { workspaces: [{ id: 'w1', kind: 'folder', name: 'acme-shop', path: home, branch: null, hostId: 'local' }], truncated: false },
+      'workspace.list': { workspaces: [{ id: 'w1', kind: 'folder', name: 'acme-shop', project: 'acme-shop', path: home, branch: null, hostId: 'local' }], truncated: false },
       'terminal.list': () => ({ terminals: w.agents.map((a) => ({ id: a.terminal, title: a.title })), truncated: false }),
       'agents.list': async () => (await w.slow?.(), { agents: w.agents.map((a) => ({ terminalId: a.terminal, title: a.title, agent: a.agent, state: a.state, stateStartedAt: 1, sessionId: a.session })) }),
       ...o.results,

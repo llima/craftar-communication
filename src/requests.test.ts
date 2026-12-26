@@ -224,6 +224,25 @@ test('Hand over: right after Set up, to the agent that was shown, and to no othe
   assert.deepEqual(await hand((await rows()).rows[0].press), { ok: false, say: SAY.hand, marked: null })
 })
 
+test('the project of an agent is said before and after it is handed over; what was kept before stays as it was', async () => {
+  const a = await acme()
+  const space = { id: 'w1', kind: 'folder', name: 'main', project: 'acme-shop', path: '/acme', branch: null, hostId: 'local' }
+  const w = await member(a, 'Ben', { results: { 'workspace.list': () => ({ workspaces: [{ ...space }], truncated: false }) } })
+  await setUp(w)
+  const old = await sends(a, w)
+  await until(() => w.plugin.mail.toHand().length === 1)
+  await w.plugin.deliveries.make({ message: old.id, terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'COORDINATOR', where: 'main' })
+  const m = await sends(a, w)
+  await until(() => w.plugin.mail.toHand().length === 1)
+  const row = async () => (await asks<Rows>(w, 'cc.rows', { message: m.id })).rows[0]
+  assert.equal((await row()).where, 'acme-shop \u00b7 main')
+  await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: (await row()).press })
+  assert.deepEqual((await view(w)).inbox!.withAgents.map((x) => x.where).sort(), ['COORDINATOR in acme-shop \u00b7 main', 'COORDINATOR in main'])
+  // A name is text: a hidden character is seen, and the page draws the rest as it is (its markup frames)
+  space.project = '<b>acme</b>\u202e'
+  assert.equal((await row()).where, '<b>acme</b>[U+202E] \u00b7 main')
+})
+
 test('an answer goes to the agent that asked, and says so when that one is gone', async () => {
   const a = await acme()
   const w = await member(a)

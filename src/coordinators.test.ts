@@ -4,7 +4,7 @@ import type { HostApi } from 'orca/host'
 import { coordinatorNames, listRows, look, offReason, origin } from './coordinators'
 
 type Agent = { terminalId: string | null; title?: string | null; agent: string | null; state: string; stateStartedAt?: number; sessionId?: string | null }
-type Space = { id: string; name?: string; hostId?: string | null; path?: string; terminals?: { id: string; title?: string }[]; agents?: Agent[]; cut?: boolean }
+type Space = { id: string; name?: string; project?: string | null; hostId?: string | null; path?: string; terminals?: { id: string; title?: string }[]; agents?: Agent[]; cut?: boolean }
 type Fail = (method: string, workspace: string | undefined, n: number) => unknown
 
 function orca(spaces: Space[], more: { cut?: boolean; fail?: Fail } = {}) {
@@ -19,7 +19,7 @@ function orca(spaces: Space[], more: { cut?: boolean; fail?: Fail } = {}) {
     const failed = await more.fail?.(method, params?.workspaceId, calls.filter((c) => c === calls.at(-1)).length)
     if (failed) throw failed
     if (method === 'workspace.list')
-      return { truncated: more.cut ?? false, workspaces: spaces.map((s) => ({ id: s.id, name: s.name ?? s.id, hostId: s.hostId === undefined ? 'local' : s.hostId, path: s.path ?? '/acme' })) }
+      return { truncated: more.cut ?? false, workspaces: spaces.map((s) => ({ id: s.id, name: s.name ?? s.id, project: s.project === undefined ? (s.name ?? s.id) : s.project, hostId: s.hostId === undefined ? 'local' : s.hostId, path: s.path ?? '/acme' })) }
     const s = spaces.find((x) => x.id === params?.workspaceId)
     if (!s) throw new Error('no workspace')
     if (method === 'terminal.list') return { terminals: s.terminals ?? [], truncated: s.cut ?? false }
@@ -72,6 +72,30 @@ test('rows that read the same say since when', async () => {
   ])
   const { rows } = await listRows(host, [], HERE)
   assert.deepEqual(rows.filter((r) => r.showSince).map((r) => r.terminal), ['t1', 't2', 't4'])
+})
+
+test('each row says its project, as Orca names it, and one name once', async () => {
+  const t = (n: number) => ({ terminals: [{ id: 't' + n, title: 'COORDINATOR' }], agents: [agent('t' + n)] })
+  const { host, calls } = orca([
+    { id: 'w1', name: 'main', project: 'acme-shop', ...t(1) }, { id: 'w2', name: 'main', project: 'acme-billing', ...t(2) },
+    { id: 'w3', name: 'acme-docs', project: 'acme-docs', ...t(3) }, { id: 'w4', name: ' acme-docs ', project: 'acme-docs', ...t(4) },
+    // Orca names no project: the folder does
+    { id: 'w5', name: 'notes', project: null, path: '/home/ana/acme-notes', ...t(5) }, { id: 'w6', name: 'acme-notes', project: null, path: '/home/ana/acme-notes/', ...t(6) },
+    { id: 'w7', name: 'main', project: '  ', path: '/home/ana/acme-api', ...t(7) }, { id: 'w8', name: 'main', project: null, path: '/', ...t(8) },
+    { id: 'w9', name: '', project: 'acme-empty', ...t(9) },
+  ])
+  const { rows } = await listRows(host, [], HERE)
+  assert.deepEqual(rows.map((r) => r.workspace.name), [
+    'acme-shop \u00b7 main', 'acme-billing \u00b7 main', 'acme-docs', 'acme-docs', 'acme-notes \u00b7 notes', 'acme-notes', 'acme-api \u00b7 main', 'main', 'acme-empty',
+  ])
+  // Also when only the project tells them apart
+  assert.deepEqual(rows.filter((r) => r.showSince).map((r) => r.terminal), ['t1', 't2', 't3', 't4', 't7', 't8'])
+  assert.equal(calls.filter((c) => c === 'workspace.list').length, 1)
+  assert.ok(calls.every((c) => /^(workspace|terminal|agents)\.list/.test(c)), 'nothing more is asked of Orca')
+  assert.deepEqual((await origin(host)('t1')).workspace, { id: 'w1', name: 'acme-shop \u00b7 main' })
+  // Two that are drawn the same, by other names
+  const drawn = orca([{ id: 'w1', name: 'b \u00b7 c', project: 'a', ...t(1) }, { id: 'w2', name: 'c', project: 'a \u00b7 b', ...t(2) }])
+  assert.deepEqual((await listRows(drawn.host, [], HERE)).rows.map((r) => r.showSince), [true, true])
 })
 
 test('a list cut short says so, and one workspace that fails keeps the others', async () => {

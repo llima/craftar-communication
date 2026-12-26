@@ -45,7 +45,7 @@ const P = (name: string, short: string | null = null): Who => ({ id: name, name,
 const counts = (text = Q): Counts => ({ lines: text.split('\n').length, characters: [...text].length, bytes: text.length })
 const none = { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 }
 
-const draft = (o: Partial<DraftView> = {}): DraftView => ({ id: 'd1', to: P('Ben'), reply: false, title: T, by: 'COORDINATOR in acme-shop', counts: counts(), why: null, canSend: true, until: null, ...o })
+const draft = (o: Partial<DraftView> = {}): DraftView => ({ id: 'd1', to: P('Ben'), reply: false, title: T, by: 'COORDINATOR in acme-shop \u00b7 main', counts: counts(), why: null, canSend: true, until: null, ...o })
 const hand = (o: Partial<HandView> = {}): HandView => ({ id: 'm1', from: P('Ana'), title: T, at: at(10, 42), counts: counts(), closed: null, orphan: null, alike: null, reply: false, failed: null, ...o })
 const agent = (where: string, o: Partial<RowView> = {}): RowView => ({ terminal: 't ' + where + (o.state ?? ''), name: 'COORDINATOR', where, state: 'idle', since: null, coordinator: true, off: null, press: 'p', ...o })
 const list = (...rows: RowView[]): Rows => ({ rows, chosen: null, gone: null, cut: false })
@@ -76,7 +76,7 @@ const FOUND: NonNullable<Frame['history']> = {
   before: null, say: null,
 }
 const item = (o: Partial<Talk['items'][number]> = {}): Talk['items'][number] => ({ id: 'm1', mine: true, from: P('Ana'), at: day(12, 24), counts: counts(), closed: null, read: null, canHand: false, press: 'd', ...o })
-const TALK: Talk = { title: T, person: P('Ben'), state: 'answered', more: false, say: null, items: [item(), item({ id: 'm2', mine: false, from: P('Ben'), at: day(12, 24, 11), read: 'COORDINATOR in acme-api', canHand: true, press: null })] }
+const TALK: Talk = { title: T, person: P('Ben'), state: 'answered', more: false, say: null, items: [item(), item({ id: 'm2', mine: false, from: P('Ben'), at: day(12, 24, 11), read: 'COORDINATOR in acme-shop \u00b7 main', canHand: true, press: null })] }
 
 /** With what only that frame has */
 const shows = (f: Frame, ...has: string[]): Frame => ({ ...f, has })
@@ -111,11 +111,12 @@ export const FRAMES: Record<string, Frame> = {
   'inbox empty': inbox({}),
   'inbox send': inbox({ drafts: [draft()] }),
   'inbox choose an agent': inbox({ toHand: [hand()] }, { rows: list(agent('acme-api'), agent('acme-docs', { state: 'working' }), agent('acme-shop', { state: 'none', off: 'Orca cannot notify it. Turn on agent status in Orca\'s settings.' })) }),
+  'inbox agents of three projects': shows(inbox({ toHand: [hand()] }, { rows: list(agent('acme-shop \u00b7 main', { since: at(9, 12) }), agent('acme-billing \u00b7 main', { since: at(10, 5) }), agent('acme-docs', { state: 'working' })) }), 'acme-billing \u00b7 main', 'since 10:05'),
   'inbox agents alike': inbox({ toHand: [hand()] }, { rows: { ...list(agent('acme-api', { terminal: 'a', since: at(9, 12) }), agent('acme-api', { terminal: 'b', since: at(10, 5) })), cut: true }, has: ['since 09:12', 'Some agents are not in this list'] }),
   'inbox long draft': inbox({ drafts: [draft({ title: 'Invoices with no status', counts: counts(LONG) })] }, { text: LONG }),
   'inbox edit': shows(inbox({ drafts: [draft()] }, { press: ['Edit'] }), 'Cancel'),
   'inbox offline': inbox({ leaving: [{ id: 'l', to: P('Ben'), title: T, pressedAt: at(10, 42), canCancel: true, stuck: null }], toHand: [hand({ from: P('Ben'), at: at(10, 31) })] },
-    { text: A, rows: { ...list(agent('acme-shop')), chosen: 't acme-shop' }, view: { online: false, notices: [notice('offline', 'Offline. Trying again on its own.')] } }),
+    { text: A, rows: { ...list(agent('acme-shop \u00b7 main')), chosen: 't acme-shop \u00b7 main' }, view: { online: false, notices: [notice('offline', 'Offline. Trying again on its own.')] } }),
   'inbox coordinator closed': inbox({ toHand: [hand({ from: P('Ben'), at: at(10, 44) })] }, { text: A, rows: { ...list(agent('acme-api'), agent('acme-docs', { state: 'working' })), gone: 'acme-shop' } }),
   'inbox delivered, not read': inbox({ withAgents: [{ id: 'a', from: P('Ana'), title: T, where: 'COORDINATOR in acme-api', note: 'That terminal has text you typed and did not send. The message goes in once you send or clear it.' }] }),
   'inbox sent': inbox({ waiting: [sent('1', { title: 'Invoices with no status', state: 'sent', at: at(11, 20) }), sent('2', { person: P('Cora'), title: 'Colours of the new shop', at: at(11, 2) })], today: [sent('3', { state: 'answered', at: at(10, 44) })] }),
@@ -257,6 +258,7 @@ export const FRAMES: Record<string, Frame> = {
   'stopped': told(notice('stopped', 'This changed while you were looking. Read it again.', { act: 'dismiss' })),
   'new recovery code': told(notice('recovery_code', 'Keep this recovery code somewhere safe. It is shown only now.', { act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000' })),
   'could not copy': shows({ ...told(notice('recovery_code', 'Keep this recovery code somewhere safe. It is shown only now.', { act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000' })), press: ['Copy code'] }, 'Could not copy.'),
+  'rule could not be copied': shows(team({}, ['Permission rules>Copy'], { end: true }), 'craftar-message read *)', 'Could not copy.'),
   'bad key, a member': told(notice('bad_key', 'The new team key that Ben made does not open here. You cannot read or send until an owner repairs it. Some messages written meanwhile may stay closed.')),
   'history of another year': shows(past([], { history: { items: [found('c1', { at: new Date(new Date().getFullYear() - 1, 10, 8).toISOString() })], before: null, say: null } }), 'November 2025'),
   'conversation closed': shows(past([T], { talk: { ...TALK, items: [item(), item({ id: 'm2', mine: false, from: P('Ben'), closed: 'This computer does not hold the key of this message yet. It opens by itself when the key arrives.', press: null })] } }), 'It opens by itself'),
