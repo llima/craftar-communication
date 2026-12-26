@@ -387,6 +387,21 @@ test('what the person is told, and what a press takes away', async () => {
   assert.deepEqual(await act(w, 'turn-off', team!.computers[0].id, team!.computers[0].press), { ok: false, say: SAY.service, marked: null })
 })
 
+test('what the page reads while the worker still opens waits for it, and is never a failure', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await w.plugin.outbox.press(await drafted(w.plugin, a.ana.person, 'one', 'x'), 'x')
+  await until(() => w.plugin.mail.all().length === 1)
+  const [m] = w.plugin.mail.all()
+  const more = await w.again()
+  assert.equal(more.plugin.started(), false)
+  const found = asks<any>(more, 'cc.history', { words: '', before: null })
+  const talk = asks<Talk>(more, 'cc.conversation', { id: m.conversation, count: 50, older: 0 })
+  const text = asks<Text | null>(more, 'cc.text', { kind: 'message', id: m.id })
+  assert.equal((await view(more)).screen, 'loading')
+  assert.deepEqual([(await found).say, (await found).items.map((i: any) => i.id), (await talk).items.map((i) => i.id), (await text) !== null], [null, [m.id], [m.id], true])
+})
+
 test('each card until the person says otherwise, a restart included', async () => {
   const a = await acme()
   const w = await member(a)

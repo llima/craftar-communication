@@ -68,6 +68,9 @@ const whoOf = (people: { id: string; name: string }[]): Who[] => {
   return people.map(({ id }) => ({ id, name: all.get(id)?.name ?? '', short: all.get(id)?.short ?? null }))
 }
 
+/** What only reads waits for the storage to open: a press made before it is refused, and made again by the person */
+const READS = new Set(['cc.text', 'cc.rows', 'cc.gone', 'cc.history', 'cc.conversation', 'cc.preview', 'cc.changes'])
+
 export class Requests {
   private readonly p: Plugin
   private listing: ReturnType<Requests['list']> | null = null
@@ -107,7 +110,7 @@ export class Requests {
       'cc.check': (i) => (read(i, {}), this.check()),
       'cc.changes': (i) => this.changes(read(i, { before: 'number?' })),
     }
-    for (const [name, handler] of Object.entries(all)) orca.panels.handle(name, handler)
+    for (const [name, handler] of Object.entries(all)) orca.panels.handle(name, READS.has(name) ? async (i) => { await this.p.opening; return handler(i) } : handler)
     // The page reads it all again: a view is never pushed
     this.p.onChange(() => orca.panels.post('cc.changed', {}))
   }

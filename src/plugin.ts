@@ -94,6 +94,9 @@ export class Plugin {
   private notify = false
   private down = false
   private opened = false
+  private open!: () => void
+  /** Resolves then, whether they opened or not */
+  readonly opening = new Promise<void>((done) => { this.open = done })
   private told: 'connected' | 'offline' | null = null
   private due = false
   private bar = ''
@@ -161,6 +164,7 @@ export class Plugin {
   async start(): Promise<void> {
     await this.retry()
     this.opened = true
+    this.open()
     // What a stop left with an agent was settled above, before an agent can ask
     await this.quietly(async () => {
       if ((await this.setup.check()).hand) await this.openChannel()
