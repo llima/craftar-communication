@@ -366,6 +366,10 @@ test('a refused clipboard: the older way puts the exact text there, and the page
   try {
     page.document.execCommand = (name) => { if (name === 'copy') event(); return name === 'copy' }
     await show({}, { setup: { ...ready, card: 'rule' } })
+    clipboard = true
+    await click('Copy rule')
+    assert.deepEqual([sets, copied], [[], [RULE]], 'the older way only after a refusal')
+    ;[clipboard, copied] = [false, []]
     await click('Copy rule')
     assert.deepEqual([sets, kept, copied], [[['text/plain', RULE]], 1, []], 'without `preventDefault` the browser copies the selection instead')
     not('Could not copy.')
