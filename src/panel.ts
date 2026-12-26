@@ -31,6 +31,8 @@ let again = false
 /** Whether anything of a team may be in what the tabs hold */
 let held = false
 const says = new Map<string, string>()
+/** The page that is on the screen */
+let drawn = ''
 /** One stay in a team: what a press of the one before says is dropped */
 let stay = {}
 
@@ -113,8 +115,6 @@ const ui: Ui = {
   go(to) {
     if (tab === 'History') historyHidden()
     if (tab === 'Team' && to !== tab) teamHidden()
-    // Nothing is selected on a page that was left
-    if (to !== tab) for (const [at, said] of says) if (said === NOT_COPIED) says.delete(at)
     tab = to
     show()
     if (view !== null) void readTab()
@@ -134,6 +134,10 @@ function paint(): void {
   const made = screen === 'team' && firstCode(view as View)
   const inside = screen === 'team' && !made
   const words = online ? 'Connected' : 'Offline'
+  const key = inside ? `${tab} ${place()}` : made ? 'made' : screen === 'gone' && readsGone() ? `gone ${gonePlace()}` : screen
+  // Another page is drawn anew: nothing is selected there
+  if (key !== drawn) for (const [at, said] of says) if (said === NOT_COPIED) says.delete(at)
+  drawn = key
   draw(document.body, [
     h('div', { class: 'p' },
       h('header', {},
@@ -141,7 +145,7 @@ function paint(): void {
         h('i', { class: online ? 'dot' : 'dot off', role: 'img', label: words, title: words })),
       (inside || screen === 'locked') && h('nav', { class: 'tabs' }, h('div', { class: 'vt' }, ...TABS.map((t) =>
         h('button', { key: t, pressed: t === tab, click: () => ui.go(t) }, t, t === 'Inbox' && count > 0 && h('i', {}, ` ${count}`))))),
-      h('div', { class: 'c', key: inside ? `${tab} ${place()}` : made ? 'made' : screen === 'gone' && readsGone() ? `gone ${gonePlace()}` : screen, read: 'page', scroll: scrolled }, ...body())),
+      h('div', { class: 'c', key, read: 'page', scroll: scrolled }, ...body())),
   ])
 }
 
