@@ -7,7 +7,7 @@ import { PANEL_CSS } from './panel-styles'
 import type { Did } from './requests'
 import { entry, entryLeft, entryRead, gone, gonePlace, locked, noStore, readsGone } from './panel-entry'
 import { handLeft, measure } from './panel-hand'
-import { notices } from './panel-cards'
+import { NOT_COPIED, notices } from './panel-cards'
 import { history, historyLeft, historyPlace, historyRead, historyScroll, historyHidden } from './panel-history'
 import { inbox, inboxRead } from './panel-inbox'
 import { team, teamHidden, teamLeft, teamPlace, teamRead, teamScroll } from './panel-team'
@@ -113,6 +113,8 @@ const ui: Ui = {
   go(to) {
     if (tab === 'History') historyHidden()
     if (tab === 'Team' && to !== tab) teamHidden()
+    // Nothing is selected on a page that was left
+    if (to !== tab) for (const [at, said] of says) if (said === NOT_COPIED) says.delete(at)
     tab = to
     show()
     if (view !== null) void readTab()

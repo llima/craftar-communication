@@ -221,7 +221,10 @@ const wereRemoved = (ui: Ui, { rule, kept: files }: NonNullable<typeof removed>)
 
 const filesRow = (ui: Ui): Node_ => row('files', 'Skill and program', ui.view.setup.hand ? 'ready' : '', setupAct(ui, 'remove', 'Remove', (answer) => {
   const { did, ruleToDelete, kept: files } = answer as { did: { ok: boolean }; ruleToDelete: string | null; kept: string[] }
-  if (did.ok) removed = { rule: ruleToDelete, kept: files }
+  if (!did.ok) return
+  removed = { rule: ruleToDelete, kept: files }
+  // Of the row that is gone
+  ui.say('team rule', null)
 }))
 
 /** Also those that no agent can use: one that could not be removed is removed again */

@@ -258,9 +258,27 @@ test('the permission rule is on the page only when it could not be copied, and i
       assert.equal(w.page.selected.length, chosen + n)
       assert.equal(w.page.selected.at(-1)?.textContent, RULE)
     }
+    // On a page that was left, nothing is selected any more
+    await w.tab('Inbox')
+    await w.tab('Team')
+    w.not(RULE, FAILED)
+    await w.click('Copy')
+    w.says(RULE + FAILED)
+    // The rule that is to be deleted by hand was not copied yet, and nobody says that it is selected
+    more['cc.setup'] = () => {
+      w.view!.setup = { ...READY, state: 'none', hand: false, ours: false, rule: null }
+      return { did: { ok: true }, ruleToDelete: RULE, kept: [] }
+    }
+    await w.click('Remove', w.place().all.find((e) => e.className === 'row' && e.textContent.startsWith('Skill and program'))!)
+    w.says(RULE + 'Copy rule')
+    w.not(FAILED)
   } finally {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard })
+    delete more['cc.setup']
   }
+  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.show()
+  await w.tab('Team')
   await w.click('Copy')
   w.not(RULE, FAILED)
   w.copied.splice(0)

@@ -16,6 +16,7 @@ export const asks = (ui: Ui, words: string, a: Ask): Node_ =>
     press: { target: a.target, off: a.off, seen: a.seen, act: async () => { const did = await ui.act(a.at, a.name, typeof a.input === 'function' ? a.input() : a.input, a.whole); a.then?.(did) } },
   }, words)
 
+export const NOT_COPIED = 'Could not copy. The text is selected: copy it with your keyboard.'
 /** To the clipboard. Orca refuses a panel the newer way, and not the older one. When both are refused the text on the page is selected, for the person's keyboard. */
 export async function copy(ui: Ui, at: string, text: string): Promise<boolean> {
   let did = true
@@ -25,7 +26,7 @@ export async function copy(ui: Ui, at: string, text: string): Promise<boolean> {
     did = copied(text)
   }
   // Said first: a text that is on the page only then is drawn by it
-  ui.say(at, did ? null : 'Could not copy. The text is selected: copy it with your keyboard.')
+  ui.say(at, did ? null : NOT_COPIED)
   if (!did) select(at)
   return did
 }
