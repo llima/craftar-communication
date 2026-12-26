@@ -1,6 +1,6 @@
 // What more than one tab draws: the notices, the cards of the agents' files, and a text that is copied.
 
-import { h, select, type Kid, type Node_ } from './dom'
+import { copied, h, select, type Kid, type Node_ } from './dom'
 import type { Did } from './requests'
 import { line, note, quiet, sec, turn, type Ui } from './ui'
 import type { Notice, SetupView } from './view'
@@ -16,17 +16,17 @@ export const asks = (ui: Ui, words: string, a: Ask): Node_ =>
     press: { target: a.target, off: a.off, seen: a.seen, act: async () => { const did = await ui.act(a.at, a.name, typeof a.input === 'function' ? a.input() : a.input, a.whole); a.then?.(did) } },
   }, words)
 
-/** To the clipboard. When that is refused the text on the page is selected, for the person's keyboard. */
+/** To the clipboard. Orca refuses a panel the newer way, and not the older one. When both are refused the text on the page is selected, for the person's keyboard. */
 export async function copy(ui: Ui, at: string, text: string): Promise<boolean> {
+  let did = true
   try {
     await navigator.clipboard.writeText(text)
-    ui.say(at, null)
-    return true
   } catch {
-    select(at)
-    ui.say(at, 'Could not copy. The text is selected: copy it with your keyboard.')
-    return false
+    did = copied(text)
   }
+  if (!did) select(at)
+  ui.say(at, did ? null : 'Could not copy. The text is selected: copy it with your keyboard.')
+  return did
 }
 /** What `copy` copies, with the name it selects it by */
 export const toCopy = (at: string, text: string, kind = 'msg'): Node_ => h(kind === 'msg' ? 'p' : 'div', { class: kind, key: 'copy ' + at, read: at }, text)

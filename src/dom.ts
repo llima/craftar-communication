@@ -69,6 +69,25 @@ export const select = (name: string): void => {
   if (e) window.getSelection()?.selectAllChildren(e)
 }
 
+/** The older way to copy, which the press itself allows. Whether that text, and not what is selected, went to the clipboard. */
+export function copied(text: string): boolean {
+  let put = false
+  const write = (e: ClipboardEvent) => {
+    if (!e.clipboardData) return
+    e.clipboardData.setData('text/plain', text)
+    e.preventDefault()
+    put = true
+  }
+  document.addEventListener('copy', write)
+  try {
+    return document.execCommand('copy') && put
+  } catch {
+    return false
+  } finally {
+    document.removeEventListener('copy', write)
+  }
+}
+
 const idOf = (n: Node_ | string, at: Map<string, number>): string => {
   if (typeof n !== 'string' && n.props.press && n.props.key === undefined) throw new Error('key')
   // What it does is part of what it is: a button never keeps an act under other words

@@ -354,6 +354,50 @@ test('the cards of the agents\u2019 files', async () => {
   assert.deepEqual(asked.pop(), ['cc.later', { card: 'rule' }])
 })
 
+/** What a page of Orca is refused by the newer way, and gets by the older one (measured in Orca 1.4.320) */
+test('a refused clipboard: the older way puts the exact text there, and the page says nothing', async () => {
+  const sets: [string, string][] = []
+  let kept = 0
+  const event = () => page.event('copy', { clipboardData: { setData: (type: string, text: string) => sets.push([type, text]) }, preventDefault: () => { kept++ } })
+  const was = page.document.execCommand
+  const browser = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!
+  const chosen = page.selected.length
+  clipboard = false
+  try {
+    page.document.execCommand = (name) => { if (name === 'copy') event(); return name === 'copy' }
+    await show({}, { setup: { ...ready, card: 'rule' } })
+    await click('Copy rule')
+    assert.deepEqual([sets, kept, copied], [[['text/plain', RULE]], 1, []], 'without `preventDefault` the browser copies the selection instead')
+    not('Could not copy.')
+    assert.equal(page.selected.length, chosen)
+    // The person's own copy, of anything else on the page, is theirs
+    event()
+    assert.deepEqual([sets.length, kept], [1, 1])
+
+    const refusals: (() => boolean)[] = [() => false, () => true, () => { event(); return false }, () => { throw new Error('no') }]
+    for (const [i, refuse] of refusals.entries()) {
+      page.document.execCommand = refuse
+      await click('Copy rule')
+      says('Could not copy. The text is selected: copy it with your keyboard.')
+      assert.equal(page.selected.length, chosen + i + 1)
+      const n = sets.length
+      event()
+      assert.equal(sets.length, n, 'nothing stays listening')
+    }
+    page.document.execCommand = () => { event(); return true }
+    await click('Copy rule')
+    not('Could not copy.')
+    // A page that has no clipboard at all
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
+    sets.length = 0
+    await click('Copy rule')
+    assert.deepEqual(sets, [['text/plain', RULE]])
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', browser)
+    page.document.execCommand = was
+  }
+})
+
 test('the notices, each with its button', async () => {
   const other = 'Another Orca on this computer already serves your agents. Hand messages over from there.'
   const off = 'Another Orca on this computer already serves your agents.'

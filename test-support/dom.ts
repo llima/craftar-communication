@@ -71,12 +71,15 @@ export function fakePage() {
   const listeners = new Map<string, Listener[]>()
   const on = (name: string, f: Listener) => void listeners.set(name, [...(listeners.get(name) ?? []), f])
     const selected: FakeElement[] = []
+  const off = (name: string, f: Listener) => void listeners.set(name, (listeners.get(name) ?? []).filter((x) => x !== f))
   const [head, body, root] = [new FakeElement('head'), new FakeElement('body'), new FakeElement('html')]
   const document = {
-    head, body, documentElement: root, visibilityState: 'visible', addEventListener: on,
+    head, body, documentElement: root, visibilityState: 'visible', addEventListener: on, removeEventListener: off,
+    /** The older way to copy, refused as a page that nobody pressed is */
+    execCommand: (_: string): boolean => false,
     createElement: (tag: string) => new FakeElement(tag), createElementNS: (_: string, tag: string) => new FakeElement(tag), createTextNode: (t: string) => new FakeText(t),
   }
-  return { document, body, window: { addEventListener: on, getSelection: () => ({ selectAllChildren: (e: FakeElement) => { selected.push(e) } }) }, selected, event: (name: string) => { for (const f of listeners.get(name) ?? []) f({}) } }
+  return { document, body, window: { addEventListener: on, getSelection: () => ({ selectAllChildren: (e: FakeElement) => { selected.push(e) } }) }, selected, event: (name: string, e: object = {}) => { for (const f of listeners.get(name) ?? []) f(e) } }
 }
 
 /** As a person's hand does it: nothing for a button that is off */
