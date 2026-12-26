@@ -62,7 +62,7 @@ Uninstalling does not take you out of the team, and does not delete the skill an
 
 ## Capabilities
 
-- `workspace:read`: the names and folders of your workspaces, to say where each agent is and to take no Node from inside one.
+- `workspace:read`: the names and folders of your projects and workspaces, to say where each agent is and to take no Node from inside one.
 - `agent:read`: the agents in each workspace.
 - `storage:own`: its own records: the team, the messages, the drafts and what was handed over, all encrypted, and what Set up wrote (paths and hashes), in clear.
 - `secrets:own`: its keys, in the system's own secret store.

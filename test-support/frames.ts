@@ -258,7 +258,7 @@ export const FRAMES: Record<string, Frame> = {
   'stopped': told(notice('stopped', 'This changed while you were looking. Read it again.', { act: 'dismiss' })),
   'new recovery code': told(notice('recovery_code', 'Keep this recovery code somewhere safe. It is shown only now.', { act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000' })),
   'could not copy': shows({ ...told(notice('recovery_code', 'Keep this recovery code somewhere safe. It is shown only now.', { act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000' })), press: ['Copy code'] }, 'Could not copy.'),
-  'rule could not be copied': shows(team({}, ['Permission rules>Copy'], { end: true }), 'craftar-message read *)', 'Could not copy.'),
+  'rule could not be copied': shows(team({ people: [ana] }, ['Permission rules>Copy'], { end: true, changes: [] }), 'craftar-message read *)', 'Could not copy.'),
   'bad key, a member': told(notice('bad_key', 'The new team key that Ben made does not open here. You cannot read or send until an owner repairs it. Some messages written meanwhile may stay closed.')),
   'history of another year': shows(past([], { history: { items: [found('c1', { at: new Date(new Date().getFullYear() - 1, 10, 8).toISOString() })], before: null, say: null } }), 'November 2025'),
   'conversation closed': shows(past([T], { talk: { ...TALK, items: [item(), item({ id: 'm2', mine: false, from: P('Ben'), closed: 'This computer does not hold the key of this message yet. It opens by itself when the key arrives.', press: null })] } }), 'It opens by itself'),
