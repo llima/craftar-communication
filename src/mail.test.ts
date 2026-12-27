@@ -191,6 +191,8 @@ test('a disk that fails, or a full one, refuses nothing: the cursor waits, and w
 
 test('no more room: neither kept nor acknowledged, nor what comes after it, until one is handed over or set aside', async () => {
   const { t, ana, ben, s, p } = await acme({}, 4)
+  // Until they came, however busy the computer is; what is asserted next says when they did not
+  const acked = async (many: number) => { for (let i = 0; i < 600 && s.acks.length < many; i++) await soon(5) }
   const real = p.store.messages.put.bind(p.store.messages)
   let room = 2
   p.store.messages.put = async (k, pinned) => (room-- > 0 ? real(k, pinned) : false)
@@ -203,11 +205,12 @@ test('no more room: neither kept nor acknowledged, nor what comes after it, unti
   assert.equal(kept(p).length, 2, 'a later one does not jump over it')
   room = 1
   await p.mail.aside(all[0].id)
+  await acked(3)
   await soon(50)
   assert.deepEqual([kept(p).length, s.acks], [3, all.slice(0, 3).map((m) => m.id)])
   room = 9
   await p.mail.handed(all[1].id)
-  await soon(50)
+  await acked(6)
   assert.deepEqual(s.acks, all.map((m) => m.id))
   assert.deepEqual(p.news.map((i) => i.id), all.map((m) => m.id))
   assert.deepEqual(p.mail.toHand().map((i) => i.id), all.slice(2).map((m) => m.id).reverse())
