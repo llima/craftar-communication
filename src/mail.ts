@@ -11,6 +11,7 @@ import type { Deliveries } from './deliveries'
 import type { Drafts } from './drafts'
 import { Queue } from './host'
 import type { Blob, Kept, Store } from './store'
+import type { Talks } from './talks'
 import type { Team } from './team'
 
 export type Refusal = 'proof' | 'hidden' | 'unreadable' | 'newer'
@@ -71,6 +72,7 @@ export class Mail {
   private readonly store: Store
   private readonly deliveries: Deliveries
   private readonly drafts: Drafts
+  private readonly talks: Talks
   private readonly ask: Connection['ask']
   private readonly clock: TeamClock
   private readonly arrived: (i: Item) => void
@@ -105,7 +107,7 @@ export class Mail {
   private redoing: Reading | null = null
 
   constructor(p: {
-    team: Team; store: Store; deliveries: Deliveries; drafts: Drafts; ask: Connection['ask']; clock: TeamClock; arrived(i: Item): void
+    team: Team; store: Store; deliveries: Deliveries; drafts: Drafts; talks: Talks; ask: Connection['ask']; clock: TeamClock; arrived(i: Item): void
     after(ms: number, run: () => void): void; notDelivered(id: string): Promise<void>; forget(id: string): Promise<void>
     open?: typeof openMessage
   }) {
@@ -113,6 +115,7 @@ export class Mail {
     this.store = p.store
     this.deliveries = p.deliveries
     this.drafts = p.drafts
+    this.talks = p.talks
     this.ask = p.ask
     this.clock = p.clock
     this.arrived = p.arrived
@@ -590,6 +593,7 @@ export class Mail {
       for (const { id } of old) await this.erase(id).catch((e) => failed.push(e))
       const aside = this.store.table<string>('aside')
       for (const id of aside.all()) if (!this.local(id)) await aside.remove(id).catch((e) => failed.push(e))
+      await this.talks.sweep((id, at) => this.over(id, at), new Set(this.held().map((k) => k.conversation))).catch((e) => failed.push(e))
       const floor = day(now) - this.window()
       // One that left the disk, and whose text waits to be sent again
       const rows = this.store.table<{ id: string; pressedAt: number }>('outbox')
@@ -1013,7 +1017,9 @@ export class Mail {
 
   /** For as long as the plugin runs, the last ones asked for */
   private remember(m: MessagePayload, i: HistoryItem): void {
-    this.fetched.set(m.id, this.asKept(m, i.message, i.event, i.receivedAt, i.deliveredAt))
+    const k = this.asKept(m, i.message, i.event, i.receivedAt, i.deliveredAt)
+    this.fetched.set(m.id, k)
+    void this.talks.came(k).catch(() => {})
     let size = 0
     for (const [id, k] of [...this.fetched].reverse()) if ((size += k.wire.payload.length) > FETCHED) this.fetched.delete(id)
   }
@@ -1028,8 +1034,12 @@ export class Mail {
     }
   }
 
-  private keep(m: MessagePayload, wire: Signed, event: number, receivedAt: string, deliveredAt: string | null, pinned: boolean): Promise<boolean> {
-    return this.store.messages.put(this.asKept(m, wire, event, receivedAt, deliveredAt), pinned)
+  private async keep(m: MessagePayload, wire: Signed, event: number, receivedAt: string, deliveredAt: string | null, pinned: boolean): Promise<boolean> {
+    const k = this.asKept(m, wire, event, receivedAt, deliveredAt)
+    const kept = await this.store.messages.put(k, pinned)
+    // The message matters more than the project's record of it
+    if (kept) await this.talks.came(k).catch(() => {})
+    return kept
   }
 
   private async delivered(id: string, at: string): Promise<void> {
@@ -1059,6 +1069,8 @@ export class Mail {
     if (failed) throw (failed as PromiseRejectedResult).reason
     if (this.isLost(id)) await this.forget(id)
     await this.store.table<string>('aside').remove(id)
+    const of = this.store.messages.get(id)?.conversation ?? this.fetched.get(id)?.conversation ?? null
+    await this.talks.gone(id, of !== null && this.of(of).every((k) => k.id === id) ? of : null)
     await this.store.messages.remove(id)
     this.fetched.delete(id)
     this.headers.delete(id)

@@ -27,6 +27,7 @@ import { Restorer } from './restore'
 import { Setup, type Parts as SetupParts } from './setup'
 import { item, Notices } from './status'
 import { addresses } from './shown-text'
+import { Talks } from './talks'
 import { Store } from './store'
 import { Team, type Gone } from './team'
 import { Vault } from './vault'
@@ -55,7 +56,7 @@ const HINTS: readonly Line['why'][] = ['removed', 'team_deleted', 'not_found', '
 
 /** What belongs to one team. All of it is made again when the storage is opened again: nothing of an earlier team stays in memory. */
 type Its = {
-  team: Team; drafts: Drafts; deliveries: Deliveries; mail: Mail; outbox: Outbox; recovery: Recovery; changes: Changes; entering: Entering
+  team: Team; drafts: Drafts; deliveries: Deliveries; talks: Talks; mail: Mail; outbox: Outbox; recovery: Recovery; changes: Changes; entering: Entering
   restorer: Restorer; notices: Notices; ending: Ending
 }
 
@@ -133,6 +134,7 @@ export class Plugin {
   get team(): Team { return this.its.team }
   get mail(): Mail { return this.its.mail }
   get drafts(): Drafts { return this.its.drafts }
+  get talks(): Talks { return this.its.talks }
   get deliveries(): Deliveries { return this.its.deliveries }
   get outbox(): Outbox { return this.its.outbox }
   get changes(): Changes { return this.its.changes }
@@ -308,14 +310,15 @@ export class Plugin {
     const team = new Team({ vault, store, ask, clock, connected })
     const drafts = new Drafts(store.table<Draft>('drafts'), now)
     const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, look(this.orca.host), (id): Promise<void> => mail.handed(id))
-    const mail: Mail = new Mail({ team, store, deliveries, drafts, ask, clock, after, arrived: (i) => this.arrived(i), notDelivered: (id): Promise<void> => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id) })
-    const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, ask, clock, connected, after })
+    const talks = new Talks(store)
+    const mail: Mail = new Mail({ team, store, deliveries, drafts, talks, ask, clock, after, arrived: (i) => this.arrived(i), notDelivered: (id): Promise<void> => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id) })
+    const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, talks, ask, clock, connected, after })
     const recovery = new Recovery({ team, store })
     const changes = new Changes({ team, mail, vault, store, recovery, ask, clock, connected, random: randomBytes, after })
     const entering = new Entering({ vault, store, team, recovery, clock, connection, post: (path, body) => ending.race(() => post(path, body)), random: randomBytes, after })
     const restorer = new Restorer({ team, ask })
     const notices = new Notices((n) => void this.quietly(() => this.orca.host.call('notifications.show', n)), after)
-    return { team, drafts, deliveries, mail, outbox, recovery, changes, entering, restorer, notices, ending }
+    return { team, drafts, deliveries, talks, mail, outbox, recovery, changes, entering, restorer, notices, ending }
   }
 
   // The connection

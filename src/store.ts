@@ -11,7 +11,7 @@ import type { LogEvent } from './log'
 import type { Recorded } from './setup'
 import type { Vault, VaultState } from './vault'
 
-const TABLES = ['drafts', 'deliveries', 'outbox', 'aside', 'origins', 'returned'] as const
+const TABLES = ['drafts', 'deliveries', 'outbox', 'aside', 'origins', 'returned', 'talks', 'projects'] as const
 const BLOBS = ['log', 'keys', 'records', 'cursor', 'ids', 'refusals', 'clock', 'pending', 'change', 'recovery', 'notices', 'cards'] as const
 export type TableName = (typeof TABLES)[number]
 export type BlobName = Exclude<(typeof BLOBS)[number], 'cards'>

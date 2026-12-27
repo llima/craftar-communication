@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
 import * as P from '../protocol/index'
 import {
-  acme, BASE, deliveryOf, drafted, endWorlds, enter, finds, hands, member, orca, program, quiet, sends, sentTo, setUp, until, type Acme, type Orca,
+  acme, BASE, COORDINATOR, deliveryOf, drafted, endWorlds, enter, finds, hands, member, orca, program, quiet, sends, sentTo, setUp, until, type Acme, type Orca,
 } from '../test-support/acme-world'
 import { AT } from '../test-support/acme-team'
 import { fakeServer } from '../test-support/fake-server'
@@ -118,6 +118,68 @@ test('from an invitation to an answer: each step at its press, and no text in cl
     assert.ok(finds(read.out, title) && finds(JSON.stringify({ [text]: 1 }), text) && finds(P.toB64(P.utf8('ab' + answered + 'cd')), answered))
     assert.ok(surfaces.storage.length > 1_000 && files.length > 4 && surfaces.log.includes('connected'))
     assert.ok(hosts.length > 1 && hosts.every((h) => h === new URL(a.s.url).host), String(hosts))
+  } finally {
+    globalThis.WebSocket = socket
+    globalThis.fetch = call
+  }
+})
+
+test('the names of a project, a workspace and a tab stay on this computer, sealed, and go with the last message', async () => {
+  const sent: string[] = []
+  const [socket, call] = [globalThis.WebSocket, globalThis.fetch]
+  globalThis.WebSocket = class extends socket { send(x: any) { sent.push(String(x)); super.send(x) } } as typeof WebSocket
+  globalThis.fetch = (u, o) => (sent.push(String(u) + String(o?.body)), call(u, o))
+  try {
+    const a = await acme()
+    const [id, project, space, tab] = ['MARKER-id', 'MARKER-project', 'MARKER-space', 'MARKER-tab']
+    const MARK = [id, project, space, tab]
+    const w = await member(a, 'Ben', { results: { 'workspace.list': (() => ({
+      workspaces: [{ id: 'w1', kind: 'worktree', name: space, project, projectId: id, path: '/acme', branch: null, hostId: 'local' }], truncated: false,
+    })) as unknown } })
+    w.agents = [{ ...COORDINATOR, title: tab }]
+    const p = w.plugin
+    const m = await sends(a, w)
+    await until(() => p.mail.toHand().length === 1)
+    await setUp(w)
+    const row = (await p.rows()).rows[0]
+    assert.deepEqual([row.workspace.project, row.title], [{ id: 'p:' + id, name: project }, tab])
+    await p.talks.choose(m.conversation, row.workspace.project, p.mail.conversation(m.conversation))
+    assert.equal((await hands(w, m.id, row)).state, 'waiting')
+    const told = [await program(w, ['read', deliveryOf(w)]), await program(w, ['reply', deliveryOf(w), '--stdin'], 'the answer\n'),
+      await program(w, ['people']), await program(w, ['send', '--to', 'Ana', '--stdin'], 'a title\n\nthe text\n')]
+    assert.deepEqual(told.map((t) => t.exit), [0, 0, 0, 0], JSON.stringify(told))
+    for (const d of p.drafts.all()) assert.equal(await p.outbox.press(d, d.text), true)
+    await until(() => a.s.count('send') === 2 && p.outbox.waiting().length === 0)
+    const all = p.mail.all()
+    const own = all.filter((i) => i.mine)
+    assert.deepEqual([all.length, own.length], [3, 2])
+    for (const i of own) assert.deepEqual([p.talks.project(i.conversation), p.talks.writer(i.id, i.conversation)?.tab], [{ id: 'p:' + id, name: project }, tab])
+
+    const names = ['drafts', 'deliveries', 'outbox', 'aside', 'origins', 'returned', 'talks', 'projects'] as const
+    const opened = () => JSON.stringify([names.map((n) => p.store.table(n).all()), ['log', 'records', 'cursor', 'ids', 'refusals', 'notices'].map((n) => p.store.blob(n as 'log').get())])
+    for (const mark of MARK) assert.ok(finds(opened(), mark), `${mark} is kept`)
+    const files: string[] = []
+    const walk = (at: string) => {
+      for (const f of readdirSync(at)) {
+        const its = lstatSync(join(at, f))
+        if (its.isDirectory()) walk(join(at, f))
+        else files.push(f + (its.isFile() ? readFileSync(join(at, f), 'latin1') : ''))
+      }
+    }
+    walk(w.home)
+    const surfaces = {
+      network: sent.join('\n'), service: JSON.stringify((a.g.service() as any).events), storage: JSON.stringify(w.host.data().storage), log: w.worker.logs.join('\n'),
+      notifications: JSON.stringify(w.shown()), bar: JSON.stringify(w.host.callsOf('statusBar.update')), child: JSON.stringify([w.cli.calls(), w.cli.env()]),
+      channel: JSON.stringify(told), files: files.join('\n'),
+    }
+    for (const [where, text] of Object.entries(surfaces)) for (const mark of MARK) assert.ok(text.length > 2 && !finds(text, mark), `${mark} in ${where}`)
+
+    for (const i of own) await p.mail.remove(i.id)
+    ;(a.g.service() as any).event({ kind: 'deleted', id: m.id })
+    a.s.flush()
+    await until(() => p.mail.all().length === 0)
+    await quiet()
+    for (const mark of MARK) assert.ok(!finds(opened(), mark), `${mark} is still kept`)
   } finally {
     globalThis.WebSocket = socket
     globalThis.fetch = call

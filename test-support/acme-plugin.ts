@@ -11,6 +11,7 @@ import { Outbox } from '../src/outbox'
 import { Recovery } from '../src/recovery'
 import { Restorer } from '../src/restore'
 import { Store } from '../src/store'
+import { Talks } from '../src/talks'
 import { Team } from '../src/team'
 import { Vault } from '../src/vault'
 import { mailService } from './acme-mail'
@@ -41,12 +42,13 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   let mail!: Mail
   const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, async () => ({ answered: true, open: true, agent: 'claude', session: 's' }), (id) => mail.handed(id))
   const drafts = new Drafts(store.table<Draft>('drafts'), now)
+  const talks = new Talks(store)
   const news: Item[] = []
-  mail = new Mail({ team, store, deliveries, drafts, ask: s.ask, clock, after: (ms, run) => { waits.push(ms); timers.push(run) }, arrived: (i) => news.push(i), notDelivered: (id) => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id), open: o.open })
+  mail = new Mail({ team, store, deliveries, drafts, talks, ask: s.ask, clock, after: (ms, run) => { waits.push(ms); timers.push(run) }, arrived: (i) => news.push(i), notDelivered: (id) => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id), open: o.open })
   const timers: (() => void)[] = []
   /** Of the timers of the mail */
   const waits: number[] = []
-  const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, ask: s.ask, clock, connected, after: (_, run) => void timers.push(run) })
+  const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, talks, ask: s.ask, clock, connected, after: (_, run) => void timers.push(run) })
   const recovery = new Recovery({ team, store })
   const restorer = new Restorer({ team, ask: s.ask })
   const changes = new Changes({ team, mail, vault, store, recovery, ask: s.ask, clock, connected, random: P.randomBytes, after: (_, run) => void timers.push(run) })
@@ -65,7 +67,7 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   const again = (over: typeof o = {}) => plugin(m, s, { data, secrets, time, ...over })
   const hand = (message: string, terminal = 't1') => deliveries.make({ message, terminal, agent: 'claude', session: 's', workspace: 'w', tab: 'COORDINATOR', where: 'acme', title: null })
   const reply = (inReplyTo: string) => drafts.add({ to: newId(), conversation: newId(), inReplyTo, title: null, text: 'x', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } })
-  return { restorer, connect, mail, changes, recovery, outbox, team, store, vault, deliveries, drafts, clock, time, timers, waits, news, said, data, disk: disk.w, secrets, hello, again, hand, reply, resume: () => mail.resume(s.ready()) }
+  return { restorer, connect, mail, changes, recovery, outbox, team, store, vault, deliveries, drafts, talks, clock, time, timers, waits, news, said, data, disk: disk.w, secrets, hello, again, hand, reply, resume: () => mail.resume(s.ready()) }
 }
 export type Plugin = Awaited<ReturnType<typeof plugin>>
 

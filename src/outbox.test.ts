@@ -1327,3 +1327,89 @@ test('stopped, and the service says deleted of what it never showed: the only co
   await p.outbox.run()
   assert.deepEqual(p.outbox.back().map((b) => [b.why, b.draft.text]), [['unconfirmed', 'Only here']])
 })
+
+const SHOP = { id: 'p:1', name: 'acme-shop' }
+const inShop: Origin = { terminal: 't1', agent: 'claude', session: 's', tab: 'COORDINATOR', workspace: { id: 'w', name: 'acme-shop \u00b7 main', alone: 'main', project: SHOP } }
+const talks = (p: Plugin) => p.store.table<{ conversation: string }>('talks').all()
+
+test('a conversation has its agent\u2019s project once the service has its first message, and never before', async () => {
+  const { ben, s, p } = await acme()
+  const d = await press(p, ben.person, 'Hi', { origin: inShop })
+  assert.deepEqual(talks(p), [])
+  await p.outbox.run()
+  const { conversation } = p.mail.item(d.id)!
+  assert.deepEqual([p.talks.project(conversation), p.talks.writer(d.id, conversation)?.alone], [SHOP, 'main'])
+  await press(p, ben.person, 'More', { origin: { ...inShop, tab: 'other' }, conversation, inReplyTo: d.id, title: null })
+  await p.outbox.run()
+  assert.deepEqual([p.talks.project(conversation), p.talks.known(conversation).length], [SHOP, 2])
+  // A press that never became a message
+  const gone = await press(p, ben.person, 'Cancelled', { origin: inShop })
+  await p.outbox.cancel(gone.id)
+  for (const code of ['forbidden', 'conversation_gone', 'limit_reached', 'rate_limited'] as const) {
+    refuse(s, code, 1)
+    await press(p, ben.person, code, { origin: inShop })
+    await p.outbox.run()
+    refuse(s, null)
+  }
+  assert.deepEqual(talks(p).map((t) => t.conversation), [conversation])
+})
+
+test('after an id conflict there is no project, and a record that the disk refuses holds no message back', async () => {
+  const { ben, s, p } = await acme()
+  refuse(s, 'id_conflict')
+  await press(p, ben.person, 'Hi', { origin: inShop })
+  await p.outbox.run()
+  assert.deepEqual([p.outbox.back().map((b) => b.why), talks(p)], [['unconfirmed'], []])
+  refuse(s, null)
+  p.talks.began = async () => { throw new StoreFailed() }
+  const d = await press(p, ben.person, 'Again', { origin: inShop })
+  await p.outbox.run()
+  assert.deepEqual([p.mail.item(d.id)?.mine, p.outbox.waiting()], [true, []])
+})
+
+test('an answer that was lost, or came by its own event, or was stopped: the project is there once the message is', async () => {
+  const { ben, s, p } = await acme()
+  /** The service keeps it, and the answer is that error */
+  const keepsAnd = (code: ServiceError['code']) => {
+    const fails = async (f: Ask) => {
+      if (f.type !== 'send') return
+      s.before = async () => {}
+      await s.ask(f)
+      s.before = fails
+      throw new ServiceError(code)
+    }
+    s.before = fails
+  }
+  const project = (id: string) => p.talks.project(p.mail.item(id)?.conversation ?? '')
+  keepsAnd('id_conflict')
+  const a = await press(p, ben.person, 'Looked for', { origin: inShop })
+  await p.outbox.run()
+  assert.deepEqual([p.outbox.back(), project(a.id)], [[], SHOP])
+  keepsAnd('lost')
+  const b = await press(p, ben.person, 'By its event', { origin: inShop })
+  await p.outbox.run()
+  await p.mail.event(s.events.at(-1)!)
+  s.before = async () => {}
+  assert.deepEqual([p.mail.item(b.id)?.mine, project(b.id)], [true, null])
+  await p.outbox.run()
+  assert.deepEqual(project(b.id), SHOP)
+  keepsAnd('internal')
+  const c = await press(p, ben.person, 'Stopped', { origin: inShop })
+  await p.outbox.run()
+  p.time.ms += 25 * 60 * 60_000
+  await p.outbox.run()
+  assert.equal(await p.outbox.stop(c.id), true)
+  await p.mail.event(s.events.at(-1)!)
+  await p.outbox.restart()
+  assert.deepEqual([p.outbox.waiting(), project(c.id)], [[], SHOP])
+})
+
+test('one deleted while it was on its way leaves no record', async () => {
+  const { ben, s, p } = await acme()
+  const d = await press(p, ben.person, 'Hi', { origin: inShop })
+  const real = p.mail.isDeleted
+  p.mail.isDeleted = (id) => id === d.id
+  await p.outbox.run()
+  p.mail.isDeleted = real
+  assert.deepEqual([s.count('send'), talks(p)], [1, []])
+})

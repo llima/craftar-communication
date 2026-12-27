@@ -14,6 +14,7 @@ import type { Draft, Drafts } from './drafts'
 import { Queue } from './host'
 import type { Mail } from './mail'
 import type { Store } from './store'
+import type { Talks } from './talks'
 import type { Team } from './team'
 import type { Vault } from './vault'
 
@@ -57,6 +58,7 @@ export class Outbox {
   private readonly mail: Mail
   private readonly vault: Vault
   private readonly drafts: Drafts
+  private readonly talks: Talks
   private readonly ask: Connection['ask']
   private readonly clock: TeamClock
   private readonly connected: () => boolean
@@ -74,11 +76,12 @@ export class Outbox {
   private readonly unsent = new Map<string, Kept>()
   private due = false
 
-  constructor(p: { team: Team; mail: Mail; vault: Vault; store: Store; drafts: Drafts; ask: Connection['ask']; clock: TeamClock; connected(): boolean; after(ms: number, run: () => void): void }) {
+  constructor(p: { team: Team; mail: Mail; vault: Vault; store: Store; drafts: Drafts; talks: Talks; ask: Connection['ask']; clock: TeamClock; connected(): boolean; after(ms: number, run: () => void): void }) {
     this.team = p.team
     this.mail = p.mail
     this.vault = p.vault
     this.drafts = p.drafts
+    this.talks = p.talks
     this.ask = p.ask
     this.clock = p.clock
     this.connected = p.connected
@@ -325,7 +328,10 @@ export class Outbox {
     await this.moves.run(async () => {
       const now = this.table.get(l.id)
       if (!now?.asks || this.over.has(l.id)) return
-      if (there) await this.table.remove(l.id)
+      if (there) {
+        await this.began(l)
+        await this.table.remove(l.id)
+      }
       else await this.table.put(l.id, { ...now, asks: false })
     })
   }
@@ -351,6 +357,7 @@ export class Outbox {
       const l = this.table.get(id)
       if (!l) return null
       if (this.ended(l)) {
+        if (this.came(l)) await this.began(l)
         await this.table.remove(id)
         return null
       }
@@ -388,6 +395,11 @@ export class Outbox {
     return l.tried && this.mail.item(l.id)?.mine === true && !this.mail.isLost(l.id)
   }
 
+  /** The service has its message: from here on the conversation has its agent's project. A stop before the row goes does it again. */
+  private async began(l: Kept, at = this.mail.item(l.id)?.receivedAt): Promise<void> {
+    if (at) await this.talks.began({ conversation: l.conversation, id: l.id, at, first: l.inReplyTo === null }, l.origin).catch(() => {})
+  }
+
   /** Its text is a draft again. A write that fails is made again before anything leaves. */
   private async leave(l: Kept): Promise<void> {
     this.over.add(l.id)
@@ -405,6 +417,7 @@ export class Outbox {
     const state = this.team.state()
     if (!state || !this.open(state)) return 'wait'
     if (this.came(l)) {
+      await this.began(l)
       await this.table.remove(l.id)
       return 'done'
     }
@@ -438,7 +451,10 @@ export class Outbox {
       if (event === undefined || receivedAt === undefined) return this.failed(tried)
       // Deleted while it was on its way: there too
       if (this.mail.isDeleted(l.id)) await this.mail.removeAgain(l.id)
-      else await this.mail.sent(wire, event, receivedAt)
+      else {
+        await this.mail.sent(wire, event, receivedAt)
+        await this.began(l, receivedAt)
+      }
       await this.table.remove(l.id)
       return 'done'
     } catch (e) {

@@ -1318,3 +1318,80 @@ test('with no room, and a restored service whose numbers start lower: what comes
   await p.resume()
   assert.deepEqual(p.mail.all(), [])
 })
+
+const SHOP = { id: 'p:1', name: 'acme-shop' }
+
+test('the project of a conversation stays when its messages leave the disk, and goes when they are deleted or past their time', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const [a, b] = [await write(t, ben, ana.person), await write(t, ben, ana.person)]
+  for (const m of [a, b]) {
+    await p.mail.event(s.message(m))
+    await p.talks.choose(m.conversation, SHOP, m === a ? [] : p.mail.conversation(m.conversation))
+    await p.store.table<object>('origins').put(m.conversation, { conversation: m.conversation, origin: null, at: 1 })
+  }
+  const next = await write(t, ben, ana.person, { conversation: a.conversation, inReplyTo: a.id })
+  await p.mail.event(s.message(next))
+  assert.deepEqual(p.talks.known(a.conversation), [next.id], 'one that comes is known')
+  await p.talks.choose(a.conversation, SHOP, p.mail.conversation(a.conversation))
+  // To make room, as the store does it by itself
+  await p.store.messages.remove(a.id)
+  await p.mail.sweep()
+  assert.deepEqual([p.talks.project(a.conversation), p.talks.known(a.conversation).length], [SHOP, 2])
+  await p.mail.event(s.event({ kind: 'deleted', id: next.id }) as P.TeamEvent)
+  assert.deepEqual(p.talks.project(a.conversation), SHOP)
+  await p.mail.event(s.event({ kind: 'deleted', id: a.id }) as P.TeamEvent)
+  assert.deepEqual([p.talks.project(a.conversation), p.store.table('origins').all().length], [null, 1], 'one that is not held takes it too')
+  p.time.ms += 400 * DAY
+  await p.mail.event(s.record(await t.add('settings', ana, { retentionDays: 30 })))
+  await p.mail.sweep()
+  assert.deepEqual([kept(p), ...['talks', 'projects', 'origins'].map((x) => p.store.table(x as 'talks').all().length)], [[], 0, 0, 0])
+})
+
+test('a record that the disk refuses to erase keeps its message, and the next sweep ends both', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const a = await write(t, ben, ana.person)
+  await p.mail.event(s.message(a))
+  await p.talks.choose(a.conversation, SHOP, p.mail.conversation(a.conversation))
+  const real = p.talks.gone
+  p.talks.gone = async () => { throw new StoreFailed() }
+  await assert.rejects(p.mail.event(s.event({ kind: 'deleted', id: a.id }) as P.TeamEvent), StoreFailed)
+  p.talks.gone = real
+  assert.deepEqual([p.mail.all(), kept(p)], [[], [a.id]])
+  await p.mail.sweep()
+  assert.deepEqual([kept(p), p.talks.project(a.conversation), p.store.table('projects').all()], [[], null, []])
+})
+
+test('a record of its project that the disk refuses stops no message', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const a = await write(t, ben, ana.person)
+  p.talks.came = async () => { throw new StoreFailed() }
+  await p.mail.event(s.message(a))
+  assert.deepEqual([kept(p), s.acks, p.news.length], [[a.id], [a.id], 1])
+})
+
+test('a record whose message is not on the disk: one shown from the history joins it, and one that the disk refused to erase goes at the next sweep', async () => {
+  const { t, ana, ben, s } = await acme()
+  const a = await write(t, ben, ana.person)
+  const b = await write(t, ben, ana.person, { conversation: a.conversation, inReplyTo: a.id })
+  for (const m of [a, b]) s.message(m)
+  const p = await plugin(ana, s)
+  await p.resume()
+  await p.talks.choose(a.conversation, SHOP, [{ id: a.id, receivedAt: AT }])
+  p.store.messages.put = async () => false
+  await p.mail.older(null)
+  await soon()
+  assert.deepEqual([kept(p), p.talks.known(a.conversation).length], [[], 2])
+  p.mail.load()
+  await p.resume()
+  assert.deepEqual(p.mail.all(), [])
+  const real = p.talks.gone
+  p.talks.gone = async () => { throw new StoreFailed() }
+  await assert.rejects(p.mail.event(s.event({ kind: 'deleted', id: a.id }) as P.TeamEvent), StoreFailed)
+  // The next one comes by the reading that follows a failure, which does not erase the first again
+  s.event({ kind: 'deleted', id: b.id })
+  await assert.rejects(p.resume(), StoreFailed)
+  p.talks.gone = real
+  assert.deepEqual(p.talks.project(a.conversation), SHOP)
+  await p.mail.sweep()
+  assert.deepEqual([p.talks.project(a.conversation), p.store.table('projects').all()], [null, []])
+})
