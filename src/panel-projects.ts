@@ -51,7 +51,7 @@ const listRead = oneAtATime(async (ui: Ui): Promise<void> => {
   for (const p of view.projects) if (folded.has(p.id)) folded.set(p.id, Math.min(folded.get(p.id)!, p.waits))
   const leaving = new Set(view.leaving.map((l) => 'leaving ' + l.id))
   ui.keep((at) => !at.startsWith('leaving ') || leaving.has(at))
-  await hold(ui, 'Projects', { drafts: view.leaving.filter((l) => l.stuck !== null).map((l) => l.id), messages: [], hand: [] })
+  await hold(ui, 'Projects', { drafts: [], leaving: view.leaving.filter((l) => l.stuck !== null).map((l) => l.id), messages: [], hand: [] })
   await Promise.all([OTHER, ...view.projects.map((p) => p.id)].filter((id) => isListed(view, id)).map(async (id) => {
     const got = await ui.ask<{ rows: TalkRow[]; more: number }>('cc.talks', { project: id === OTHER ? null : id }).catch(() => null)
     if (got !== null && stay === mine) lists.set(id, got)

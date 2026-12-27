@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { waitsIn } from '../test-support/panel-reads'
-import { acme, drafted, endWorlds, enter, member, orca, quiet, sends, until, type Acme, type Orca } from '../test-support/acme-world'
+import { acme, drafted, endWorlds, enter, member, quiet, sends, until, type Acme, type Orca } from '../test-support/acme-world'
 import { invitation } from '../test-support/acme-computer'
 import { restore } from '../test-support/acme-restore'
 import { newMachine } from '../test-support/acme-team'

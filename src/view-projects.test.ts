@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { nonJsonPath } from '../test-support/orca-json'
 import { acme, chooses, endWorlds, hands, member, sends, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
 import type { Origin } from './deliveries'
-import type { Talk } from './requests'
+import type { Choices, Rows, Talk } from './requests'
 import { NOTICE } from './sentences'
 import type { View } from './view'
 import type { Projects, TalkRow } from './view-projects'
@@ -446,4 +446,43 @@ test('the page of a draft that is discarded while it is open asks the service no
   await w.plugin.store.table('drafts').remove(d.id)
   await asks<Talk>(w, 'cc.conversation', { id: d.id, count: 50, older: 1 })
   assert.equal(a.s.count('history'), asked)
+})
+
+test('an answer goes to the agent that wrote its question, and to nobody in advance when another one wrote there since', async () => {
+  const a = await acme()
+  const w = await shop(a)
+  w.agents.push({ terminal: 'term_2', title: 'OTHER', agent: 'claude', session: 's2', state: 'done' })
+  const rows = async (m: { id: string }) => { const r = await asks<Rows>(w, 'cc.rows', { message: m.id }); return [r.chosen, r.gone] }
+  const first = await asked(a, w, 'q1')
+  const one = await answers(a, w, first)
+  assert.deepEqual(await rows(one), ['term_1', null])
+  // The same agent asks more there: each of its questions is still its own
+  const more = await draft(a, w, null, inShop, { conversation: first.conversation, inReplyTo: one.id })
+  await leaves(w, more)
+  assert.deepEqual(await rows(await answers(a, w, first)), ['term_1', null])
+  assert.deepEqual(await rows(await answers(a, w, w.plugin.mail.item(more.id)!)), ['term_1', null])
+  const other = await draft(a, w, null, origin('p:a', 'acme-shop', { terminal: 'term_2', tab: 'OTHER', session: 's2' }), { conversation: first.conversation, inReplyTo: one.id })
+  await leaves(w, other)
+  assert.deepEqual(await rows(await answers(a, w, first)), [null, null])
+  assert.deepEqual(await rows(await answers(a, w, w.plugin.mail.item(other.id)!)), ['term_2', null])
+})
+
+test('two projects whose names look the same show their folders', async () => {
+  const a = await acme()
+  for (const other of ['acme  shop', '\u0430cme shop', 'Acme shop']) {
+    const w = await shop(a, [{ id: 'w1', projectId: 'a', project: 'acme shop' }, { id: 'w2', projectId: 'b', project: other }])
+    const m = await came(a, w)
+    const { projects } = await asks<Choices>(w, 'cc.projects', { conversation: m.conversation })
+    assert.deepEqual(projects.map((x) => x.folder), ['/acme/w1', '/acme/w2'], other)
+    await w.stop()
+  }
+})
+
+test('a draft that begins a conversation shows the title that it leaves with, whatever came with its id', async () => {
+  const a = await acme()
+  const w = await shop(a)
+  const d = await draft(a, w, 'mine', inShop)
+  await came(a, w, { conversation: d.id, title: 'theirs' })
+  const t = await talk(w, d.id)
+  assert.deepEqual([t.title, t.told, t.drafts.length, t.items.length], ['mine', 'theirs', 1, 1])
 })

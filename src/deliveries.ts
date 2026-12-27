@@ -61,6 +61,8 @@ export type Delivery = {
   place?: string
   project?: string
   conversation?: string
+  /** When the service received the message: it may leave this computer's disk before this does. Absent in what an earlier version kept. */
+  received?: string
   /** The mark of the title on the screen at the press: the agent reads that one or none. Never the title, which a deletion must reach. */
   title: string | null
   sent: 'sending' | 'sent' | 'failed'
@@ -143,6 +145,11 @@ export class Deliveries {
     const d = this.table.get(id)
     // Handed over again meanwhile, it keeps its id and has the project of now
     if (d?.cancelled === null && d.project !== now) await this.cancel(d, 'moved').catch(() => {})
+  }
+
+  /** Also those that nobody can use any more */
+  all(): Delivery[] {
+    return this.table.all()
   }
 
   /** Whether an agent may have one of these messages, and can still read or answer it. The notice of a send that failed may have arrived. */
@@ -369,7 +376,8 @@ export class Deliveries {
     if (!live.answered) return 'unsure'
     if (!live.open) return this.cancel(d, 'closed')
     if (live.agent === null) return 'unsure'
-    if (live.agent !== d.agent) return this.cancel(d, 'changed')
+    // The one that had it is gone: that is not a new conversation of it
+    if (live.agent !== d.agent) return this.cancel(d, 'closed')
     if (live.session === d.session) return d
     if (live.session === null) return 'unsure'
     if (d.session !== null) return this.cancel(d, 'changed')

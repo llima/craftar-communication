@@ -20,7 +20,7 @@ const LIST: Partial<Projects> = {
 }
 const NOTHING = 'No conversations yet. Ask a coordinator to write to someone in your team: the conversation shows up here, under its project, for you to send.'
 const LEAVES: LeavingView = { id: 'l1', to: person('Ben'), title: T, pressedAt: today(10, 42), canCancel: true, stuck: null }
-const talkOf = (o: Partial<Talk> = {}): Talk => ({ title: T, person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items: [
+const talkOf = (o: Partial<Talk> = {}): Talk => ({ title: T, told: T, person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items: [
   { id: 'm1', mine: true, from: person('Ana'), at: today(10, 20), counts: null, closed: null, read: null, canHand: false, press: null, state: 'answered', by: null, waits: null, hand: null }], ...o })
 
 const list = (p: Partial<Projects>, o: Partial<View> = {}) => w.show({}, { projects: { ...EMPTY, ...p }, ...o })

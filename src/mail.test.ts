@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { write } from '../test-support/acme-mail'
 import { acme, DAY, later, plugin, soon, type Plugin, type Service } from '../test-support/acme-plugin'
-import { AcmeTeam, AT, newId, newMachine, type Machine } from '../test-support/acme-team'
-import { fakeSecrets, HostSays } from '../test-support/fake-host'
+import { AT, newId, newMachine, type Machine } from '../test-support/acme-team'
+import { HostSays } from '../test-support/fake-host'
 import * as P from '../protocol/index'
 import { ServiceError } from './connection'
 import { StoreFailed } from './host'
@@ -1023,7 +1023,7 @@ test('a message that the service has no more is erased here too', async () => {
 })
 
 test('many known ids are room too: the messages wait, and go on when there is some', async () => {
-  const { t, ana, ben, s, p } = await acme()
+  const { t, ana, ben, p } = await acme()
   const ids = Object.fromEntries(Array.from({ length: 20_000 }, () => [newId(), 20_454]))
   await p.store.blob('ids').put({ seen: ids, gone: {}, floor: 0 })
   p.mail.load()
@@ -1394,6 +1394,44 @@ test('the retention ends the record of a message that left the disk', async () =
   p.time.ms = 30 * DAY + 1
   await p.mail.sweep()
   assert.deepEqual([p.talks.project(a.conversation), p.store.table('projects').all()], [null, []])
+})
+
+test('what an agent had of a message that left the disk goes with the retention, or with its deletion once the disk takes it', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  await p.mail.event(s.record(await t.add('settings', ana, { retentionDays: 30 })))
+  const write_ = async (known: boolean, told: boolean) => {
+    const a = await write(t, ben, ana.person)
+    await p.mail.event(s.message(a))
+    if (known) await p.talks.choose(a.conversation, SHOP, p.mail.conversation(a.conversation))
+    // Handed over and answered a day later
+    p.time.ms += DAY
+    const d = await p.deliveries.make({ ...(told && { received: p.mail.item(a.id)!.receivedAt }), message: a.id, terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'COORDINATOR', where: 'acme-shop \u00b7 main', title: null })
+    await p.deliveries.opened(d.id)
+    await p.drafts.add({ to: ben.person, conversation: a.conversation, inReplyTo: a.id, title: null, text: 'x', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } })
+    p.time.ms -= DAY
+    await p.store.messages.remove(a.id)
+    return a
+  }
+  const left = () => [p.deliveries.all().length, p.drafts.all().length]
+  await write_(true, false)
+  await write_(false, true)
+  // Nobody knows when this one came: no later than what is of it
+  await write_(false, false)
+  for (const [ms, n] of [[30 * DAY, 3], [30 * DAY + 1, 1], [31 * DAY, 1], [31 * DAY + 1, 0]]) {
+    p.time.ms = ms
+    await p.mail.sweep()
+    assert.deepEqual(left(), [n, n], String(ms))
+  }
+
+  p.time.ms = 0
+  const c = await write_(true, true)
+  const { forget } = p.deliveries
+  p.deliveries.forget = async () => { throw new StoreFailed() }
+  await p.mail.event(s.event({ kind: 'deleted', id: c.id }) as P.TeamEvent).catch(() => {})
+  p.deliveries.forget = forget
+  assert.equal(p.deliveries.all().length, 1)
+  await p.mail.sweep()
+  assert.deepEqual([left(), p.talks.project(c.conversation)], [[0, 0], null])
 })
 
 test('the coordinator that an earlier version kept stays while a message of its conversation is here, and goes with the last one', async () => {

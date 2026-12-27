@@ -62,6 +62,11 @@ export class Talks {
     return said(this.table.get(conversation)).find(([id]) => id === message)?.[1].by ?? null
   }
 
+  /** When the service received one that its record knows */
+  at(message: string): string | null {
+    return this.table.all().find((k) => knows(k, message))?.messages[message].at ?? null
+  }
+
   /** The messages that its record knows */
   known(conversation: string): string[] {
     return said(this.table.get(conversation)).map(([id]) => id)

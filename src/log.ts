@@ -5,7 +5,6 @@ export type LogEvent =
   | 'started'
   | 'connected'
   | 'offline'
-  | 'refused'
   | 'channel_failed'
   | 'orca_failed'
   | 'store_failed'

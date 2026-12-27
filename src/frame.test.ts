@@ -65,7 +65,9 @@ test('a title that goes away or comes between two parts moves no line from one t
   const first = titles.map((title) => make({ title, text })!.split('\n').filter((l) => l.startsWith('| ')))
   assert.deepEqual(first[1], first[0])
   assert.deepEqual(first[2], first[0])
-  for (const title of titles) assert.ok(make({ title, text })!.length <= 20_000)
+  // Another person of a name that looks the same joins meanwhile, or leaves: the sender gets a short id, up to a whole one
+  for (const short of ['abcd', 'a'.repeat(22)]) assert.deepEqual(make({ title: null, text }, { ...ana, short })!.split('\n').filter((l) => l.startsWith('| ')), first[0])
+  for (const title of titles) for (const short of [null, 'a'.repeat(22)]) assert.ok(make({ title, text }, { ...ana, short })!.length <= 20_000)
 })
 
 test('invisible characters are marked in the title, the team and the text', () => {

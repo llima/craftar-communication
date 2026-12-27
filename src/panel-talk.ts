@@ -2,7 +2,7 @@
 
 import { above, h, placeIn, type Kid, type Node_ } from './dom'
 import { asks } from './panel-cards'
-import { AGAIN, agents, choosesAgent, forget, forgetAgents, hold, inPlace, lines, long, textOf, texts } from './panel-hand'
+import { AGAIN, agents, choosesAgent, forget, forgetAgents, hold, inPlace, lines, long, ofDraft, ofLeaving, textOf, texts } from './panel-hand'
 import type { Choice, Choices, Did, Talk } from './requests'
 import { line, note, quiet, sec, time, turn, who, type Tab, type Ui } from './ui'
 import type { DraftView, LeavingView } from './view'
@@ -118,7 +118,7 @@ async function readTalk(ui: Ui, o: Open, older: 0 | 1): Promise<void> {
     const [choices] = await Promise.all([
       choice ? ui.ask<Choices>('cc.projects', { conversation: o.id }).catch(() => null) : null,
       hold(ui, o.tab, {
-        drafts: inTeam ? [...talk.drafts.map((d) => d.id), ...talk.leaving.filter((l) => l.stuck !== null).map((l) => l.id)] : [],
+        drafts: inTeam ? talk.drafts.map((d) => d.id) : [], leaving: inTeam ? talk.leaving.filter((l) => l.stuck !== null).map((l) => l.id) : [],
         messages: items.filter((i) => i.closed === null).map((i) => i.id), hand: [...new Set(hand)],
       }),
     ])
@@ -231,7 +231,7 @@ function message(ui: Ui, o: Open, t: Talk, i: Item, choice: boolean, here: boole
     ui.said(at, hand?.failed),
     listed && long.has(i.id) && i.counts !== null && h('p', { class: 'm', key: 'long' }, `${lines(i.counts.lines)}. Scroll to the end to hand over.`),
     ...(here ? pick(ui, o, t) : []),
-    ...(listed ? agents(ui, i.id, at, () => { o.handing = null; ui.redraw() }) : []),
+    ...(listed ? agents(ui, i.id, at, t.told, () => { o.handing = null; ui.redraw() }) : []),
     hand !== null && asks(ui, 'Set aside, without handing over', { at, name: 'cc.aside', input: { id: i.id }, target: i.id, kind: 'lk', then: (did) => { if (did.ok && o.handing === i.id) { o.handing = null; ui.redraw() } } }),
     inTeam && hand === null && !listed && !choice && i.canHand && t.project !== null && line(turn('Hand over again', () => { o.handing = i.id; ui.redraw(); void talkRead(ui) })))
 }
@@ -300,7 +300,7 @@ function confirm(ui: Ui, o: Open, t: Talk, i: Item): Node_ {
 
 function draftCard(ui: Ui, d: DraftView, kind: string, head: Kid[]): Node_ {
   const at = 'draft ' + d.id
-  const t = texts.get(d.id)
+  const t = texts.get(ofDraft(d.id))
   const edit = edits.get(d.id)
   let sent: string | null = null
   const why = d.why !== null && note(d.why, true, 'why')
@@ -313,7 +313,7 @@ function draftCard(ui: Ui, d: DraftView, kind: string, head: Kid[]): Node_ {
         if (edit.text === sent) edits.set(d.id, { text: did.marked, fresh: edit.fresh + 1 })
         else ui.say(at, null)
       }
-      forget(ui, d.id)(did)
+      forget(ui, ofDraft(d.id))(did)
       ui.redraw()
     },
   })
@@ -325,10 +325,10 @@ function draftCard(ui: Ui, d: DraftView, kind: string, head: Kid[]): Node_ {
       ui.said(at),
       h('div', { class: 'fr', key: 'edit' }, send(() => edit.text, field, `edit ${t?.press} ${edit.fresh}`), turn('Cancel', () => { edits.delete(d.id); ui.say(at, null) })))
   }
-  return h('div', { class: kind, key: at }, ...head, textOf(d.id),
-    long.has(d.id) && h('p', { class: 'm', key: 'long' }, `${lines(d.counts.lines)}. Scroll to the end to send.`),
+  return h('div', { class: kind, key: at }, ...head, textOf(ofDraft(d.id)),
+    long.has(ofDraft(d.id)) && h('p', { class: 'm', key: 'long' }, `${lines(d.counts.lines)}. Scroll to the end to send.`),
     why, ui.said(at),
-    line(send(() => null, 'text ' + d.id, `send ${t?.press}`),
+    line(send(() => null, 'text ' + ofDraft(d.id), `send ${t?.press}`),
       t !== undefined && turn('Edit', () => { edits.set(d.id, { text: t.edit, fresh: 0 }); ui.say(at, null) }),
       asks(ui, 'Discard', { at, name: 'cc.discard', input: { id: d.id }, target: d.id })))
 }
@@ -353,7 +353,7 @@ function leaving(ui: Ui, l: LeavingView): Node_ {
 function stopping(ui: Ui, l: LeavingView): Node_ {
   const at = 'leaving ' + l.id
   return h('div', { class: 'card', key: at },
-    h('div', { class: 't' }, h('b', {}, `To ${who(l.to)}`)), l.title !== null && quiet(l.title), textOf(l.id),
+    h('div', { class: 't' }, h('b', {}, `To ${who(l.to)}`)), l.title !== null && quiet(l.title), textOf(ofLeaving(l.id)),
     l.stuck !== null && note(l.stuck, true, 'stuck'), ui.said(at),
     line(asks(ui, 'Stop trying', { at, name: 'cc.stop', input: { id: l.id }, target: l.id })))
 }

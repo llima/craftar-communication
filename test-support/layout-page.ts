@@ -27,7 +27,7 @@ if (view.screen === 'team' && view.team === null) view.team = FRAMES.team.view.t
 const kind = (code: string) => (/CREATE/.test(code) ? 'team' : /MACHINE/.test(code) ? 'machine' : /RECOVER/.test(code) ? 'owner' : /INVITE/.test(code) ? 'invite' : null)
 const answers: Record<string, (i: any) => unknown> = {
   'cc.view': () => view,
-  'cc.text': (i) => { const body = f.text ?? (i.id === 'm2' ? ANSWER : undefined) ?? 'Hi Ben, which status does the API return for an unpaid invoice older than 30 days?'; return { body, edit: body, counts: { lines: 1, characters: 9, bytes: 9 }, runs: f.runs ?? 0, press: 'h' } },
+  'cc.text': (i) => { const body = f.text ?? (i.id === 'm2' ? ANSWER : undefined) ?? (i.kind === 'draft' && i.id === 'd1' ? 'Thanks. Is due_since in UTC, or in the time zone of the shop?' : undefined) ?? 'Hi Ben, which status does the API return for an unpaid invoice older than 30 days?'; return { body, edit: body, counts: { lines: 1, characters: 9, bytes: 9 }, runs: f.runs ?? 0, press: 'h' } },
   'cc.rows': () => f.rows ?? { project: null, rows: [], chosen: null, gone: null, cut: false },
   'cc.projects': () => ({ projects: [], now: null, held: false, cut: false }),
   'cc.talks': () => ({ rows: [], more: 0 }),

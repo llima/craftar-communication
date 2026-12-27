@@ -5,7 +5,7 @@
 //
 // A text is in one place. Where a stop or a failed write left it in two, the later one counts, and nothing leaves before that.
 
-import { checkText, checkTitle, isCurrent, randomBytes, readMessage, Refused, sealMessage, signKey, fromB64, TITLE_CHARS, toB64 } from '../protocol/index'
+import { checkText, checkTitle, isCurrent, randomBytes, readMessage, sealMessage, signKey, fromB64, TITLE_CHARS, toB64 } from '../protocol/index'
 import type { ErrorCode, LogState, Signed } from '../protocol/index'
 import type { TeamClock } from './clock'
 import { ServiceError, type Connection } from './connection'
@@ -40,11 +40,13 @@ type Fails = { since: number; long: boolean }
 /** `wire`: the bytes that go again. `next`: its id as a draft, once it was tried. `unconfirmed`: another message holds its id, and nothing sends it again. `lost`: it was sent, and the service lost it: only a press sends it again. `asks`: whether that other message is this one was not answered yet. */
 type Kept = Leaving & { fails?: Fails; wire: Signed | null; next: string | null; unconfirmed: boolean; asks?: boolean; lost?: boolean; /** The person stopped it: the message that has its id is this one */ stopped?: true }
 type Returned = { id: string; why: Why; code: ErrorCode | null; until: string | null }
-type Asked = { conversation: string; origin: Origin; at: number }
+/** `messages`: those that this agent wrote there, without another in between. Absent in what an earlier version kept. */
+type Asked = { conversation: string; origin: Origin; at: number; messages?: string[] }
 
 /** Worth the same bytes again, later */
 const LATER: readonly ServiceError['code'][] = ['lost', 'restoring', 'removed', 'team_deleted']
 const ORIGINS = 500
+const QUESTIONS = 50
 const UNCONFIRMED = { why: 'unconfirmed', code: 'id_conflict', until: null } as const
 const NOT_DELIVERED = { why: 'not_delivered', code: null, until: null } as const
 const NOWHERE: Origin = { terminal: null, agent: null, session: null, tab: null, workspace: null }
@@ -287,8 +289,17 @@ export class Outbox {
     return this.table.all().sort((a, b) => a.pressedAt - b.pressedAt)
   }
 
-  private async asked(a: Asked): Promise<void> {
-    await this.origins.put(a.conversation, a)
+  /** Of one message sent from this computer. `null`: another agent wrote there since, or nobody knows. */
+  asker(conversation: string, message: string): Origin | null {
+    const a = this.origins.get(conversation)
+    return a?.messages?.includes(message) ? a.origin : null
+  }
+
+  private async asked(a: Asked, message: string): Promise<void> {
+    const last = this.origins.get(a.conversation)
+    const same = last !== null && last.origin?.terminal === a.origin.terminal && last.origin.agent === a.origin.agent && last.origin.session === a.origin.session
+    const before = same ? (last.messages ?? []).filter((id) => id !== message) : []
+    await this.origins.put(a.conversation, { ...a, messages: [...before, message].slice(-QUESTIONS) })
     const old = this.origins.all().sort((x, y) => y.at - x.at).slice(ORIGINS)
     for (const { conversation } of old) await this.origins.remove(conversation)
   }
@@ -437,7 +448,7 @@ export class Outbox {
       const taken = await this.moves.run(async () => {
         if (!this.stands(l)) return false
         await this.table.put(l.id, tried)
-        await this.asked({ conversation: l.conversation, origin: l.origin, at: l.pressedAt }).catch(() => {})
+        await this.asked({ conversation: l.conversation, origin: l.origin, at: l.pressedAt }, l.id).catch(() => {})
         return true
       })
       if (!taken) return 'done'

@@ -2,7 +2,7 @@
 //
 // The service only stores and orders it. Nothing it says of who belongs is believed without the signed record.
 
-import { applyRecord, boxKey, fromB64, keyCheck, openEpoch, readRecord, Refused, toB64 } from '../protocol/index'
+import { applyRecord, boxKey, fromB64, openEpoch, readRecord, Refused, toB64 } from '../protocol/index'
 import type { Bytes, Epoch, ErrorCode, LogRecord, LogState, SignedRecord, Wrap } from '../protocol/index'
 import type { TeamClock } from './clock'
 import { ServiceError, type Connection, type Hello } from './connection'

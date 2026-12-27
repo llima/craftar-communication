@@ -253,8 +253,8 @@ export class Mail {
     }
     if (redo.from !== null) {
       const a = await this.ask({ type: 'sync', after: redo.from }, 'events')
-      // One that left the disk may still have its project here
-      for (const e of a.events) if (e.kind === 'deleted' && (this.local(e.id) || this.talks.has(e.id))) await this.deleted(e.id)
+      // One that left the disk may still have its project here, a delivery or a draft of an answer
+      for (const e of a.events) if (e.kind === 'deleted' && (this.local(e.id) || this.talks.has(e.id) || this.outlives().has(e.id))) await this.deleted(e.id)
       if (a.upTo < redo.to && (!a.more || a.upTo <= redo.from)) throw new ServiceError('internal')
       return done({ ...redo, from: a.upTo >= redo.to ? null : a.upTo })
     }
@@ -597,11 +597,13 @@ export class Mail {
       const failed: unknown[] = []
       // One whose erasing was cut is still here
       const old = [...this.store.messages.newest(), ...this.fetched.values()].filter((k) => this.isGone(k.id) || this.expired(k.receivedAt))
+      // One that left the disk, and is known here only by what is of it
+      const rest = [...this.outlives()].filter(([id, at]) => !this.local(id) && this.over(id, at)).map(([id]) => ({ id }))
       const here = new Map<string, Kept[]>()
       for (const k of this.held()) if (!this.expired(k.receivedAt)) here.set(k.conversation, [...(here.get(k.conversation) ?? []), k])
       // Before they go, each record once and not once for each message
       await this.talks.sweep((id, at) => this.over(id, at), (c) => here.get(c) ?? []).catch((e) => failed.push(e))
-      for (const { id } of old) await this.erase(id).catch((e) => failed.push(e))
+      for (const { id } of [...old, ...rest]) await this.erase(id).catch((e) => failed.push(e))
       // What the disk refused at a press or at a reading: it stays while its newest delivery is unread, and not after it was read
       for (const k of this.store.messages.newest()) {
         const d = this.deliveries.of(k.id)
@@ -627,6 +629,15 @@ export class Mail {
       await this.commit()
       if (failed.length) throw failed[0]
     })
+  }
+
+  /** The messages that a delivery or a draft of an answer names, and when the service received each, or else a later moment */
+  private outlives(): Map<string, string> {
+    const all = new Map<string, string>()
+    const put = (id: string, at: string | null | undefined, late: number) => all.set(id, at ?? all.get(id) ?? this.talks.at(id) ?? new Date(late).toISOString())
+    for (const d of this.drafts.all()) if (d.inReplyTo !== null) put(d.inReplyTo, null, d.at)
+    for (const d of this.deliveries.all()) put(d.message, d.received, d.at)
+    return all
   }
 
   // What is held

@@ -176,6 +176,20 @@ test('a deletion made while this computer was off takes the project of a message
   assert.deepEqual([p.talks.project(m.conversation), p.store.table('projects').all()], [null, []])
 })
 
+test('a deletion made while this computer was off takes what an agent had of a message that is known by nothing else', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const m = await write(t, ben, ana.person)
+  await p.mail.event(s.message(m) as never)
+  await p.deliveries.make({ message: m.id, terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'COORDINATOR', where: 'acme-shop \u00b7 main', title: null })
+  await p.store.messages.remove(m.id)
+  s.event({ kind: 'deleted', id: m.id })
+  const r = await restored(a, s.next() - 1)
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual(p.deliveries.all(), [])
+})
+
 test('that reading obeys the deletions alone: nothing is told, kept or acknowledged by it', async () => {
   const a = await acme()
   const { p, s, t, ana, ben } = a
@@ -1259,7 +1273,7 @@ test('what the history showed here once is not new after a restore, though the d
 for (const how of ['event', 'history'] as const) for (const left of [false, true]) test(`one that the service has again is no longer said to be not delivered: by ${how}, ${left ? 'not on this disk' : 'held here'}`, async () => {
   const a = await acme()
   const { p, s } = a
-  const { id, r } = await lostOne(a)
+  const { id } = await lostOne(a)
   const wire = p.store.messages.get(id)!.wire
   if (left) await p.store.messages.remove(id)
   const e = s.message({ id, wire } as never)
@@ -1370,8 +1384,10 @@ test('a text leaves its room only once it is said on the disk that it was lost, 
   const put = marks.put.bind(marks)
   let fails = true
   marks.put = async (x) => { if (fails && p.store.table('outbox').all().length) throw new StoreFailed(); return put(x) }
+  // Until it failed and waits to go on
+  const waits = async () => { for (let n = 0; n < 1_000 && !p.timers.length; n++) await soon(2) }
   await p.connect(r.incarnation)
-  await soon(30)
+  await waits()
   const [{ id: first }, more] = p.store.table<{ id: string }>('outbox').all()
   const other = ids.find((id) => id !== first) as string
   assert.equal(more, undefined)
@@ -1382,10 +1398,10 @@ test('a text leaves its room only once it is said on the disk that it was lost, 
   const real = mail.notDelivered
   mail.notDelivered = async (id) => { if (id === other) throw new StoreFailed(); return real(id) }
   p.timers.splice(0).forEach((run) => run())
-  await soon(30)
+  await waits()
   assert.deepEqual(back(p).map(([x]) => x), [first])
   await p.outbox.discard(first)
-  const q = await p.again()
+  const q = await p.again({ data: new Map(p.data) })
   await q.connect(r.incarnation)
   await over(q)
   assert.deepEqual(back(q).map(([x]) => x), [other])

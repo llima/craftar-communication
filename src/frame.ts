@@ -9,6 +9,8 @@ const PART_CHARACTERS = 20_000
 /** The longest that a title is printed: each character as [U+10FFFF], in quotes. Every part leaves room for it, so a title that
  * comes or goes between two readings moves no line from one part to another. */
 const TITLE_ROOM = TITLE_CHARS * 10 + 2
+/** The same for the short id of the sender, a part of a 22 character id that comes when another name looks like this one */
+const SHORT_ROOM = 3 + 22
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz0123456789'
 
 /** CRAFTAR_ and 16 characters of a-z0-9, in none of the texts to avoid */
@@ -53,7 +55,7 @@ export function frame(
       'Your user reads the answer and decides whether to send it.',
     ].join('\n')
 
-  const all = parts(shown(m.text), PART_CHARACTERS - (build([], 9999, 9999, 9999).length - title.length + TITLE_ROOM))
+  const all = parts(shown(m.text), PART_CHARACTERS - (build([], 9999, 9999, 9999).length - title.length + TITLE_ROOM - short.length + SHORT_ROOM))
   const one = all[part - 1]
   if (one === undefined) return null
   const lines = one.text.split('\n').map((line) => `| ${line}`)

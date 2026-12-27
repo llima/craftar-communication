@@ -278,7 +278,6 @@ export function limitOf(p: Plugin, act: Act, target: string | null): string | nu
 // Conversations
 
 const iso = (ms: number) => new Date(ms).toISOString()
-const isToday = (at: string, now: number) => new Date(at).toDateString() === new Date(now).toDateString()
 
 /** What waits for *Send*, the oldest first: the drafts, and the texts that came back */
 export function draftsOf(p: Plugin): Draft[] {

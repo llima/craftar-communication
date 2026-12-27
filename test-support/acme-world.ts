@@ -177,10 +177,10 @@ export async function chooses(w: Orca, conversation: string, project = 'w:w1') {
 }
 export async function hands(w: Orca, message: string, row?: Row) {
   const p = w.plugin
-  const { conversation } = p.mail.item(message)!
+  const { conversation, receivedAt } = p.mail.item(message)!
   if (!p.talks.project(conversation)) await chooses(w, conversation, row?.workspace.project.id)
   return handOver({
-    message, conversation, title: await p.mail.titleOf(message), row: row ?? (await p.rows()).rows[0], deliveries: p.deliveries, program: p.setup.program(),
+    message, conversation, received: receivedAt, title: await p.mail.titleOf(message), row: row ?? (await p.rows()).rows[0], deliveries: p.deliveries, program: p.setup.program(),
     there: () => p.mail.item(message) !== null, send: (f) => p.run(f),
   })
 }

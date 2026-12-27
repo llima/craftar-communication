@@ -538,7 +538,7 @@ test('read again for 24 hours after the first reading, answered for 7 days', asy
 const TABLE: [string, string | null, Live, 'goes on' | 'unsure' | 'closed' | 'changed', string | null][] = [
   ['no answer', 's1', { answered: false }, 'unsure', 's1'],
   ['the terminal is not open', 's1', { answered: true, open: false, agent: null, session: null }, 'closed', 's1'],
-  ['another agent kind', 's1', { ...HERE, agent: 'codex' } as Live, 'changed', 's1'],
+  ['another agent kind', 's1', { ...HERE, agent: 'codex' } as Live, 'closed', 's1'],
   ['no session recorded, one now', null, HERE, 'goes on', 's1'],
   ['no session recorded, none now', null, { ...HERE, session: null } as Live, 'goes on', null],
   ['the recorded session', 's1', HERE, 'goes on', 's1'],

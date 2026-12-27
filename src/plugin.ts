@@ -26,7 +26,7 @@ import { Recovery } from './recovery'
 import { Restorer } from './restore'
 import { Setup, type Parts as SetupParts } from './setup'
 import { item, Notices } from './status'
-import { addresses, shown } from './shown-text'
+import { addresses, alike, shown } from './shown-text'
 import { Talks, projectName } from './talks'
 import { Store } from './store'
 import { Team, type Gone } from './team'
@@ -538,11 +538,11 @@ export class Plugin {
     return shown(projectName((this.projects.find((x) => x.id === id) ?? this.talks.all().find((x) => x.id === id))?.name ?? name)).trim()
   }
 
-  /** Its folder on this computer, only when another project shows the same name. `null` too when Orca does not name it now. `more`: those that only drafts name. */
+  /** Its folder on this computer, only when another project's name reads the same. `null` too when Orca does not name it now. `more`: those that only drafts name. */
   folderOf(project: Project, more: Project[] = []): string | null {
     const its = this.projects.find((x) => x.id === project.id)
     const name = this.nameOf(project)
-    const same = (x: Project) => x.id !== project.id && this.nameOf(x) === name
+    const same = (x: Project) => x.id !== project.id && alike(this.nameOf(x), name)
     return its && [...this.projects, ...this.talks.all(), ...more].some(same) ? shown(this.setup.fromHome(its.folder)) : null
   }
 

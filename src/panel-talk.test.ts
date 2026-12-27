@@ -26,10 +26,10 @@ const draft = (o: Partial<DraftView> = {}): DraftView => ({
   id: 'd1', to: person('Ben'), counts: { lines: 1, characters: 60, bytes: 60 }, why: null, canSend: true, until: null, agent: 'COORDINATOR', place: 'main', at: today(10, 44), ...o,
 })
 const agent = (o: Partial<RowView> = {}): RowView => ({ terminal: 't1', name: 'COORDINATOR', where: 'main', state: 'idle', since: null, coordinator: true, off: null, press: 'p ' + (o.terminal ?? 't1'), ...o })
-const listed = (rows: RowView[], o: Partial<Rows> = {}): Rows => ({ project: 'acme-shop', rows, chosen: null, gone: null, cut: false, ...o })
+const listed = (rows: RowView[], o: Partial<Rows> = {}): Rows => ({ project: 'acme-shop', title: T, rows, chosen: null, gone: null, cut: false, ...o })
 const choice = (name: string, agents: number, o: Partial<Choice> = {}): Choice => ({ id: 'id ' + name, name, folder: null, agents, press: 'c ' + name, ...o })
 const choices = (projects: Choice[], o: Partial<Choices> = {}): Choices => ({ projects, now: null, held: false, cut: false, ...o })
-const talkOf = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: T, person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items, ...o })
+const talkOf = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: T, told: o.title === undefined ? T : o.title, person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items, ...o })
 const TOP = `Back to History${T}acme-shop \u00b7 with Ben`
 const MINE = `You10:20${Q}Written by your agent COORDINATOR, sent by you \u00b7 answeredDelete for both`
 
@@ -57,7 +57,7 @@ beforeEach(async () => {
   await w.tab('Projects')
   await w.show({}, { screen: 'closed', team: null, projects: null })
   press_ = () => ({ ok: true })
-  Object.assign(w, { asked: [], texts: { m1: Q, m2: A, m3: 'Older', d1: D }, rows: {}, choices: null, runs: 0 })
+  Object.assign(w, { asked: [], texts: { m1: Q, m2: A, m3: 'Older', d1: D }, rows: {}, choices: null, stuck: [], runs: 0 })
   w.answer = (name, i) => (name === 'cc.history' ? { items: [sent({ title: 'list' })], before: null, say: null, here: false } : name === 'cc.conversation' ? talk : name === 'cc.changes' ? { items: [], before: null } : press_(name, i))
 })
 
@@ -571,6 +571,39 @@ test('opened from the list: older messages come at the start of the page, and no
     assert.equal(w.asked.length, all, String(middle))
     t.mock.timers.reset()
   }
+})
+
+test('a message that the service lost, and its draft of the same id: it can be sent again', async () => {
+  await open(talkOf([asked({ state: 'not delivered' })], { drafts: [draft({ id: 'm1' })] }))
+  await w.click('Send')
+  assert.deepEqual(w.of('cc.send'), [{ draft: 'm1', press: 't ' + Q, text: null }])
+})
+
+test('after Stop trying its text is a draft again, on the same page, with its own press', async () => {
+  w.texts.l1 = D
+  w.stuck = ['l1']
+  await open(talkOf([asked()], { leaving: [{ id: 'l1', to: person('Ben'), title: T, pressedAt: today(10, 51), canCancel: false, stuck: 'Not taken.' }] }))
+  press_ = () => {
+    w.stuck = []
+    talk = talkOf([asked()], { drafts: [draft({ id: 'l1' })] })
+    return { ok: true }
+  }
+  await w.click('Stop trying')
+  await settle()
+  await w.click('Send')
+  assert.deepEqual(w.of('cc.send'), [{ draft: 'l1', press: 't ' + D, text: null }])
+})
+
+test('nothing is handed over while the title on the page is not the one that the agent would read', async () => {
+  w.rows.m2 = listed([agent()], { title: null })
+  await open(talkOf([waits()]))
+  assert.ok(w.buttons().includes('-Hand over'))
+  await now(talkOf([waits()], { title: null }))
+  await w.click('Hand over to COORDINATOR in main')
+  assert.equal(w.of('cc.hand').length, 1)
+  // That of a draft is only on the page
+  await now(talkOf([waits()], { title: 'Of a draft', told: null }))
+  assert.ok(w.buttons().includes('Hand over'))
 })
 
 test('out of the team it is only read', async () => {

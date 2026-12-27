@@ -7,7 +7,7 @@ type Item = Talk['items'][number]
 const item = (o: Partial<Item> = {}): Item => ({
   id: 'm1', mine: true, from: person('Ana'), at: '2026-01-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'del m1', state: 'sent', by: null, waits: null, hand: null, ...o,
 })
-const talk = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: 'one', person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items, ...o })
+const talk = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: 'one', told: 'one', person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items, ...o })
 let list: { items: unknown[]; before: number | null; say: string | null; here: boolean }
 let talks: (i: any) => Talk
 const nothing = { items: [], before: null, say: null, here: false }
@@ -102,7 +102,7 @@ test('one conversation: who wrote what, who read it, and handing over again', as
   await w.click('one')
   assert.equal(w.words(), 'Back to Historyoneacme-shop \u00b7 with BenYou24 Jan, 10:42AskSent by you \u00b7 sentDelete for bothBen24 Jan, 10:44FineRead by your agent COORDINATOR, in acme-api \u00b7 24 Jan, 10:45Hand over againChange project')
   assert.deepEqual(w.place().all.filter((e) => e.className.startsWith('card')).map((e) => e.className), ['card me', 'card'])
-  w.rows.m2 = { project: 'acme-shop', rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
+  w.rows.m2 = { project: 'acme-shop', title: 'one', rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
   await w.click('Hand over again')
   await w.click('Hand over to COORDINATOR in acme-api')
   assert.deepEqual(w.of('cc.hand'), [{ message: 'm2', terminal: 't1', press: 'p1' }])
@@ -268,7 +268,7 @@ test('a search that finds little walks the history with a pause, not all at once
 test('handing over again, once done, closes its list', async () => {
   list = { ...nothing, items: [sent()] }
   talks = () => talk([item({ id: 'm2', mine: false, canHand: true, press: null })])
-  w.rows.m2 = { project: 'acme-shop', rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
+  w.rows.m2 = { project: 'acme-shop', title: 'one', rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
   await w.tab('History')
   await w.click('one')
   await w.click('Hand over again')
@@ -358,7 +358,7 @@ test('a text that comes after the team was left is not kept', async () => {
   const { hold, handLeft, texts } = await import('./panel-hand')
   let late: (v: unknown) => void = () => {}
   const ui = { view: w.view, ask: () => new Promise((r) => { late = r }), redraw() {} } as any
-  const held = hold(ui, 'History', { drafts: [], messages: ['late'], hand: [] })
+  const held = hold(ui, 'History', { drafts: [], leaving: [], messages: ['late'], hand: [] })
   handLeft()
   late({ body: 'x' })
   await held

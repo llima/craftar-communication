@@ -298,7 +298,7 @@ test('after an id conflict nothing is sent again, also after a restart, and it i
 })
 
 test('while the service is restored, answers internal, or this computer is out: it waits, and nothing is lost', async () => {
-  const { t, ana, ben, s, p } = await acme()
+  const { ben, s, p } = await acme()
   for (const code of ['internal', 'restoring', 'removed'] as const) {
     refuse(s, code)
     const d = await press(p, ben.person, code)

@@ -1537,7 +1537,7 @@ test('a message goes only to an agent of its conversation\u2019s project, though
   const a = await acme()
   const w = await shops(a, [SHOP, { ...SHOP, id: 'w2', projectId: 'b' }, { ...SHOP, id: 'w3', name: 'pay' }])
   const m = await came(a, w)
-  assert.deepEqual(await rowsOf(w, m.id), { project: null, rows: [], chosen: null, gone: null, cut: false })
+  assert.deepEqual(await rowsOf(w, m.id), { project: null, title: 'q', rows: [], chosen: null, gone: null, cut: false })
   await chooses(w, m.conversation, 'p:b')
   const other = (await rowsOf(w, m.id)).rows
   assert.deepEqual(other.map((r) => [r.terminal, r.where]), [['term_2', 'main']])
@@ -1560,6 +1560,8 @@ test('a message goes only to an agent of its conversation\u2019s project, though
   assert.deepEqual(await handTo(w, m.id, 'term_3', rows[1].press), { ok: true })
   const d = w.plugin.deliveries.of(m.id)!
   assert.deepEqual([d.place, d.project, d.conversation], ['pay', 'p:a', m.conversation])
+  assert.ok(d.received)
+  assert.equal(d.received, w.plugin.mail.item(m.id)!.receivedAt)
 })
 
 test('a conversation with no project hands nothing over, and a press of before the change neither', async () => {
@@ -1609,7 +1611,7 @@ test('a project is renamed, then leaves Orca: its conversations keep it, with it
   await rowsOf(w, m.id)
   assert.equal((await rowsOf(w, m.id)).project, 'acme-store')
   w.orca.fails = true
-  assert.deepEqual(await rowsOf(w, m.id), { project: 'acme-store', rows: [], chosen: null, gone: null, cut: true })
+  assert.deepEqual(await rowsOf(w, m.id), { project: 'acme-store', title: 'q', rows: [], chosen: null, gone: null, cut: true })
   assert.deepEqual((await choices(w, m.conversation)).projects.map((x) => x.id), ['p:b'], 'a list that failed takes none away')
   Object.assign(w.orca, { fails: false, cut: true, spaces: [{ ...BILLING, id: 'w9', projectId: 'z', project: 'acme-docs' }] })
   const short = await choices(w, m.conversation)
@@ -1674,6 +1676,15 @@ test('another project: the agents that had the message can not read or answer it
   await quiet()
   const count = () => [sentTo(w).length, a.s.count('send'), a.s.count('delete'), a.s.count('append'), w.plugin.drafts.all().length, w.plugin.store.table('deliveries').all().length]
   const before = count()
+  // Opened, listed and asked about, and then changed
+  await asks(w, 'cc.view', {})
+  await asks(w, 'cc.talks', { project: 'p:a' })
+  for (const m of [read, unread]) {
+    await asks(w, 'cc.conversation', { id: m.conversation, count: 50, older: 1 })
+    await asks(w, 'cc.projects', { conversation: m.conversation })
+  }
+  await quiet()
+  assert.deepEqual(count(), before)
   for (const m of [read, unread]) await chooses(w, m.conversation, 'p:b')
   await quiet()
   assert.deepEqual(count(), before)

@@ -48,7 +48,7 @@ const counts = (text = Q): Counts => ({ lines: text.split('\n').length, characte
 const draft = (o: Partial<DraftView> = {}): DraftView => ({ id: 'd1', to: P('Ben'), counts: counts(), why: null, canSend: true, until: null, agent: 'COORDINATOR', place: 'main', at: at(10, 44), ...o })
 const hand = (o: Partial<HandView> = {}): HandView => ({ orphan: null, alike: null, failed: null, ...o })
 const agent = (where: string, o: Partial<RowView> = {}): RowView => ({ terminal: 't ' + where + (o.state ?? ''), name: 'COORDINATOR', where, state: 'idle', since: null, coordinator: true, off: null, press: 'p', ...o })
-const list = (...rows: RowView[]): Rows => ({ project: 'acme-shop', rows, chosen: null, gone: null, cut: false })
+const list = (...rows: RowView[]): Rows => ({ project: 'acme-shop', title: T, rows, chosen: null, gone: null, cut: false })
 const sent = (id: string, o: Partial<Sent> = {}): Sent => ({ conversation: id, person: P('Ben'), title: T, state: 'delivered', at: at(10, 42), ...o })
 const found = (id: string, o: Partial<Sent> = {}): FoundView => ({ ...sent(id, o), id, receivedAt: at(10, 42), event: 1 })
 const notice = (kind: NoticeKind, text: string, o: Partial<Notice> = {}): Notice => ({ id: kind, kind, title: null, text, more: null, act: null, press: null, code: null, ...o })
@@ -76,7 +76,7 @@ const FOUND: NonNullable<Frame['history']> = {
   before: null, say: null,
 }
 const item = (o: Partial<Talk['items'][number]> = {}): Talk['items'][number] => ({ id: 'm1', mine: true, from: P('Ana'), at: day(12, 24), counts: counts(), closed: null, read: null, canHand: false, press: 'd', state: 'answered', by: null, waits: null, hand: null, ...o })
-const TALK: Talk = { title: T, person: P('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items: [item(), item({ id: 'm2', mine: false, from: P('Ben'), at: day(12, 24, 11), read: { by: 'COORDINATOR', place: 'acme-shop \u00b7 main', at: day(12, 24, 11) }, canHand: true, press: null })] }
+const TALK: Talk = { title: T, told: T, person: P('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items: [item(), item({ id: 'm2', mine: false, from: P('Ben'), at: day(12, 24, 11), read: { by: 'COORDINATOR', place: 'main', at: day(12, 24, 11) }, canHand: true, press: null })] }
 
 /** With what only that frame has */
 const shows = (f: Frame, ...has: string[]): Frame => ({ ...f, has })
@@ -184,7 +184,7 @@ export const FRAMES: Record<string, Frame> = {
   'conversation hand over again': shows(past([T, 'Hand over again'], { rows: list(agent('main'), agent('docs', { state: 'working' })) }), 'It reads after this turn.'),
   // The approved figures, by their numbers
   '74 the one that asked': shows(conversation([mine(), waits()], {}, { rows: { ...list(agent('main')), chosen: 't main' } }), 'It asked the question, in main', 'Change project'),
-  '75 which project': shows(conversation([waits()], { project: null, title: 'Colours of the new shop' }, { answers: choices(SHOP) }), 'Only you see it. Nothing is handed over yet.', 'no agent open'),
+  '75 which project': shows(conversation([waits()], { project: null, title: 'Colours of the new shop' }, { answers: choices(SHOP), text: 'Hi, which of the two colours did you choose for the new shop? The buttons need it.' }), 'Only you see it. Nothing is handed over yet.', 'no agent open'),
   '76 another agent': shows(conversation([mine(), waits()], {}, { rows: list(agent('main', { state: 'working' }), agent('main', { terminal: 't2', name: 'Buttons and colours' })) }), 'Hand over to an agent of acme-shop', 'Is it about another project?'),
   '77 a draft': shows(conversation([mine(), was()], { drafts: [draft()] }), 'Not sent yet', 'Read by your agent COORDINATOR, in main'),
   '80 not read yet': shows(conversation([mine(), theirs({ waits: { by: 'COORDINATOR', place: 'main', note: 'It reads after this turn.' } })]), 'has not read it yet.', 'Hand over again'),

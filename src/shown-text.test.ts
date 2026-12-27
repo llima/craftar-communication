@@ -840,21 +840,6 @@ test('parts never cuts inside a mark, pieces join to input, and each costs at mo
     return total
   }
   
-  // Helper to find where cuts fell in the original input
-  const findCutPositions = (input: string, pieces: { text: string; cut: boolean }[]): number[] => {
-    const positions: number[] = []
-    let pos = 0
-    for (let i = 0; i < pieces.length; i++) {
-      pos += pieces[i].text.length
-      if (i < pieces.length - 1 && pieces[i].cut) {
-        positions.push(pos)
-      } else if (i < pieces.length - 1) {
-        pos += 1 // newline between non-cut parts
-        positions.push(pos)
-      }
-    }
-    return positions
-  }
   
   for (const mark of marks) {
     for (let prefixLen = 0; prefixLen <= 120; prefixLen++) {

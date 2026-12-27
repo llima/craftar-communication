@@ -35,6 +35,8 @@ export const settle = (ms = 4) => new Promise((r) => setTimeout(r, ms))
 
 export const w = {
   page, asked: [] as [string, any][], copied: [] as string[], texts: {} as Record<string, string>, rows: {} as Record<string, Rows>, choices: null as Choices | null,
+  /** Texts of messages on their way: they have no press */
+  stuck: [] as string[],
   /** Long runs of spaces in every text */
   runs: 0,
   answer: (_: string, _input: any): unknown => ({ ok: true }),
@@ -67,8 +69,8 @@ export const w = {
 
 const request = async (name: string, input: any) => {
   if (name === 'cc.view') return structuredClone(w.view)
-  if (name === 'cc.text') return input.id in w.texts ? ({ body: w.texts[input.id], edit: w.texts[input.id], counts: { lines: 1, characters: 1, bytes: 1 }, runs: w.runs, press: 't ' + w.texts[input.id] } satisfies Text) : null
-  if (name === 'cc.rows') return w.rows[input.message] ?? { project: null, rows: [], chosen: null, gone: null, cut: false }
+  if (name === 'cc.text') return input.id in w.texts ? ({ body: w.texts[input.id], edit: w.texts[input.id], counts: { lines: 1, characters: 1, bytes: 1 }, runs: w.runs, press: input.kind === 'draft' && !w.stuck.includes(input.id) ? 't ' + w.texts[input.id] : null } satisfies Text) : null
+  if (name === 'cc.rows') return w.rows[input.message] ?? { project: null, title: null, rows: [], chosen: null, gone: null, cut: false }
   if (name === 'cc.projects') return structuredClone(w.choices ?? { projects: [], now: null, held: false, cut: false })
   w.asked.push([name, input])
   // As JSON, never the test's own object

@@ -16,6 +16,8 @@ function warned(result: unknown): string | null {
 type Press = {
   message: string
   conversation: string
+  /** When the service received the message */
+  received: string | null
   /** As it was on the screen */
   title: string | null
   row: Row
@@ -50,7 +52,7 @@ async function press(p: Press): Promise<Handed> {
   const before = p.deliveries.waiting(p.message)
   const d = await p.deliveries.make({
     message: p.message, terminal, agent, session, workspace: workspace.id, tab: title, where: workspace.name, title: titleMark(p.title),
-    place: workspace.alone, project: workspace.project.id, conversation: p.conversation,
+    place: workspace.alone, project: workspace.project.id, conversation: p.conversation, ...(p.received !== null && { received: p.received }),
   }, p.there)
   if (!d) return { state: 'failed', delivery: '', reason: null }
   const end = async (ok: boolean, reason: string | null): Promise<Handed> => {

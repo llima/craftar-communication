@@ -13,7 +13,7 @@ import type { Plugin } from './plugin'
 import { NOTICE, SAY, why, type During } from './sentences'
 import { addresses, markCharacters, shown } from './shown-text'
 import {
-  LIST, TOLD, called, changeView, conversationOf, countsOf, draftView, draftsOf, handView, leavingView, placeIn, gonePress, limitOf, proofId, proofs, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type ChangeView, type Counts, type DraftView, type HandView, type LeavingView, type Press, type FoundView, type SentState, type View, type Who,
+  LIST, TOLD, changeView, conversationOf, countsOf, draftView, draftsOf, handView, leavingView, placeIn, gonePress, limitOf, proofId, proofs, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type ChangeView, type Counts, type DraftView, type HandView, type LeavingView, type Press, type FoundView, type SentState, type View, type Who,
 } from './view'
 import { talkRows } from './view-projects'
 
@@ -28,11 +28,11 @@ export type RowView = {
 export type Choice = { id: string; name: string; folder: string | null; agents: number; press: Press }
 /** `now`: the one it has. `held`: an agent has a message of it, and can still read or answer it. */
 export type Choices = { projects: Choice[]; now: { name: string } | null; held: boolean; cut: boolean }
-/** `project`: the name of the conversation's. With none there are no rows. */
-export type Rows = { project: string | null; rows: RowView[]; chosen: string | null; gone: string | null; cut: boolean }
-/** `project`: its name. */
+/** `project`: the name of the conversation's. With none there are no rows. `title`: the one that these presses stand on. */
+export type Rows = { project: string | null; title: string | null; rows: RowView[]; chosen: string | null; gone: string | null; cut: boolean }
+/** `project`: its name. `told`: the title that an agent would read, which is not that of a draft. */
 export type Talk = {
-  title: string | null; person: Who | null; project: string | null; more: boolean; say: string | null
+  title: string | null; told: string | null; person: Who | null; project: string | null; more: boolean; say: string | null
   items: {
     id: string; mine: boolean; from: Who; at: string; counts: Counts | null; closed: string | null; canHand: boolean; press: Press | null; state: SentState
     /** Who wrote one of this person's, and where: only in another project than the conversation's */
@@ -202,7 +202,7 @@ export class Requests {
     const { rows, cut, on } = await (this.listing ??= this.list().finally(() => { this.listing = null }))
     const i = this.p.mail.item(message)
     // Only of a question that left from here: who answers chooses what they answer
-    const from = i?.inReplyTo ? this.p.outbox.origin(i.conversation) : null
+    const from = i?.inReplyTo ? this.p.outbox.asker(i.conversation, i.inReplyTo) : null
     const title = await this.p.mail.titleOf(message)
     const project = i && this.p.talks.project(i.conversation)
     const its = rows.filter((r) => r.workspace.project.id === project?.id)
@@ -215,7 +215,7 @@ export class Requests {
     }))).filter((r) => r !== null)
     const asked = from && rows.find((r) => r.terminal === from.terminal && r.agent === from.agent && r.session === from.session)
     const chosen = asked && all.find((r) => r.terminal === asked.terminal && r.off === null)
-    return { project: project ? this.p.nameOf(project) : null, rows: all, chosen: chosen?.terminal ?? null, gone: from && !asked && from.workspace ? shown(from.workspace.name) : null, cut }
+    return { project: project ? this.p.nameOf(project) : null, title: shownOr(title), rows: all, chosen: chosen?.terminal ?? null, gone: from && !asked && from.workspace ? shown(from.workspace.name) : null, cut }
   }
 
   /** The page asks for every message at once: Orca is asked one time */
@@ -253,7 +253,7 @@ export class Requests {
         return no(i && !mail.over(i.id, i.receivedAt) ? NOTICE.full : SAY.changed)
       }
       const handed = await handOver({
-        message, conversation, title, row, deliveries, program: this.p.setup.program(), there, send: (f) => this.p.run(f),
+        message, conversation, received: mail.item(message)?.receivedAt ?? null, title, row, deliveries, program: this.p.setup.program(), there, send: (f) => this.p.run(f),
       })
       // The agent that had it may have ended its reading in between, and then it stayed no more. Orca was told: when the disk refuses, the sweep does it
       if (deliveries.of(message)?.readAt === null && mail.item(message) !== null) await mail.stay(message).catch(() => {})
@@ -350,11 +350,14 @@ export class Requests {
     // One that begins a conversation is read by its own id
     const drafts = draftsOf(this.p).filter((d) => (conversationOf(this.p, d) ?? d.id) === id)
     const leaving = outbox.waiting().filter((l) => l.conversation === id)
+    const told = await mail.title(id)
+    // One that begins a conversation leaves with its own title, whatever else has that id
+    const begins = drafts.find((d) => conversationOf(this.p, d) === null)
     const project = this.p.projectOf(id) ?? drafts.find((d) => d.id === id)?.origin.workspace?.project ?? null
     const open = new Set(mail.toHand().map((i) => i.id))
     const other = last ? (last.mine ? last.to : last.from) : (drafts[0] ?? leaving[0])?.to
     return {
-      title: shownOr((await mail.title(id)) ?? drafts.find((d) => d.title !== null)?.title ?? null), person: other === undefined ? null : who(other), project: project && this.p.nameOf(project),
+      title: shownOr(begins?.title ?? told ?? drafts.find((d) => d.title !== null)?.title ?? null), told: shownOr(told), person: other === undefined ? null : who(other), project: project && this.p.nameOf(project),
       more: all.length > items.length || more, say,
       drafts: drafts.map((d) => draftView(this.p, state, who, d)), leaving: await Promise.all(leaving.map((l) => leavingView(this.p, who, l))),
       items: await Promise.all(items.map(async (i) => {

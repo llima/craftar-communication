@@ -131,10 +131,10 @@ test('the names of a project, a workspace and a tab stay on this computer, seale
   globalThis.fetch = (u, o) => (sent.push(String(u) + String(o?.body)), call(u, o))
   try {
     const a = await acme()
-    const [id, project, space, tab] = ['MARKER-id', 'MARKER-project', 'MARKER-space', 'MARKER-tab']
+    const [id, project, space, tab, folder] = ['MARKER-id', 'MARKER-project', 'MARKER-space', 'MARKER-tab', 'MARKER-folder']
     const MARK = [id, project, space, tab]
     const w = await member(a, 'Ben', { results: { 'workspace.list': (() => ({
-      workspaces: [{ id: 'w1', kind: 'worktree', name: space, project, projectId: id, path: '/acme', branch: null, hostId: 'local' }], truncated: false,
+      workspaces: [{ id: 'w1', kind: 'worktree', name: space, project, projectId: id, path: '/' + folder, branch: null, hostId: 'local' }], truncated: false,
     })) as unknown } })
     w.agents = [{ ...COORDINATOR, title: tab }]
     const p = w.plugin
@@ -160,6 +160,7 @@ test('the names of a project, a workspace and a tab stay on this computer, seale
     const names = ['drafts', 'deliveries', 'outbox', 'aside', 'origins', 'returned', 'talks', 'projects'] as const
     const opened = () => JSON.stringify([names.map((n) => p.store.table(n).all()), ['log', 'records', 'cursor', 'ids', 'refusals', 'notices'].map((n) => p.store.blob(n as 'log').get())])
     for (const mark of MARK) assert.ok(finds(opened(), mark), `${mark} is kept`)
+    assert.ok(!finds(opened(), folder), 'the folder is never kept')
     const files: string[] = []
     const walk = (at: string) => {
       for (const f of readdirSync(at)) {
@@ -174,7 +175,7 @@ test('the names of a project, a workspace and a tab stay on this computer, seale
       notifications: JSON.stringify(w.shown()), bar: JSON.stringify(w.host.callsOf('statusBar.update')), child: JSON.stringify([w.cli.calls(), w.cli.env()]),
       channel: JSON.stringify(told), files: files.join('\n'),
     }
-    for (const [where, text] of Object.entries(surfaces)) for (const mark of MARK) assert.ok(text.length > 2 && !finds(text, mark), `${mark} in ${where}`)
+    for (const [where, text] of Object.entries(surfaces)) for (const mark of [...MARK, folder]) assert.ok(text.length > 2 && !finds(text, mark), `${mark} in ${where}`)
 
     for (const i of own) await p.mail.remove(i.id)
     ;(a.g.service() as any).event({ kind: 'deleted', id: m.id })
