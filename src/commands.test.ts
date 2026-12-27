@@ -48,8 +48,8 @@ function memory<T>(): Table<T> {
 
 async function setup(everyone: Person[] = [ME, BEN], text = 'the question') {
   const message: Received = { id: 'm1', conversation: 'c1', from: 'ben0ben0', title: 'a title', text, at: '2026-01-01T00:00:00Z' }
-  const s = { team: 'acme' as string | null, message: message as Received | null, live: { answered: true, open: true, agent: 'claude', session: 's1' } as Live, read: 0 }
-  const book: Book = { teamName: () => s.team, people: () => everyone, received: async (id) => (id === 'm1' ? s.message : null) }
+  const s = { team: 'acme' as string | null, message: message as Received | null, live: { answered: true, open: true, agent: 'claude', session: 's1' } as Live, read: 0, project: null as string | null }
+  const book: Book = { teamName: () => s.team, people: () => everyone, received: async (id) => (id === 'm1' ? s.message : null), project: () => s.project }
   const table = memory<Draft>()
   const deliveries = new Deliveries(memory<Delivery>(), () => 0, async () => s.live, async () => void s.read++)
   const d = await deliveries.make({ message: 'm1', terminal: 't1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'acme', where: 'acme', title: titleMark('a title') })
@@ -334,4 +334,23 @@ test('a draft keeps the project it was written in, with no name longer than 200 
   await send('Ben')
   const cut = '\u{1F600}'.repeat(200)
   assert.deepEqual(table.all()[0].origin.workspace, { id: 'w1', name: cut, alone: cut, project: { id: 'p:1', name: cut } })
+})
+
+test('handed over in another project than the conversation has now: neither read nor answered, whichever moment it changed', async () => {
+  const { s, on, d } = await setup()
+  const at = (command: 'read' | 'reply') => answer({ v: 1, command, terminal: 't1', delivery: d.id, ...(command === 'reply' && { input: input('x') }) }, on)
+  assert.equal((await at('read')).exit, 0)
+  // One of the version before says no project: nobody chose one since
+  s.project = 'p:b'
+  for (const c of ['read', 'reply'] as const) assert.equal((await at(c)).text, SAY.not_yours)
+  // While the message is opened, and while the agent's own place is asked for
+  s.project = null
+  const open = () => { s.project = 'p:b'; return true }
+  assert.equal((await answer({ v: 1, command: 'read', terminal: 't1', delivery: d.id }, on, open)).text, SAY.not_yours)
+  s.project = null
+  const origin = async (): Promise<Origin> => { s.project = 'p:b'; return NOWHERE }
+  assert.equal((await answer({ v: 1, command: 'reply', terminal: 't1', delivery: d.id, input: input('x') }, { ...on, origin })).text, SAY.not_yours)
+  assert.deepEqual(on.drafts.all(), [])
+  const its = await on.deliveries.make({ message: 'm1', terminal: 't1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'acme', where: 'acme', title: null, project: 'p:b' })
+  assert.equal((await answer({ v: 1, command: 'read', terminal: 't1', delivery: its.id }, on)).exit, 0)
 })

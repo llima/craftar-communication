@@ -283,12 +283,14 @@ export class Requests {
       const to = projects.find((x) => x.id === project)
       if (!to) return no(cut ? SAY.orca : SAY.changed)
       const now = talks.project(conversation)
-      const here = mail.conversation(conversation)
-      if (this.p.team.gone() || !here.length || this.changing.has(conversation) || to.id === now?.id || pressOf('project', conversation, now?.id ?? null, to.id) !== press) throw new Stopped('changed')
+      if (this.p.team.gone() || !mail.conversation(conversation).length || this.changing.has(conversation) || to.id === now?.id || pressOf('project', conversation, now?.id ?? null, to.id) !== press) throw new Stopped('changed')
       this.changing.add(conversation)
       try {
         // Its old agents first: a stop in between leaves the message with nobody, never with one of another project
         await deliveries.move(conversation, this.messagesOf(conversation))
+        // Read again: the last one may have been deleted meanwhile
+        const here = mail.conversation(conversation)
+        if (!here.length) throw new Stopped('changed')
         await talks.choose(conversation, { id: to.id, name: to.name }, here)
       } finally {
         this.changing.delete(conversation)

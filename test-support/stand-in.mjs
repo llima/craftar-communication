@@ -80,7 +80,7 @@ async function start(home, sample, orca = null) {
     { id: 'ben0ben0', name: 'Ben', role: 'member', me: false, current: true },
   ]
   const message = { id: 'm1', conversation: 'c1', from: 'ben0ben0', title: 'The export of acme', text: SAMPLES[sample], at: '2026-01-01T00:00:00Z' }
-  const book = { teamName: () => 'acme', people: () => people, received: async (id) => (id === 'm1' ? message : null) }
+  const book = { teamName: () => 'acme', people: () => people, received: async (id) => (id === 'm1' ? message : null), project: () => 'p:1' }
   /** What Orca would answer about each terminal: open, with this agent, until told otherwise */
   const seen = new Map()
   const live = (terminal) => seen.get(terminal) ?? { answered: true, open: true, agent: 'claude', session: null }
@@ -98,7 +98,7 @@ async function start(home, sample, orca = null) {
   const hand = (terminal, send) => {
     const { agent, session } = live(terminal)
     const row = { terminal, workspace: { id: 'w1', name: 'acme', alone: 'acme', project: { id: 'p:1', name: 'acme' } }, title: 'acme', agent, session, state: 'idle', since: null, coordinator: true, showSince: false }
-    return handOver({ message: 'm1', title: null, row, deliveries, program, there: () => true, send })
+    return handOver({ message: 'm1', conversation: 'c1', title: null, row, deliveries, program, there: () => true, send })
   }
   return { setup, rule: ready.rule, node: ready.node, program, drafts, table, seen, channel, hand }
 }

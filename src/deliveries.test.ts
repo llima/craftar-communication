@@ -150,6 +150,25 @@ async function onSlowDisk(read: () => Promise<void> = async () => {}) {
   return { ...disk, on, d: await made }
 }
 
+test('another project is chosen while a reading is written: not printed, and it is not read. Once the inbox was told, it is', async () => {
+  const { on, d, data, tick, end } = await onSlowDisk()
+  const opening = on.opened(d.id)
+  await tick()
+  const moving = on.move('c1', ['m1'])
+  await end()
+  await tick()
+  await end()
+  await tick()
+  await end()
+  assert.equal(await opening, false)
+  await moving
+  assert.deepEqual([data.get(d.id)?.readAt, data.get(d.id)?.cancelled], [null, 'moved'])
+  const next: Deliveries = new Deliveries(memory<Delivery>(), () => 0, async () => HERE, () => next.move('c1', ['m1']))
+  const e = await next.make(row)
+  assert.equal(await next.opened(e.id), true)
+  assert.deepEqual([next.of('m1')?.readAt, next.of('m1')?.cancelled], [0, 'moved'])
+})
+
 test('forgotten or replaced while the reading is written: not printed', async () => {
   for (const act of ['forget', 'replace']) {
     const { on, d, tick, end } = await onSlowDisk()
@@ -545,7 +564,7 @@ test('whether an agent has a message of a conversation that it can still use', a
   const d = await on.make({ ...row, conversation: 'c1' })
   assert.deepEqual(held(), [true, true, false])
   await on.outcome(d.id, d.at, false, 'busy')
-  assert.deepEqual(held(), [false, false, false], 'no agent was told')
+  assert.deepEqual(held(), [true, true, false], 'its notice may have arrived')
   await on.outcome(d.id, d.at, true, null)
   s.now = 24 * HOUR + 1
   assert.deepEqual(held(), [false, false, false])

@@ -4,7 +4,7 @@ import { fromB64 } from '../protocol/bytes'
 import { addresses, findPerson, quoted } from './shown-text'
 import { endWord, frame } from './frame'
 import { readInput, type Drafts } from './drafts'
-import { cutName, titleMark, type Book, type Deliveries, type Origin, type Person, type Received } from './deliveries'
+import { cutName, titleMark, type Book, type Deliveries, type Delivery, type Origin, type Person, type Received } from './deliveries'
 
 export type { Book, Origin, Person, Received }
 
@@ -168,18 +168,26 @@ async function send(asked: Extract<Asked, { command: 'send' }>, on: On, open: ()
   return draft(asked, person, { conversation: null, inReplyTo: null }, on, open, () => true)
 }
 
+/** Whether it was handed over in the project that its conversation has now. Choosing another cancels every delivery that is known to be of it: one of an
+ * earlier version, whose message had left the disk, is known only here. */
+function its(d: Delivery, message: Received, on: On): boolean {
+  const now = on.book.project(message.conversation)
+  return now === null || d.project === now
+}
+
 async function read(asked: Extract<Asked, { command: 'read' }>, team: string, on: On, open: () => boolean): Promise<Answer> {
   const d = await on.deliveries.use(asked.delivery, asked.terminal, 'read')
   if (d === 'unsure') return say('unsure')
   if (typeof d === 'string') return say('not_yours')
   const message = await on.book.received(d.message)
   const from = message && addresses(on.book.people()).get(message.from)
-  if (!message || !from) return say('not_yours')
+  if (!message || !from || !its(d, message, on)) return say('not_yours')
   // Another title than the one on the screen at the press is not read
   const title = message.title !== null && titleMark(message.title) === d.title ? message.title : null
   const text = frame({ ...message, title }, from, team, asked.part, d.id, on.program, on.random)
   if (text === null) return say('no_part')
   if (!open()) return say('unsure')
+  if (!its(d, message, on)) return say('not_yours')
   // Only now is it read: a part that does not exist or a message that is gone marks nothing
   return (await on.deliveries.opened(d.id)) ? { exit: 0, text } : say('not_yours')
 }
@@ -190,11 +198,11 @@ async function reply(asked: Extract<Asked, { command: 'reply' }>, on: On, open: 
   if (d === 'refused') return say('not_yours')
   const message = await on.book.received(d.message)
   const person = message && on.book.people().find((p) => p.id === message.from)
-  if (!message || !person) return say('not_yours')
+  if (!message || !person || !its(d, message, on)) return say('not_yours')
   if (person.me) return say('yourself')
   if (!person.current) return say('left')
   const place = { conversation: message.conversation, inReplyTo: message.id }
-  return draft(asked, person, place, on, open, () => on.deliveries.holds(d.id))
+  return draft(asked, person, place, on, open, () => on.deliveries.holds(d.id) && its(d, message, on))
 }
 
 function short(o: Origin): Origin {

@@ -49,9 +49,9 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 /** Until this computer dials again after an answer that the connection does not repeat by itself */
 const REDIAL = 5 * MINUTE
-/** Between two looks at the terminals that have a message nobody read */
 /** At most this often, with nobody asking */
 const LOOK = 10_000
+/** Between two looks at the terminals that have a message nobody read */
 const SWEEP = 30_000
 /** The service's word that this computer is out, or that a restore is on its way. The log is read, and only what it says is believed. */
 const HINTS: readonly Line['why'][] = ['removed', 'team_deleted', 'not_found', 'unauthenticated', 'restoring']
@@ -105,6 +105,8 @@ export class Plugin {
   private bar = ''
   private projects: Listed[] = []
   private looked = -Infinity
+  /** From when a name that the disk refused is tried again: each failure is drawn, and a drawing asks for the names */
+  private renames = -Infinity
   private readonly listeners: (() => void)[] = []
   /** Mine by name, so that each is set once, and those of the parts, which go with them */
   private readonly timers = new Map<string, Cancel>()
@@ -509,6 +511,7 @@ export class Plugin {
         const c = i && !i.mine && i.key === 'open' ? await mail.content(id) : null
         return i && c && { id, conversation: i.conversation, from: i.from, title: await mail.titleOf(id), text: c.text, at: i.at }
       },
+      project: (conversation) => this.talks.project(conversation)?.id ?? null,
     }
   }
 
@@ -545,11 +548,14 @@ export class Plugin {
 
   private async named({ projects, cut }: { projects: Listed[]; cut: boolean }): Promise<void> {
     if (this.stopped) return
-    const drawn = () => JSON.stringify(this.projects.flatMap((p) => { const folder = this.folderOf(p); return folder === null ? [] : [[p.id, folder]] }))
+    const drawn = () => JSON.stringify(this.projects.flatMap((p) => { const folder = this.folderOf(p); return folder === null ? [] : [`${p.id} ${folder}`] }).sort())
     const [before, ids] = [drawn(), new Set(projects.map((p) => p.id))]
     this.projects = cut ? [...this.projects.filter((p) => !ids.has(p.id)), ...projects] : projects
-    // A disk that refuses a name keeps the earlier one
-    const renamed = await this.talks.seen(projects).catch(() => false)
+    let renamed = false
+    if (this.talks.differ(projects) && this.world.count() >= this.renames) {
+      renamed = await this.talks.seen(projects).catch(() => false)
+      if (this.talks.differ(projects)) this.renames = this.world.count() + LOOK
+    }
     if (renamed || drawn() !== before) this.touch()
   }
 

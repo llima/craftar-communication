@@ -227,10 +227,13 @@ test('a name that the disk refuses waits for the next time, and the others chang
   let first = true
   s.disk.instead = (method, key) => (method === 'set' && key.startsWith('projects/') && first ? ((first = false), new HostSays('action_failed')) : null)
   const now = [{ id: 'p:1', name: 'one' }, { id: 'p:2', name: 'two' }]
+  assert.equal(s.talks.differ(now), true)
   assert.equal(await s.talks.seen(now), true)
+  assert.equal(s.talks.differ(now), true)
   assert.deepEqual([s.talks.project('c1')!.name, s.talks.project('c2')!.name], ['acme-shop', 'two'])
   assert.equal(await s.talks.seen(now), true)
   assert.equal(s.talks.project('c1')!.name, 'one')
+  assert.equal(s.talks.differ([...now, { id: 'p:9', name: 'nobody has it' }]), false)
 })
 
 test('two changes at once lose nothing of each other', async () => {

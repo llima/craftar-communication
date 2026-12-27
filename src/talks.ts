@@ -102,6 +102,11 @@ export class Talks {
     })
   }
 
+  /** Whether one of ours has another name there */
+  differ(projects: Project[]): boolean {
+    return projects.some(({ id, name }) => { const old = this.projects.get(id); return old !== null && old.name !== cut(name) })
+  }
+
   /** The names as Orca gives them now. Whether one of ours changed: one that the disk refuses waits for the next time. */
   seen(projects: Project[]): Promise<boolean> {
     return this.queue.run(async () => {

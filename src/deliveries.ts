@@ -35,6 +35,8 @@ export interface Book {
   teamName(): string | null
   people(): Person[]
   received(id: string): Promise<Received | null>
+  /** The id of the project that a conversation has now */
+  project(conversation: string): string | null
 }
 
 /** `put` and `remove` are seen by `get` and `all` at once; their promise says that
@@ -133,9 +135,9 @@ export class Deliveries {
     return moved
   }
 
-  /** Whether an agent has one of these messages, and can still read or answer it */
+  /** Whether an agent may have one of these messages, and can still read or answer it. The notice of a send that failed may have arrived. */
   held(conversation: string, messages: string[]): boolean {
-    const [now, open] = [this.now(), (d: Delivery) => (d.readAt === null ? d.sent !== 'failed' && now - d.at <= HOURS_24 : now - d.readAt <= DAYS_7)]
+    const [now, open] = [this.now(), (d: Delivery) => (d.readAt === null ? now - d.at <= HOURS_24 : now - d.readAt <= DAYS_7)]
     return this.table.all().some((d) => d.cancelled === null && (d.conversation === conversation || messages.includes(d.message)) && open(d))
   }
 
@@ -224,7 +226,8 @@ export class Deliveries {
   async opened(id: string): Promise<boolean> {
     const d = this.table.get(id)
     if (!d || d.cancelled !== null) return false
-    if (d.readAt === null) {
+    const first = d.readAt === null
+    if (first) {
       const mark = this.table.put(id, { ...d, readAt: this.now(), reason: null })
       this.marking.set(id, mark)
       const done = () => void (this.marking.get(id) === mark && this.marking.delete(id))
@@ -232,9 +235,15 @@ export class Deliveries {
     }
     // A second reader waits for the same write: none prints before the disk has it
     await this.marking.get(id)
-    if (!this.holds(id)) return false
+    if (!this.holds(id)) {
+      // Nobody saw it: marked as read it would be in no list
+      const now = this.table.get(id)
+      if (first && now && now.cancelled !== 'replaced') await this.table.put(id, { ...now, readAt: null })
+      return false
+    }
     await this.read(d.message)
-    return this.holds(id)
+    // The inbox was told that it is read, so another project chosen in this moment comes after the reading
+    return this.holds(id) || this.moved(id)
   }
 
   /**

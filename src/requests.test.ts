@@ -6,13 +6,14 @@ import { newMachine } from '../test-support/acme-team'
 import { invitation } from '../test-support/acme-computer'
 import { nonJsonPath } from '../test-support/orca-json'
 import { BASE, P, acme, chooses, deliveryOf, drafted, endWorlds, enter, member, orca, program, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
+import { titleMark } from './deliveries'
 import { StoreFailed } from './host'
 import type { Choices, Did, Rows, Talk, Text } from './requests'
 import { Requests, sameName } from './requests'
 import { NOTICE, SAY } from './sentences'
 import { ServiceError } from './connection'
 import { setServiceForTests } from './service'
-import { limitOf, type View } from './view'
+import { limitOf, pressOf, type View } from './view'
 
 afterEach(endWorlds)
 
@@ -1503,6 +1504,7 @@ test('the projects to choose from: those with an agent first, the folder only of
   assert.deepEqual(c.projects.map((x) => [x.id, x.name, x.folder, x.agents]), [['p:a', 'acme-shop', '/acme/w1', 1], ['p:c', 'acme-shop', '/acme/other', 1], ['p:b', 'acme-billing', null, 0]])
   assert.deepEqual(await choose(w, m.conversation, 'p:a', c.projects[1].press), CHANGED, 'the press is of one project')
   assert.deepEqual(await choose(w, m.conversation, 'p:a', c.projects[0].press), { ok: true })
+  assert.deepEqual(await choose(w, m.conversation, 'p:c', c.projects[1].press), CHANGED, 'and of the one that it had')
   const now = await choices(w, m.conversation)
   assert.deepEqual([now.now, now.projects.map((x) => [x.id, x.folder])], [{ name: 'acme-shop' }, [['p:c', '/acme/other'], ['p:b', null]]])
   // The home of the person is said as in the card of Set up
@@ -1652,6 +1654,97 @@ test('another project chosen while a hand over waits for the disk: no agent of t
   talks.choose = choose0
   assert.deepEqual(talks.project(m.conversation)?.id, 'p:a')
   assert.deepEqual(await handTo(w, m.id, 'term_1', (await rowsOf(w, m.id)).rows[0].press), { ok: true })
+})
+
+test('a name that the disk refuses is drawn once, and tried again only later', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const m = await came(a, w)
+  await chooses(w, m.conversation, 'p:a')
+  const { talks } = w.plugin
+  const seen = talks.seen.bind(talks)
+  let tries = 0
+  talks.seen = async () => { tries++; (w.plugin as any).touch(); throw new StoreFailed() }
+  w.orca.spaces = [{ ...SHOP, project: 'acme-store' }, BILLING]
+  for (let n = 0; n < 5; n++) await rowsOf(w, m.id)
+  assert.equal(tries, 1)
+  talks.seen = seen
+  w.count += 10_000
+  assert.equal((await rowsOf(w, m.id), await rowsOf(w, m.id)).project, 'acme-store')
+})
+
+test('a folder that comes to be needed, or that changes, is drawn', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const m = await came(a, w)
+  await chooses(w, m.conversation, 'p:a')
+  const drawn = async (spaces: Space[]) => {
+    w.orca.spaces = spaces
+    await quiet()
+    const n = w.worker.posts.length
+    await rowsOf(w, m.id)
+    await quiet()
+    return w.worker.posts.length - n
+  }
+  const other = { ...BILLING, project: 'acme-shop' }
+  assert.equal(await drawn([SHOP, other]), 1)
+  assert.equal(await drawn([other, SHOP]), 0, 'in another order it is the same')
+  assert.equal(await drawn([SHOP, { ...other, path: '/acme/moved' }]), 1)
+  // One that left Orca still has its conversations, under the same name
+  assert.equal(await drawn([{ ...other, projectId: 'c' }]), 1)
+  assert.equal(w.plugin.folderOf({ id: 'p:c', name: 'acme-shop' }), '/acme/w2')
+})
+
+test('the agents of before are taken off before the project changes, also when the disk refuses it, and an answer of theirs is not lost', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const m = await came(a, w)
+  await chooses(w, m.conversation, 'p:a')
+  assert.deepEqual(await handTo(w, m.id, 'term_1', (await rowsOf(w, m.id)).rows[0].press), { ok: true })
+  const one = deliveryOf(w)
+  assert.equal((await program(w, ['read', one])).exit, 0)
+  assert.equal((await program(w, ['reply', one, '--stdin'], 'mine')).exit, 0)
+  const { deliveries, talks, drafts, mail } = w.plugin
+  const to = (await choices(w, m.conversation)).projects[0]
+  // Its own project is no change
+  const press = pressOf('project', m.conversation, 'p:a', 'p:a')
+  assert.deepEqual([await choose(w, m.conversation, 'p:a', press), deliveries.holds(one)], [CHANGED, true])
+  const move = deliveries.move.bind(deliveries)
+  deliveries.move = async () => { throw new StoreFailed() }
+  assert.equal((await choose(w, m.conversation, 'p:b', to.press)).ok, false)
+  assert.deepEqual([talks.project(m.conversation)?.id, deliveries.holds(one)], ['p:a', true])
+  // The last message goes meanwhile
+  deliveries.move = async (...x) => { await move(...x); mail.conversation = () => [] }
+  const real = mail.conversation.bind(mail)
+  assert.deepEqual(await choose(w, m.conversation, 'p:b', to.press), CHANGED)
+  mail.conversation = real
+  assert.equal(talks.project(m.conversation)?.id, 'p:a')
+  deliveries.move = move
+  // Out of the team
+  const gone = w.plugin.team.gone.bind(w.plugin.team)
+  w.plugin.team.gone = () => ({ how: 'removed', by: null, at: null }) as any
+  assert.deepEqual(await choose(w, m.conversation, 'p:b', to.press), CHANGED)
+  w.plugin.team.gone = gone
+  assert.deepEqual(await choose(w, m.conversation, 'p:b', to.press), { ok: true })
+  assert.deepEqual([(await program(w, ['reply', one, '--stdin'], 'more')).exit, drafts.all().map((d) => d.text)], [1, ['mine']])
+})
+
+test('a message of the version before that left the disk, and comes back from the history: its agent of then can not read it', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const m = await came(a, w)
+  await came(a, w, { conversation: m.conversation, inReplyTo: m.id, title: undefined })
+  const old = w.plugin.mail.item(m.id)!
+  const kept = w.plugin.store.messages.get(m.id)!
+  const id = 'a'.repeat(32)
+  await w.plugin.store.table<object>('deliveries').put(id, { id, message: old.id, terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'COORDINATOR', where: 'acme-shop \u00b7 main', title: titleMark('q'), sent: 'sent', reason: null, at: w.plugin.now(), readAt: w.plugin.now(), cancelled: null })
+  assert.equal((await program(w, ['read', id])).exit, 0)
+  await w.plugin.store.messages.remove(m.id)
+  await chooses(w, m.conversation, 'p:b')
+  await w.plugin.store.messages.put(kept, true)
+  assert.equal(w.plugin.deliveries.holds(id), true, 'nobody could know it')
+  for (const [args, text] of [[['read', id], ''], [['reply', id, '--stdin'], 'x']] as const) assert.equal((await program(w, [...args], text)).exit, 1)
+  assert.deepEqual(w.plugin.drafts.all(), [])
 })
 
 test('a project for a conversation that is not here is refused', async () => {
