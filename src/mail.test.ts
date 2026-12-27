@@ -7,7 +7,7 @@ import { fakeSecrets, HostSays } from '../test-support/fake-host'
 import * as P from '../protocol/index'
 import { ServiceError } from './connection'
 import { StoreFailed } from './host'
-import type { Mail } from './mail'
+import { plain, type Mail } from './mail'
 
 const texts = async (p: Plugin) => Promise.all(p.mail.all().map(async (i) => (await p.mail.content(i.id))?.text)).then((x) => x.reverse())
 const whys = (p: Plugin) => p.mail.refusals().map((r) => r.why)
@@ -1428,4 +1428,19 @@ test('many messages of conversations with a project cost no write more than the 
   await p.mail.sweep()
   assert.deepEqual([kept(p), p.store.table('talks').all()], [[], []])
   assert.ok(its() - before <= 9, String(its() - before))
+})
+
+test('what a search compares: no marks and in lower case, and a text of marks alone takes no time', () => {
+  assert.equal(plain('\u00c7\u00e3o E\u0301 \u1ec7 \ud55c'), 'cao e e \ud55c'.normalize('NFD'))
+  const before = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  const other: string[] = []
+  for (let c = 0; c < 0x110000; c++) {
+    if (c >= 0xd800 && c < 0xe000) continue
+    const s = 'a' + String.fromCodePoint(c) + '\u0301\u0316b'
+    if (plain(s) !== before(s)) other.push(c.toString(16))
+  }
+  assert.deepEqual(other, [])
+  const start = performance.now()
+  assert.equal(plain('a' + '\u0301\u0316'.repeat(200_000)), 'a')
+  assert.ok(performance.now() - start < 2_000)
 })

@@ -259,6 +259,7 @@ test('a project that Orca does not name now has the last name that was kept, in 
   w.plugin.listed().splice(0)
   assert.deepEqual((await view(w)).projects.map((x) => x.name), ['acme-shop'])
   assert.deepEqual([(await talk(w, d.id)).project, (await talk(w, m.conversation)).project], ['acme-shop', 'acme-shop'])
+  assert.deepEqual(w.plugin.talks.here().map((i) => i.conversation), [m.conversation], 'what makes room sees it')
 })
 
 test('a folded project opens no title, and an open one opens three', async () => {
@@ -404,4 +405,45 @@ test('two messages of one conversation at two agents: the line names the one tha
   const row = { terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', where: 'main', sent: 'sent', reason: null, at: 1, readAt: null, cancelled: null }
   for (const [id, message, tab] of [['d1', m.id, 'first'], ['d2', n.id, 'second']]) await w.plugin.store.table<object>('deliveries').put(id, { ...row, id, message, tab })
   assert.deepEqual((await rowsIn(w, null)).rows.map(line), [['handed', 'second', 'waiting']])
+})
+
+test('a project that only a draft names has its new name, and its folder, drawn', async () => {
+  const a = await acme()
+  const spaces = SPACES.map((x) => ({ ...x }))
+  const w = await shop(a, spaces)
+  await draft(a, w, 'one', inShop)
+  await view(w)
+  const settled = () => new Promise((r) => setTimeout(r, 30))
+  /** How often it is drawn, once Orca names them so */
+  const drawn = async (...names: string[]) => {
+    names.forEach((name, n) => { spaces[n].project = name })
+    await settled()
+    const before = w.worker.posts.length
+    await w.plugin.rows()
+    await settled()
+    return w.worker.posts.length - before
+  }
+  const shows = async () => (await view(w)).projects.map((x) => [x.name, x.folder])
+  assert.equal(await drawn('acme-shop', 'acme-billing'), 0)
+  assert.equal(await drawn('acme-store', 'acme-billing'), 1)
+  assert.deepEqual(await shows(), [['acme-store', null]])
+  assert.equal(await drawn('acme-store', 'acme-store'), 1)
+  assert.deepEqual(await shows(), [['acme-store', '/acme/w1']])
+  // One that left Orca, and that only the draft names, still gives the other its folder
+  spaces.splice(0, 1)
+  assert.equal(await drawn('acme-shop'), 1)
+  assert.deepEqual([await shows(), w.plugin.folderOf({ id: 'p:b', name: '' }, [{ id: 'p:a', name: 'acme-shop' }])], [[['acme-shop', null]], '/acme/w2'])
+  Object.assign(spaces[0], { path: '/acme/moved' })
+  assert.equal(await drawn('acme-shop'), 1)
+})
+
+test('the page of a draft that is discarded while it is open asks the service nothing', async () => {
+  const a = await acme()
+  const w = await shop(a)
+  const d = await draft(a, w, 'one', inShop)
+  const asked = a.s.count('history')
+  await talk(w, d.id)
+  await w.plugin.store.table('drafts').remove(d.id)
+  await asks<Talk>(w, 'cc.conversation', { id: d.id, count: 50, older: 1 })
+  assert.equal(a.s.count('history'), asked)
 })

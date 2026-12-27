@@ -94,6 +94,8 @@ export class Requests {
   private listing: ReturnType<Requests['list']> | null = null
   /** Conversations whose project is being changed: nothing of them is handed over meanwhile */
   private readonly changing = new Set<string>()
+  /** The drafts that a page showed: only this computer ever knew them */
+  private readonly begun = new Set<string>()
 
   constructor(p: Plugin) {
     this.p = p
@@ -328,9 +330,9 @@ export class Requests {
   async conversation({ id, count, older }: { id: string; count: number; older: number }): Promise<Talk> {
     let all = this.p.mail.conversation(id)
     let [more, say] = [all.length > 0, null as string | null]
-    // The service knows nothing of a draft
-    const begins = draftsOf(this.p).some((d) => d.id === id && conversationOf(this.p, d) === null)
-    if (older === 1 && all.length <= count && !begins) {
+    // The service knows nothing of a draft, also of one that was sent or discarded while its page is open
+    if (draftsOf(this.p).some((d) => d.id === id && conversationOf(this.p, d) === null)) this.begun.add(id)
+    if (older === 1 && all.length <= count && (all.length > 0 || !this.begun.has(id))) {
       try {
         more = (await this.p.mail.older(id)).more
       } catch (e) {

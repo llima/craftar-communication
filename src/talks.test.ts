@@ -23,6 +23,7 @@ async function setup(data = new Map<string, string>(), secrets = fakeSecrets()) 
     await vault.create({ v: 1, epochs: 0, team: 't1', machine: { id: 'm1', sign: seed(), box: seed() }, storage: seed() })
   await store.open()
   const talks = new Talks(store)
+  talks.here = () => Object.entries(here).flatMap(([conversation, its]) => its.map((m) => ({ ...m, conversation })))
   const rows = () => ['talks', 'projects', 'origins'].map((t) => store.table(t as 'talks').all().length)
   const never = () => false
   /** What is on this computer of each conversation */
@@ -198,6 +199,23 @@ test('a sweep that needs room takes the oldest, and does not bring it back', asy
   assert.ok(left.length > 0 && left.length < 10, String(left.length))
   assert.deepEqual(left, Array.from({ length: left.length }, (_, n) => 'c' + (c - left.length + n)), 'the oldest ones, and no other')
   assert.ok(size() <= 256 * 1024 + 1_000, String(size()))
+})
+
+test('what makes room looks at the messages that no record knows yet', async () => {
+  for (const by of ['sweep', 'choose'] as const) {
+    const s = await setup()
+    const talks = s.store.table<object>('talks')
+    const size = () => Buffer.byteLength(JSON.stringify([...talks.all(), ...s.store.table('projects').all()]))
+    await s.talks.choose('grows', SHOP, [{ id: 'g', receivedAt: day(1_000) }])
+    let c = 1
+    for (; size() < 256 * 1024 - 400; c++) await talks.put('c' + c, { conversation: 'c' + c, project: 'p:1', messages: { ['m' + c]: { at: day(c), by: { tab: 't'.repeat(200), where: 'w', alone: 'w', project: 'p:1' } } } })
+    // The oldest record had a message today
+    s.here.c1 = [{ id: 'today', receivedAt: day(2_000) }]
+    s.here.grows = Array.from({ length: 30 }, (_, i) => ({ id: 'g' + i, receivedAt: day(1_001) }))
+    if (by === 'sweep') await s.sweep()
+    else await s.talks.choose('grows', SHOP, s.here.grows)
+    assert.deepEqual([s.talks.project('c1'), s.talks.project('c2'), s.talks.project('grows')], [SHOP, null, SHOP], by)
+  }
 })
 
 test('a row that lacks a part is no failure', async () => {

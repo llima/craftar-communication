@@ -96,6 +96,9 @@ export class Deliveries {
   private look: (terminal: string, workspace: string) => Promise<Live>
   private read: (message: string) => Promise<void>
   private marking = new Map<string, Promise<void>>()
+  /** Of each first reading since the start: marked and not printed, or the inbox is being told, or printed. The mark goes to the disk
+   * first, so one that ended with nothing printed is still unread, whatever the disk refuses then. */
+  private readings = new Map<string, 'marked' | 'telling' | 'printed'>()
   private pressing: Promise<unknown> = Promise.resolve()
 
   /** `now` is the service's time, which never goes back. `read` tells the inbox, and may be told twice. */
@@ -133,6 +136,13 @@ export class Deliveries {
     })
     this.pressing = moved.catch(() => {})
     return moved
+  }
+
+  /** One that is of another project than its conversation, found only at its reading. It is refused also when the disk does not take this. */
+  async leave(id: string, now: string | null): Promise<void> {
+    const d = this.table.get(id)
+    // Handed over again meanwhile, it keeps its id and has the project of now
+    if (d?.cancelled === null && d.project !== now) await this.cancel(d, 'moved').catch(() => {})
   }
 
   /** Whether an agent may have one of these messages, and can still read or answer it. The notice of a send that failed may have arrived. */
@@ -227,23 +237,44 @@ export class Deliveries {
     const d = this.table.get(id)
     if (!d || d.cancelled !== null) return false
     const first = d.readAt === null
-    if (first) {
-      const mark = this.table.put(id, { ...d, readAt: this.now(), reason: null })
-      this.marking.set(id, mark)
-      const done = () => void (this.marking.get(id) === mark && this.marking.delete(id))
-      mark.then(done, done)
-    }
+    if (first) this.readings.set(id, 'marked')
+    const mark = first ? this.table.put(id, { ...d, readAt: this.now(), reason: null }) : this.marking.get(id)
+    if (mark) this.marking.set(id, mark)
     // A second reader waits for the same write: none prints before the disk has it
-    await this.marking.get(id)
-    if (!this.holds(id)) {
-      // Nobody saw it: marked as read it would be in no list
-      const now = this.table.get(id)
-      if (first && now && now.cancelled !== 'replaced') await this.table.put(id, { ...now, readAt: null })
-      return false
+    if (mark)
+      try {
+        await mark
+      } finally {
+        if (this.marking.get(id) === mark) this.marking.delete(id)
+      }
+    // With no wait since the mark was there: until here one that is cancelled was read by nobody
+    if (!this.holds(id)) return false
+    if (this.readings.get(id) === 'marked') this.readings.set(id, 'telling')
+    try {
+      await this.read(d.message)
+    } catch (e) {
+      if (this.readings.get(id) === 'telling') {
+        this.readings.set(id, 'marked')
+        if (!this.holds(id)) await this.unread(id)
+      }
+      throw e
     }
-    await this.read(d.message)
     // The inbox was told that it is read, so another project chosen in this moment comes after the reading
-    return this.holds(id) || this.moved(id)
+    const prints = this.holds(id) || this.moved(id)
+    if (prints) this.readings.set(id, 'printed')
+    return prints
+  }
+
+  /** Its mark says that it was read, and nothing was printed */
+  private unseen(id: string): boolean {
+    return this.readings.get(id) === 'marked' && !this.marking.has(id)
+  }
+
+  /** What the disk refuses is tried again at the next cancel, or at the sweep */
+  private async unread(id: string): Promise<void> {
+    const d = this.table.get(id)
+    if (!d) this.readings.delete(id)
+    else if (d.readAt !== null && this.unseen(id)) await this.table.put(id, { ...d, readAt: null }).catch(() => {})
   }
 
   /**
@@ -258,6 +289,7 @@ export class Deliveries {
       asked.set(key, live)
       return live
     }
+    for (const id of this.readings.keys()) await this.unread(id)
     await this.each(async (d) => {
       if (d.cancelled !== null) {
         if (d.readAt === null && this.now() - d.at > DAYS_7) await this.table.remove(d.id)
@@ -299,7 +331,14 @@ export class Deliveries {
   }
 
   private async cancel(d: Delivery, why: NonNullable<Delivery['cancelled']>): Promise<'refused'> {
-    await this.table.put(d.id, { ...d, cancelled: why })
+    // One that nobody saw is unread: marked as read it would be in no list
+    const readAt = this.readings.get(d.id) === 'marked' ? null : d.readAt
+    try {
+      await this.table.put(d.id, { ...d, readAt, cancelled: why })
+    } catch (e) {
+      await this.unread(d.id)
+      throw e
+    }
     return 'refused'
   }
 

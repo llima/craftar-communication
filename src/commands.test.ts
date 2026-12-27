@@ -341,12 +341,33 @@ test('handed over in another project than the conversation has now: neither read
   const at = (command: 'read' | 'reply') => answer({ v: 1, command, terminal: 't1', delivery: d.id, ...(command === 'reply' && { input: input('x') }) }, on)
   assert.equal((await at('read')).exit, 0)
   // One of the version before says no project: nobody chose one since
+  const deliveries = on.deliveries as any as { table: Table<Delivery>; moved(id: string): boolean }
+  const old = deliveries.table.get(d.id)!
+  for (const c of ['read', 'reply'] as const) {
+    s.project = 'p:b'
+    assert.equal((await at(c)).text, SAY.not_yours)
+    // Also after the project is no longer known here
+    s.project = null
+    assert.deepEqual([(await at(c)).text, deliveries.moved(d.id)], [SAY.not_yours, true])
+    await deliveries.table.put(d.id, old)
+  }
+  // The disk may refuse to close it: the agent is refused all the same
   s.project = 'p:b'
-  for (const c of ['read', 'reply'] as const) assert.equal((await at(c)).text, SAY.not_yours)
+  const put = deliveries.table.put
+  deliveries.table.put = async () => { throw new Error('disk') }
+  assert.equal((await at('read')).text, SAY.not_yours)
+  deliveries.table.put = put
+  // A part that is not there closes it too, and one handed over again meanwhile stays
+  assert.deepEqual([(await answer({ v: 1, command: 'read', terminal: 't1', delivery: d.id, part: 99 }, on)).text, deliveries.moved(d.id)], [SAY.not_yours, true])
+  await deliveries.table.put(d.id, { ...old, project: 'p:b' })
+  await on.deliveries.leave(d.id, 'p:b')
+  assert.equal(deliveries.moved(d.id), false)
+  await deliveries.table.put(d.id, old)
   // While the message is opened, and while the agent's own place is asked for
   s.project = null
   const open = () => { s.project = 'p:b'; return true }
   assert.equal((await answer({ v: 1, command: 'read', terminal: 't1', delivery: d.id }, on, open)).text, SAY.not_yours)
+  await deliveries.table.put(d.id, old)
   s.project = null
   const origin = async (): Promise<Origin> => { s.project = 'p:b'; return NOWHERE }
   assert.equal((await answer({ v: 1, command: 'reply', terminal: 't1', delivery: d.id, input: input('x') }, { ...on, origin })).text, SAY.not_yours)

@@ -37,6 +37,9 @@ export class Talks {
   /** Each change reads a row and then writes it */
   private readonly queue = new Queue()
 
+  /** Every message that is here. A record learns of them only at the sweep, so what makes room looks at them too. */
+  here: () => { conversation: string; receivedAt: string }[] = () => []
+
   constructor(store: Store) {
     this.table = store.table('talks')
     this.projects = store.table('projects')
@@ -173,7 +176,9 @@ export class Talks {
     const every = this.table.all()
     let all = [...every, ...this.projects.all()].reduce((n, x) => n + this.size(x), 0)
     if (every.length <= CONVERSATIONS && all <= ALL) return
-    const others = every.filter((x) => x.conversation !== k.conversation).sort((a, b) => (newestOf(a) < newestOf(b) ? -1 : 1))
+    const last = new Map(every.map((x) => [x.conversation, newestOf(x)]))
+    for (const { conversation: c, receivedAt } of this.here()) if (receivedAt > (last.get(c) ?? receivedAt)) last.set(c, receivedAt)
+    const others = every.filter((x) => x.conversation !== k.conversation).sort((a, b) => (last.get(a.conversation)! < last.get(b.conversation)! ? -1 : 1))
     for (let n = others.length + 1; n > CONVERSATIONS || all > ALL; n--) {
       const first = others.shift()
       if (!first) return

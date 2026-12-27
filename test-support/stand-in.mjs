@@ -98,7 +98,7 @@ async function start(home, sample, orca = null) {
   const hand = (terminal, send) => {
     const { agent, session } = live(terminal)
     const row = { terminal, workspace: { id: 'w1', name: 'acme', alone: 'acme', project: { id: 'p:1', name: 'acme' } }, title: 'acme', agent, session, state: 'idle', since: null, coordinator: true, showSince: false }
-    return handOver({ message: 'm1', conversation: 'c1', title: null, row, deliveries, program, there: () => true, send })
+    return handOver({ message: 'm1', conversation: 'c1', title: message.title, row, deliveries, program, there: () => true, send })
   }
   return { setup, rule: ready.rule, node: ready.node, program, drafts, table, seen, channel, hand }
 }

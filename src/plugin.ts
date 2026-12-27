@@ -318,6 +318,7 @@ export class Plugin {
     const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, look(this.orca.host), (id): Promise<void> => mail.handed(id))
     const talks = new Talks(store)
     const mail: Mail = new Mail({ team, store, deliveries, drafts, talks, ask, clock, after, arrived: (i) => this.arrived(i), notDelivered: (id): Promise<void> => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id) })
+    talks.here = () => mail.all()
     const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, talks, ask, clock, connected, after })
     const recovery = new Recovery({ team, store })
     const changes = new Changes({ team, mail, vault, store, recovery, ask, clock, connected, random: randomBytes, after })
@@ -554,7 +555,8 @@ export class Plugin {
 
   private async named({ projects, cut }: { projects: Listed[]; cut: boolean }): Promise<void> {
     if (this.stopped) return
-    const drawn = () => JSON.stringify(this.projects.flatMap((p) => { const folder = this.folderOf(p); return folder === null ? [] : [`${p.id} ${folder}`] }).sort())
+    const begun = [...this.drafts.all(), ...this.outbox.back().map((b) => b.draft)].flatMap((d) => d.origin.workspace?.project ?? [])
+    const drawn = () => JSON.stringify(this.projects.map((p) => JSON.stringify([p.id, this.nameOf(p), this.folderOf(p, begun)])).sort())
     const [before, ids] = [drawn(), new Set(projects.map((p) => p.id))]
     this.projects = cut ? [...this.projects.filter((p) => !ids.has(p.id)), ...projects] : projects
     let renamed = false

@@ -1116,5 +1116,5 @@ function unreadable(e: unknown): Refusal {
   return e instanceof Refused && e.reason.startsWith('unknown_') ? 'newer' : 'unreadable'
 }
 
-/** In lower case and without its marks */
-const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+/** In lower case and without its marks. Those written apart go first: `normalize` sorts a run of them in the square of its length. */
+export const plain = (s: string) => s.replace(/\p{M}/gu, '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()

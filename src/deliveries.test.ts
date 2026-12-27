@@ -139,7 +139,9 @@ function slowDisk() {
       for (const w of waiting.splice(0)) w(typeof ok === 'boolean' ? ok : ok(n++))
     }
   }
-  return { table, data, end, tick }
+  /** Ends the first one asked for, alone */
+  const one = async (ok = true) => { waiting.shift()!(ok); await tick() }
+  return { table, data, end, tick, one }
 }
 
 async function onSlowDisk(read: () => Promise<void> = async () => {}) {
@@ -169,15 +171,116 @@ test('another project is chosen while a reading is written: not printed, and it 
   assert.deepEqual([next.of('m1')?.readAt, next.of('m1')?.cancelled], [0, 'moved'])
 })
 
+test('another project is chosen while the disk refuses the reading, or the worker stops then: it is not read', async () => {
+  const { on, d, data, tick, end } = await onSlowDisk()
+  const opening = on.opened(d.id).catch(() => 'failed')
+  await tick()
+  const moving = on.move('c1', ['m1'])
+  await tick()
+  // What the disk has if the worker stops as soon as the cancel is on it
+  assert.deepEqual([data.get(d.id)?.readAt, data.get(d.id)?.cancelled], [null, 'moved'])
+  await end((n) => n !== 0)
+  assert.equal(await opening, 'failed')
+  await moving
+  assert.deepEqual([data.get(d.id)?.readAt, data.get(d.id)?.cancelled], [null, 'moved'])
+})
+
+test('the disk takes a reading and refuses the cancel that came meanwhile: nothing was printed, so it is not read', async () => {
+  for (const by of ['move', 'make'] as const) {
+    const { on, d, data, tick, end, one } = await onSlowDisk()
+    const opening = on.opened(d.id)
+    await tick()
+    const other = (by === 'move' ? on.move('c1', ['m1']) : on.make({ ...row, terminal: 't2' })).then(() => 'done', () => 'failed')
+    await tick()
+    // The mark, then the cancel, and all that follows is taken
+    await one()
+    await one(false)
+    await end()
+    assert.deepEqual([await opening, await other], [false, 'failed'], by)
+    assert.deepEqual([data.get(d.id)?.readAt, data.get(d.id)?.cancelled], [null, null], by)
+    // What an agent did read keeps its time when a cancel fails
+    const read = on.opened(d.id)
+    await end()
+    assert.equal(await read, true)
+    const again = on.move('c1', ['m1']).catch(() => 'failed')
+    await end((n) => n !== 0)
+    assert.deepEqual([await again, data.get(d.id)?.readAt], ['failed', 0])
+  }
+})
+
+test('nothing was printed and the disk refuses more than one write: it is unread at the next cancel, and at the sweep', async () => {
+  for (const by of ['cancel', 'sweep', 'read'] as const) {
+    const { on, d, data, tick, end, one } = await onSlowDisk()
+    const opening = on.opened(d.id)
+    await tick()
+    const moving = on.move('c1', ['m1']).catch(() => 'failed')
+    await tick()
+    await one()
+    // The cancel, and what puts it back
+    await end(false)
+    assert.deepEqual([await opening, await moving, data.get(d.id)?.readAt, data.get(d.id)?.cancelled], [false, 'failed', 0, null])
+    if (by === 'read') {
+      const read = on.opened(d.id)
+      await end()
+      assert.equal(await read, true)
+    }
+    const next = by === 'sweep' ? on.sweep() : on.move('c1', ['m1'])
+    await end()
+    await next
+    assert.equal(data.get(d.id)?.readAt, by === 'read' ? 0 : null, by)
+  }
+})
+
+test('a sweep while a reading is written leaves its mark', async () => {
+  const { on, d, data, tick, end } = await onSlowDisk()
+  const opening = on.opened(d.id)
+  await tick()
+  const sweeping = on.sweep()
+  await end()
+  await sweeping
+  assert.deepEqual([await opening, data.get(d.id)?.readAt], [true, 0])
+})
+
+test('the inbox could not be told, so nothing was printed: a cancel leaves it unread, before that failure or after', async () => {
+  for (const when of ['after', 'before'] as const) {
+    const told: { fail?: () => void } = {}
+    const { on, d, data, end } = await onSlowDisk(() => new Promise((_, fail) => { told.fail = () => fail(new Error('inbox')) }))
+    const opening = on.opened(d.id).catch(() => 'failed')
+    await end()
+    const move = async () => { const m = on.move('c1', ['m1']); await end(); await m }
+    if (when === 'before') await move()
+    told.fail!()
+    await end()
+    assert.equal(await opening, 'failed')
+    if (when === 'after') await move()
+    assert.deepEqual([data.get(d.id)?.readAt, data.get(d.id)?.cancelled], [null, 'moved'], when)
+  }
+})
+
+test('of two readers one is told and the other is not: it was read', async () => {
+  for (const first of [true, false]) {
+    let n = 0
+    const { on, d, data, end } = await onSlowDisk(async () => { if ((n++ === 0) !== first) throw new Error('inbox') })
+    const both = [on.opened(d.id), on.opened(d.id)].map((p) => p.catch(() => 'failed'))
+    await end()
+    assert.deepEqual(await Promise.all(both), first ? [true, 'failed'] : ['failed', true])
+    const moving = on.move('c1', ['m1'])
+    await end()
+    await moving
+    assert.equal(data.get(d.id)?.readAt, 0, String(first))
+  }
+})
+
 test('forgotten or replaced while the reading is written: not printed', async () => {
   for (const act of ['forget', 'replace']) {
-    const { on, d, tick, end } = await onSlowDisk()
+    const { on, d, data, tick, end } = await onSlowDisk()
     const opening = on.opened(d.id)
     await tick()
     const other = act === 'forget' ? on.forget('m1') : on.make({ ...row, terminal: 't2' })
     await end()
     await other
     assert.equal(await opening, false, act)
+    if (act === 'replace') assert.deepEqual([data.get(d.id)?.readAt, data.get(d.id)?.cancelled], [null, 'replaced'])
   }
 })
 
