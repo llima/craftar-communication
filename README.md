@@ -6,7 +6,7 @@ Messages between people whose agents work on the same project, encrypted end to 
 
 ## Install
 
-Requires Orca 1.4.320 or later. The CLI is `orca-ide` on Linux and `orca` elsewhere. Install from this repository:
+Requires Orca 1.4.324 or later. The CLI is `orca-ide` on Linux and `orca` elsewhere. Install from this repository:
 
 ```
 orca-ide plugin install llima/craftar-communication

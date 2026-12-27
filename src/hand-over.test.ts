@@ -11,7 +11,7 @@ afterEach(removeTempDirs)
 
 const PROGRAM = '/acme/craftar-message'
 const ROW: Row = {
-  terminal: 'term_1', workspace: { id: 'w1', name: 'MARKER workspace' }, title: 'MARKER tab', agent: 'claude', session: 'MARKER-session',
+  terminal: 'term_1', workspace: { id: 'w1', name: 'MARKER workspace', alone: 'MARKER', project: { id: 'p:1', name: 'MARKER project' } }, title: 'MARKER tab', agent: 'claude', session: 'MARKER-session',
   state: 'idle', since: 1, coordinator: true, showSince: false,
 }
 

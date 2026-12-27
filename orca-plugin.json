@@ -38,7 +38,7 @@
   "repository": "https://github.com/llima/craftar-communication",
   "homepage": "https://github.com/llima/craftar-communication",
   "engines": {
-    "orca": ">=1.4.320"
+    "orca": ">=1.4.324"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,

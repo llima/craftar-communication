@@ -4,7 +4,7 @@ import { fromB64 } from '../protocol/bytes'
 import { addresses, findPerson, quoted } from './shown-text'
 import { endWord, frame } from './frame'
 import { readInput, type Drafts } from './drafts'
-import { titleMark, type Book, type Deliveries, type Origin, type Person, type Received } from './deliveries'
+import { cutName, titleMark, type Book, type Deliveries, type Origin, type Person, type Received } from './deliveries'
 
 export type { Book, Origin, Person, Received }
 
@@ -197,10 +197,12 @@ async function reply(asked: Extract<Asked, { command: 'reply' }>, on: On, open: 
   return draft(asked, person, place, on, open, () => on.deliveries.holds(d.id))
 }
 
-/** Orca's names for a tab or a workspace have no limit, and any agent can rename its tab */
 function short(o: Origin): Origin {
-  const cut = (s: string | null) => (s === null ? null : Array.from(s).slice(0, 200).join(''))
-  const workspace = o.workspace && { id: o.workspace.id, name: cut(o.workspace.name)! }
+  const cut = (s: string | null) => (s === null ? null : cutName(s))
+  const w = o.workspace
+  const workspace = w && {
+    id: w.id, name: cutName(w.name), ...(w.alone !== undefined && { alone: cutName(w.alone) }), ...(w.project && { project: { id: w.project.id, name: cutName(w.project.name) } }),
+  }
   return { terminal: o.terminal, agent: cut(o.agent), session: cut(o.session), tab: cut(o.tab), workspace }
 }
 

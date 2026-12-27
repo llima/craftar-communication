@@ -2,15 +2,14 @@
 
 import { basename } from 'node:path'
 import type { HostApi } from 'orca/host'
-import type { Live, Origin } from './deliveries'
+import { cutName, type Live, type Origin, type Project } from './deliveries'
 import { skeleton } from './shown-text'
 
 type Host = HostApi<'worker'>
 
 export type Row = {
   terminal: string
-  /** `name`: with its project, as every place shows it and a delivery or a draft keeps it */
-  workspace: { id: string; name: string }
+  workspace: Workspace
   title: string
   /** Empty when Orca does not say which: such an agent could never read the message again */
   agent: string
@@ -72,20 +71,39 @@ async function each<T, R>(all: T[], work: (one: T) => Promise<R>): Promise<(R | 
   return done
 }
 
-type Workspace = { id: string; name: string }
+/** `name`: with its project, as every place shows it and a delivery or a draft keeps it. `alone`: its own. */
+type Workspace = { id: string; name: string; alone: string; project: Project }
+/** `folder`: the path of its first workspace in Orca's answer. `agents`: its rows. */
+export type Listed = Project & { folder: string; agents: number }
+type Named = { id: string; name: string; project?: string | null; projectId?: string | null; path: string }
 
 /** "acme-shop \u00b7 main": the project by its name in Orca's sidebar, or the folder when Orca names none. The same name is said once. */
-function placeName(w: { name: string; project?: string | null; path: string }): string {
+function placeName(w: Named): string {
   const name = w.name.trim()
   const project = w.project?.trim() || basename(w.path).trim()
   return [...new Set([project, name])].filter((x) => x !== '').join(' \u00b7 ')
 }
 
-/** `alone`: the workspace's own name, without its project */
-async function localWorkspaces(host: Host, here: (path: string) => boolean): Promise<{ all: { workspace: Workspace; alone: string }[]; cut: boolean }> {
+/** One with no id of a project is a project of its own: two projects may have one name, and an agent of another is never offered */
+const projectOf = (w: Named): Project =>
+  ({ id: w.projectId ? `p:${w.projectId}` : `w:${w.id}`, name: cutName(w.project?.trim() || basename(w.path).trim() || w.name.trim()) })
+
+async function localWorkspaces(host: Host, here: (path: string) => boolean): Promise<{ all: { workspace: Workspace; path: string }[]; cut: boolean }> {
   const { workspaces, truncated } = await patient(() => host.call('workspace.list'))
   const local = workspaces.filter((w) => w.hostId === 'local' || (w.hostId === null && here(w.path)))
-  return { all: local.map((w) => ({ workspace: { id: w.id, name: placeName(w) }, alone: w.name })), cut: truncated }
+  return { all: local.map((w) => ({ workspace: { id: w.id, name: placeName(w), alone: w.name, project: projectOf(w) }, path: w.path })), cut: truncated }
+}
+
+function projectsIn(all: { workspace: Workspace; path: string }[], rows: Row[]): Listed[] {
+  const by = new Map<string, Listed>()
+  for (const { workspace: { project }, path } of all) if (!by.has(project.id)) by.set(project.id, { ...project, folder: path, agents: 0 })
+  for (const r of rows) by.get(r.workspace.project.id)!.agents++
+  return [...by.values()]
+}
+
+/** Their names and folders as they are now: no terminal is asked about, and `agents` is 0. `null`: Orca did not answer. */
+export function listProjects(host: Host, here: (path: string) => boolean, wait = CALL): Promise<{ projects: Listed[]; cut: boolean } | null> {
+  return within(localWorkspaces(host, here).then(({ all, cut }) => ({ projects: projectsIn(all, []), cut })), null, wait)
 }
 
 /** The agent in a terminal: the newest, were Orca to name two */
@@ -98,7 +116,7 @@ export async function listRows(
   names: string[],
   here: (path: string) => boolean,
   wait = CALL
-): Promise<{ rows: Row[]; cut: boolean }> {
+): Promise<{ rows: Row[]; projects: Listed[]; cut: boolean }> {
   const starts = names.map((n) => n.trim().toLowerCase()).filter((n) => n !== '')
   const first = (title: string) => starts.some((n) => title.trimStart().toLowerCase().startsWith(n))
 
@@ -108,7 +126,7 @@ export async function listRows(
     return left > 0 ? within<T | null>(work(), null, left) : Promise.resolve(null)
   }
   const found = await timely(() => localWorkspaces(host, here))
-  if (!found) return { rows: [], cut: true }
+  if (!found) return { rows: [], projects: [], cut: true }
   let cut = found.cut
 
   // Two calls for each workspace, all of them in the same four lanes. One that is late is left out, and the list is cut.
@@ -141,13 +159,12 @@ export async function listRows(
 
   // As they look: a program can give its tab a title that differs only in spaces, hidden characters or look alike letters
   const seen = (s: string) => skeleton(s).replace(/\s+/g, ' ').trim()
-  const alone = new Map(found.all.map((w) => [w.workspace.id, w.alone]))
   // Also when only the project tells them apart: the same tab in two workspaces named `main` still says since when
-  const reads = (r: Row) => [r.workspace.name, alone.get(r.workspace.id)!].map((name, i) => JSON.stringify([i, seen(name), seen(r.title), r.state]))
+  const reads = (r: Row) => [r.workspace.name, r.workspace.alone].map((name, i) => JSON.stringify([i, seen(name), seen(r.title), r.state]))
   const times = new Map<string, number>()
   for (const key of rows.flatMap(reads)) times.set(key, (times.get(key) ?? 0) + 1)
   for (const r of rows) r.showSince = r.since !== null && reads(r).some((key) => times.get(key)! > 1)
-  return { rows: [...rows.filter((r) => r.coordinator), ...rows.filter((r) => !r.coordinator)], cut }
+  return { rows: [...rows.filter((r) => r.coordinator), ...rows.filter((r) => !r.coordinator)], projects: projectsIn(found.all, rows), cut }
 }
 
 type Terminals = Awaited<ReturnType<typeof terminalsOf>>

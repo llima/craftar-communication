@@ -17,8 +17,8 @@ test('manifestVersion, id, name, version, license, execution, pluginApi, main', 
   assert.equal(manifest.main, 'src/worker.ts')
 })
 
-test('engines deep equal { orca: ">=1.4.320" }', () => {
-  assert.deepEqual(manifest.engines, { orca: '>=1.4.320' })
+test('engines deep equal { orca: ">=1.4.324" }', () => {
+  assert.deepEqual(manifest.engines, { orca: '>=1.4.324' })
 })
 
 test('repository and homepage', () => {

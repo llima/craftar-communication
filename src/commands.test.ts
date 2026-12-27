@@ -326,3 +326,12 @@ test('whoever asked is gone before the end: the message stays unread, and no dra
   told(await gone({ command: 'reply', delivery: w.d.id, input: input('x') }), 'unsure')
   assert.deepEqual(w.table.all(), [])
 })
+
+test('a draft keeps the project it was written in, with no name longer than 200 characters', async () => {
+  const { send, on, table } = await setup()
+  const long = '\u{1F600}'.repeat(5_000)
+  on.origin = async () => ({ terminal: 't1', agent: 'claude', session: 's1', tab: 'acme', workspace: { id: 'w1', name: long, alone: long, project: { id: 'p:1', name: long } } })
+  await send('Ben')
+  const cut = '\u{1F600}'.repeat(200)
+  assert.deepEqual(table.all()[0].origin.workspace, { id: 'w1', name: cut, alone: cut, project: { id: 'p:1', name: cut } })
+})

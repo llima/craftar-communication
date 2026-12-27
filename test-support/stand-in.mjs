@@ -97,7 +97,7 @@ async function start(home, sample, orca = null) {
   if (channel.state !== 'ours') throw new Error(`the channel is ${channel.state}`)
   const hand = (terminal, send) => {
     const { agent, session } = live(terminal)
-    const row = { terminal, workspace: { id: 'w1', name: 'acme' }, title: 'acme', agent, session, state: 'idle', since: null, coordinator: true, showSince: false }
+    const row = { terminal, workspace: { id: 'w1', name: 'acme', alone: 'acme', project: { id: 'p:1', name: 'acme' } }, title: 'acme', agent, session, state: 'idle', since: null, coordinator: true, showSince: false }
     return handOver({ message: 'm1', title: null, row, deliveries, program, there: () => true, send })
   }
   return { setup, rule: ready.rule, node: ready.node, program, drafts, table, seen, channel, hand }

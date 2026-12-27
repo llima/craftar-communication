@@ -19,12 +19,16 @@ export type Received = {
   at: string
 }
 
+/** `id`: `p:` and Orca's id of the project, or `w:` and that of the workspace where Orca gives none (Spec 69 section 4.8). Never told outside this computer. */
+export type Project = { id: string; name: string }
+
 export type Origin = {
   terminal: string | null
   agent: string | null
   session: string | null
   tab: string | null
-  workspace: { id: string; name: string } | null
+  /** `name`: with its project. The rest is absent in what an earlier version kept. */
+  workspace: { id: string; name: string; alone?: string; project?: Project } | null
 }
 
 export interface Book {
@@ -65,6 +69,9 @@ export const titleMark = (title: string | null): string | null => (title === nul
 export type Live =
   | { answered: false }
   | { answered: true; open: boolean; agent: string | null; session: string | null }
+
+/** Orca's names have no limit, and any agent can rename its tab */
+export const cutName = (s: string): string => Array.from(s).slice(0, 200).join('')
 
 const HOURS_24 = 24 * 60 * 60 * 1000
 const DAYS_7 = 7 * 24 * 60 * 60 * 1000
