@@ -53,6 +53,13 @@ test('a pressed message leaves once, signed under the epoch in force, and the dr
   const second = await read(s, ben, sends(s)[1])
   assert.deepEqual([second.id, second.conversation, second.inReplyTo, second.title], [r.id, got.conversation, d.id, undefined])
   assert.deepEqual([p.outbox.origin(got.conversation)?.tab, p.outbox.origin(newId())], ['OTHER', null])
+  const asker = (id: string) => p.outbox.asker(got.conversation, id)?.tab ?? null
+  // The same agent in the same terminal, whose tab has another name now
+  assert.deepEqual([asker(d.id), asker(r.id)], ['OTHER', 'OTHER'])
+  // Of no terminal: there is nobody to offer, nor to say that is closed
+  const none = await press(p, ben.person, 'Once more', { conversation: got.conversation, inReplyTo: d.id, title: null, origin: { ...from('OTHER'), terminal: null } })
+  await p.outbox.run()
+  assert.deepEqual([sends(s).length, asker(none.id)], [3, null])
 })
 
 test('nothing but a press makes a send: not a draft, an event, a reconnection or a run', async () => {

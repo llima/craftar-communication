@@ -29,6 +29,8 @@ export type Leaving = {
   pressedAt: number
   /** Bytes that carry it may have reached the service */
   tried: boolean
+  /** As in its draft */
+  received?: string
 }
 /** `not_delivered`: the service lost it in a restore, and nobody was known to have it */
 export type Why = 'recipient_left' | 'not_delivered' | 'conversation_gone' | 'unconfirmed' | 'refused'
@@ -123,11 +125,11 @@ export class Outbox {
       this.mayGo(from?.id ?? d.id)
       // Only now: one that cannot go stays the message it was
       if (from) await this.asDraft(from, d)
-      const { id, to, inReplyTo, origin } = d
+      const { id, to, inReplyTo, origin, received } = d
       const pressedAt = Math.max(this.now(), d.at + 1, ...this.table.all().map((l) => l.pressedAt + 1))
       // The row that it came back from. One of the same id is replaced.
       await this.takeOut(d, id)
-      await this.table.put(id, { id, to, conversation: d.conversation ?? newId(), inReplyTo, title, text, origin, pressedAt, tried: false, wire: null, next: null, unconfirmed: false })
+      await this.table.put(id, { id, to, conversation: d.conversation ?? newId(), inReplyTo, title, text, origin, pressedAt, tried: false, wire: null, next: null, unconfirmed: false, ...(received !== undefined && { received }) })
       this.over.delete(id)
       // Kept from here on: a draft that stays is taken out before the message leaves
       await this.drafts.discard(id).catch(() => {})
@@ -184,7 +186,7 @@ export class Outbox {
       const [i, c, wire] = [this.mail.item(id), await this.mail.content(id), this.mail.wire(id)]
       if (!i || !c || !wire || this.table.get(id)?.lost) return
       await this.table.put(id, {
-        id, to: i.to, conversation: i.conversation, inReplyTo: i.inReplyTo, title: c.title ?? null, text: c.text, origin: this.origin(i.conversation) ?? NOWHERE,
+        id, to: i.to, conversation: i.conversation, inReplyTo: i.inReplyTo, title: c.title ?? null, text: c.text, origin: this.asker(i.conversation, id) ?? this.wrote(i.conversation, id),
         pressedAt: Date.parse(i.at), tried: true, next: newId(), unconfirmed: false, lost: true,
         // Another computer of this person signed it: this one signs it again
         wire: readMessage(wire).from.machine === this.team.me().machine ? wire : null,
@@ -265,6 +267,11 @@ export class Outbox {
     return [...drafts, ...rows.map((l) => ({ draft: { ...this.draftOf(l), id: l.id, at: l.pressedAt }, ...(l.lost ? this.said(l.id) : UNCONFIRMED) }))]
   }
 
+  /** The answers that came back and stay here, not among the drafts */
+  answers(): { id: string; inReplyTo: string; at: number; received?: string }[] {
+    return this.table.all().flatMap((l) => (l.unconfirmed && l.inReplyTo !== null ? [{ id: l.id, inReplyTo: l.inReplyTo, at: l.pressedAt, received: l.received }] : []))
+  }
+
   /** Why one that the service lost is still here: its last press may have been refused */
   private said(id: string): Omit<Returned, 'id'> {
     const r = this.returned.get(id)
@@ -292,7 +299,15 @@ export class Outbox {
   /** Of one message sent from this computer. `null`: another agent wrote there since, or nobody knows. */
   asker(conversation: string, message: string): Origin | null {
     const a = this.origins.get(conversation)
-    return a?.messages?.includes(message) ? a.origin : null
+    return a?.origin?.terminal && a.messages?.includes(message) ? a.origin : null
+  }
+
+  /** The names of the agent that wrote it, with no terminal to offer: another one wrote there since */
+  private wrote(conversation: string, message: string): Origin {
+    const by = this.talks.writer(message, conversation)
+    if (!by) return NOWHERE
+    const project = this.talks.all().find((x) => x.id === by.project)
+    return { ...NOWHERE, tab: by.tab, workspace: { id: '', name: by.where, alone: by.alone, ...(project && { project }) } }
   }
 
   private async asked(a: Asked, message: string): Promise<void> {
@@ -308,7 +323,7 @@ export class Outbox {
     const first = l.inReplyTo === null
     return {
       id: l.next ?? l.id, to: l.to, conversation: first ? null : l.conversation, inReplyTo: l.inReplyTo, title: l.title, text: l.text,
-      origin: l.origin, at: Math.max(this.now(), l.pressedAt),
+      origin: l.origin, at: Math.max(this.now(), l.pressedAt), ...(l.received !== undefined && { received: l.received }),
     }
   }
 

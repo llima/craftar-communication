@@ -604,6 +604,10 @@ test('nothing is handed over while the title on the page is not the one that the
   // That of a draft is only on the page
   await now(talkOf([waits()], { title: 'Of a draft', told: null }))
   assert.ok(w.buttons().includes('Hand over'))
+  // One of that id that somebody else sent is not on the page
+  w.rows.m2 = listed([agent()], { title: 'Never shown' })
+  await now(talkOf([waits()], { title: 'Of a draft', told: 'Never shown' }))
+  assert.ok(w.buttons().includes('-Hand over'))
 })
 
 test('out of the team it is only read', async () => {

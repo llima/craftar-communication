@@ -231,7 +231,7 @@ function message(ui: Ui, o: Open, t: Talk, i: Item, choice: boolean, here: boole
     ui.said(at, hand?.failed),
     listed && long.has(i.id) && i.counts !== null && h('p', { class: 'm', key: 'long' }, `${lines(i.counts.lines)}. Scroll to the end to hand over.`),
     ...(here ? pick(ui, o, t) : []),
-    ...(listed ? agents(ui, i.id, at, t.told, () => { o.handing = null; ui.redraw() }) : []),
+    ...(listed ? agents(ui, i.id, at, t, () => { o.handing = null; ui.redraw() }) : []),
     hand !== null && asks(ui, 'Set aside, without handing over', { at, name: 'cc.aside', input: { id: i.id }, target: i.id, kind: 'lk', then: (did) => { if (did.ok && o.handing === i.id) { o.handing = null; ui.redraw() } } }),
     inTeam && hand === null && !listed && !choice && i.canHand && t.project !== null && line(turn('Hand over again', () => { o.handing = i.id; ui.redraw(); void talkRead(ui) })))
 }

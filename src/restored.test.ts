@@ -10,6 +10,7 @@ import { newMachine } from '../test-support/acme-team'
 import { nonJsonPath } from '../test-support/orca-json'
 import type { Service } from '../test-support/acme-plugin'
 import { ServiceError } from './connection'
+import type { Talk } from './requests'
 import type { ChangeView, Press, View } from './view'
 
 afterEach(endWorlds)
@@ -166,6 +167,38 @@ test('a message that the service lost is above to be sent, in no other part, and
   assert.equal(await w.plugin.outbox.press({ id: d.id }, 'x'), true)
   await until(() => w.plugin.outbox.waiting().length === 0)
   assert.deepEqual([(await waits(w)).drafts, await history(), a.s.count('send')], [[], ['sent'], 2])
+})
+
+test('two lost messages of one conversation, of two agents: each comes back with the name of the one that wrote it', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const service = a.g.service() as Service
+  const event = service.next() - 1
+  const from = (n: number, name: string) => ({ terminal: `term_${n}`, agent: 'claude', session: `s${n}`, tab: name, workspace: { id: `w${n}`, name: `acme-shop \u00b7 ${name}`, alone: name, project: { id: 'p:a', name: 'acme-shop' } } })
+  const { plugin: p } = w
+  const sent: string[] = []
+  for (const [n, name] of [[1, 'FIRST'], [2, 'SECOND']] as const) {
+    const before = sent[0] && p.mail.item(sent[0])
+    const d = (await p.drafts.add({ to: a.ana.person, conversation: before ? before.conversation : null, inReplyTo: before ? before.id : null, title: before ? null : 'one', text: name, origin: from(n, name) })) as { id: string }
+    await p.outbox.press(d, name)
+    await until(() => p.outbox.waiting().length === 0 && p.mail.item(d.id) !== null)
+    sent.push(d.id)
+  }
+  const r = await restore(service, a.t.state.seq, event)
+  a.s.incarnation = r.incarnation
+  await r.confirm()
+  a.s.drop()
+  await until(async () => p.outbox.back().length === 2)
+  const { drafts, items } = await asks<Talk>(w, 'cc.conversation', { id: p.mail.item(sent[0])!.conversation, count: 50, older: 0 })
+  assert.deepEqual(sent.map((id) => { const d = drafts.find((x) => x.id === id)!; return [d.agent, d.place] }), [['FIRST', 'FIRST'], ['SECOND', 'SECOND']])
+  assert.deepEqual(sent.map((id) => items.find((x) => x.id === id)!.by?.agent), ['FIRST', 'SECOND'])
+  // Only the second one's terminal is known as that of its message
+  const [first, second] = sent.map((id) => p.outbox.back().find((b) => b.draft.id === id)!.draft.origin)
+  assert.deepEqual([first.terminal, first.workspace?.project, second.terminal], [null, { id: 'p:a', name: 'acme-shop' }, 'term_2'])
+  // Sent again, its answer is offered to nobody in advance, and no terminal is said to be closed
+  assert.equal(await p.outbox.press({ id: sent[0] }, 'FIRST'), true)
+  await until(() => p.outbox.waiting().length === 0 && p.outbox.back().length === 1)
+  assert.equal(p.outbox.asker(p.mail.item(sent[0])!.conversation, sent[0]), null)
 })
 
 test('a lost message whose person then left is never said to be unsent, also after a Send that was refused', async () => {

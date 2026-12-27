@@ -317,7 +317,7 @@ export class Plugin {
     const drafts = new Drafts(store.table<Draft>('drafts'), now)
     const deliveries = new Deliveries(store.table<Delivery>('deliveries'), now, look(this.orca.host), (id): Promise<void> => mail.handed(id))
     const talks = new Talks(store)
-    const mail: Mail = new Mail({ team, store, deliveries, drafts, talks, ask, clock, after, arrived: (i) => this.arrived(i), notDelivered: (id): Promise<void> => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id) })
+    const mail: Mail = new Mail({ team, store, deliveries, drafts, talks, ask, clock, after, arrived: (i) => this.arrived(i), notDelivered: (id): Promise<void> => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id), answers: () => outbox.answers() })
     talks.here = () => mail.all()
     const outbox: Outbox = new Outbox({ team, mail, vault, store, drafts, talks, ask, clock, connected, after })
     const recovery = new Recovery({ team, store })

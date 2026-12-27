@@ -52,7 +52,7 @@ async function setup(everyone: Person[] = [ME, BEN], text = 'the question') {
   const book: Book = { teamName: () => s.team, people: () => everyone, received: async (id) => (id === 'm1' ? s.message : null), project: () => s.project }
   const table = memory<Draft>()
   const deliveries = new Deliveries(memory<Delivery>(), () => 0, async () => s.live, async () => void s.read++)
-  const d = await deliveries.make({ message: 'm1', terminal: 't1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'acme', where: 'acme', title: titleMark('a title') })
+  const d = await deliveries.make({ received: 'RECEIVED', message: 'm1', terminal: 't1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'acme', where: 'acme', title: titleMark('a title') })
   const on = {
     book, deliveries, drafts: new Drafts(table, () => 0), program: '/acme/craftar-message',
     origin: async (): Promise<Origin> => ({ ...NOWHERE, agent: 'claude' }),
@@ -230,6 +230,7 @@ test('reply: only after a reading, in the same conversation, with no title', asy
   assert.equal(draft.to, 'ben0ben0')
   assert.equal(draft.conversation, 'c1')
   assert.equal(draft.inReplyTo, 'm1')
+  assert.equal(draft.received, 'RECEIVED')
   assert.equal(draft.title, null)
   assert.equal(draft.text, 'the answer\n\nwith three lines')
   told(await reply('x', { terminal: 't2' }), 'not_yours')

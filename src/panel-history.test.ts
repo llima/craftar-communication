@@ -64,7 +64,7 @@ test('the search waits for the typing to stop, and an answer to other words is d
 
 test('older ones come by themselves while the page has room, once each, and stop when the service says why', async () => {
   let n = 0
-  w.answer = (name, i) => (name !== 'cc.history' ? { ok: true } : ++n < 4 ? { items: [sent({ conversation: 'c' + n, title: 'n' + n })], before: 100 - n, say: null } : { items: [], before: 96, say: 'Too many requests. Try again at 11:20.' })
+  w.answer = (name) => (name !== 'cc.history' ? { ok: true } : ++n < 4 ? { items: [sent({ conversation: 'c' + n, title: 'n' + n })], before: 100 - n, say: null } : { items: [], before: 96, say: 'Too many requests. Try again at 11:20.' })
   await w.tab('History')
   await settle(20)
   assert.deepEqual(w.of('cc.history').map((i) => i.before), [null, 99, 98, 97])

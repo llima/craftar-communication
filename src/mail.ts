@@ -9,6 +9,7 @@ import type { TeamClock } from './clock'
 import { ServiceError, type Connection, type Ready } from './connection'
 import type { Deliveries } from './deliveries'
 import type { Drafts } from './drafts'
+import type { Outbox } from './outbox'
 import { Queue } from './host'
 import type { Blob, Kept, Store } from './store'
 import type { Talks } from './talks'
@@ -81,6 +82,8 @@ export class Mail {
   private readonly notDelivered: (id: string) => Promise<void>
   /** One that the service lost is erased here: its text goes from wherever it waits for a press */
   private readonly forget: (id: string) => Promise<void>
+  /** Answers that came back, and are not among the drafts */
+  private readonly answers: Outbox['answers']
   private readonly openOne: typeof openMessage
   private readonly blobs: { cursor: Blob<Cursor>; ids: Blob<Ids>; refusals: Blob<KeptRefusal[]> }
   /** What the network and the disk change together: a page, an event, a deletion */
@@ -108,7 +111,7 @@ export class Mail {
 
   constructor(p: {
     team: Team; store: Store; deliveries: Deliveries; drafts: Drafts; talks: Talks; ask: Connection['ask']; clock: TeamClock; arrived(i: Item): void
-    after(ms: number, run: () => void): void; notDelivered(id: string): Promise<void>; forget(id: string): Promise<void>
+    after(ms: number, run: () => void): void; notDelivered(id: string): Promise<void>; forget(id: string): Promise<void>; answers: Outbox['answers']
     open?: typeof openMessage
   }) {
     this.team = p.team
@@ -122,6 +125,7 @@ export class Mail {
     this.after = p.after
     this.notDelivered = p.notDelivered
     this.forget = p.forget
+    this.answers = p.answers
     this.openOne = p.open ?? openMessage
     this.blobs = { cursor: p.store.blob('cursor'), ids: p.store.blob('ids'), refusals: p.store.blob('refusals') }
     this.load()
@@ -635,7 +639,8 @@ export class Mail {
   private outlives(): Map<string, string> {
     const all = new Map<string, string>()
     const put = (id: string, at: string | null | undefined, late: number) => all.set(id, at ?? all.get(id) ?? this.talks.at(id) ?? new Date(late).toISOString())
-    for (const d of this.drafts.all()) if (d.inReplyTo !== null) put(d.inReplyTo, null, d.at)
+    for (const d of this.drafts.all()) if (d.inReplyTo !== null) put(d.inReplyTo, d.received, d.at)
+    for (const a of this.answers()) put(a.inReplyTo, a.received, a.at)
     for (const d of this.deliveries.all()) put(d.message, d.received, d.at)
     return all
   }
@@ -1086,7 +1091,8 @@ export class Mail {
     const first = await Promise.allSettled([this.deliveries.forget(id)])
     // After it, or a reply made meanwhile would stay
     const drafts = this.drafts.all().filter((d) => d.inReplyTo === id).map((d) => this.drafts.discard(d.id))
-    const failed = [...first, ...(await Promise.allSettled(drafts))].find((r) => r.status === 'rejected')
+    const answers = this.answers().filter((a) => a.inReplyTo === id).map((a) => this.forget(a.id))
+    const failed = [...first, ...(await Promise.allSettled([...drafts, ...answers]))].find((r) => r.status === 'rejected')
     if (failed) throw (failed as PromiseRejectedResult).reason
     if (this.isLost(id)) await this.forget(id)
     await this.store.table<string>('aside').remove(id)

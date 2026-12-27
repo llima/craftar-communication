@@ -208,7 +208,7 @@ async function reply(asked: Extract<Asked, { command: 'reply' }>, on: On, open: 
   if (!its(d, message, on)) return elsewhere(d, message, on)
   if (person.me) return say('yourself')
   if (!person.current) return say('left')
-  const place = { conversation: message.conversation, inReplyTo: message.id }
+  const place = { conversation: message.conversation, inReplyTo: message.id, ...(d.received !== undefined && { received: d.received }) }
   return draft(asked, person, place, on, open, () => on.deliveries.holds(d.id) && its(d, message, on))
 }
 
@@ -230,7 +230,7 @@ function called(person: Person, on: On): string {
 async function draft(
   asked: { command: 'send' | 'reply'; terminal: string | null; input: Uint8Array },
   person: Person,
-  place: { conversation: string | null; inReplyTo: string | null },
+  place: { conversation: string | null; inReplyTo: string | null; received?: string },
   on: On,
   open: () => boolean,
   holds: () => boolean

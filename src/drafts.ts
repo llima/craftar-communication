@@ -15,6 +15,8 @@ export type Draft = {
   text: string
   origin: Origin
   at: number
+  /** When the service received the message that it answers: it ends with that one, whatever else is still known of it. Absent in what an earlier version kept. */
+  received?: string
 }
 
 const MAX_DRAFTS = 20

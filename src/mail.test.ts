@@ -1434,6 +1434,54 @@ test('what an agent had of a message that left the disk goes with the retention,
   assert.deepEqual([left(), p.talks.project(c.conversation)], [[0, 0], null])
 })
 
+test('an answer that came back unconfirmed goes with its question, deleted or past its time', async () => {
+  for (const how of ['deleted', 'expired']) {
+    const { t, ana, ben, s, p } = await acme()
+    await p.mail.event(s.record(await t.add('settings', ana, { retentionDays: 30 })))
+    const q = await write(t, ben, ana.person)
+    await p.mail.event(s.message(q))
+    const { receivedAt } = p.mail.item(q.id)!
+    p.time.ms = 29 * DAY
+    const answer = async (text: string) => {
+      const d = (await p.drafts.add({ to: ben.person, conversation: q.conversation, inReplyTo: q.id, title: null, text, origin: { terminal: null, agent: null, session: null, tab: null, workspace: null }, received: receivedAt })) as { id: string }
+      await p.outbox.press(d, text)
+      await p.outbox.run()
+    }
+    s.before = async (f) => { if (f.type === 'send') throw new ServiceError('id_conflict') }
+    await answer('one')
+    assert.deepEqual(p.outbox.back().map((b) => [b.draft.text, b.why, b.draft.received]), [['one', 'unconfirmed', receivedAt]])
+    await p.store.messages.remove(q.id)
+    await p.mail.sweep()
+    assert.equal(p.outbox.back().length, 1)
+    s.before = async () => {}
+    if (how === 'deleted') await p.mail.event(s.event({ kind: 'deleted', id: q.id }) as P.TeamEvent)
+    else p.time.ms = 30 * DAY + 1
+    await p.mail.sweep()
+    assert.deepEqual([p.outbox.back(), p.store.table('outbox').all()], [[], []], how)
+  }
+})
+
+test('a draft of an answer that the disk kept at the retention goes at the next sweep, not a month after it was written', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  await p.mail.event(s.record(await t.add('settings', ana, { retentionDays: 30 })))
+  const q = await write(t, ben, ana.person)
+  await p.mail.event(s.message(q))
+  const { receivedAt: received } = p.mail.item(q.id)!
+  p.time.ms = 28 * DAY
+  const h = await p.deliveries.make({ received, message: q.id, terminal: 't1', agent: 'claude', session: 's', workspace: 'w', tab: 'C', where: 'a', title: null })
+  await p.deliveries.opened(h.id)
+  await p.drafts.add({ to: ben.person, conversation: q.conversation, inReplyTo: q.id, title: null, text: 'x', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null }, received })
+  await p.store.messages.remove(q.id)
+  p.time.ms = 30 * DAY + 1
+  const { discard } = p.drafts
+  p.drafts.discard = async () => { throw new StoreFailed() }
+  await p.mail.sweep().catch(() => {})
+  p.drafts.discard = discard
+  assert.deepEqual([p.deliveries.all().length, p.drafts.all().length], [0, 1])
+  await p.mail.sweep()
+  assert.equal(p.drafts.all().length, 0)
+})
+
 test('the coordinator that an earlier version kept stays while a message of its conversation is here, and goes with the last one', async () => {
   const { t, ana, ben, s, p } = await acme()
   const a = await write(t, ben, ana.person)

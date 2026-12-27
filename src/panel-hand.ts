@@ -96,8 +96,8 @@ export const choosesAgent = (id: string): boolean => {
 /** Its conversation is about another project now */
 export const forgetAgents = (ids: string[]): void => { for (const id of ids) for (const held of [rows, choosing]) held.delete(id) }
 
-/** The agents that message `id` may go to, of its conversation's project. `at`: where a press says what failed. `title`: the one on the page. `done`: it was handed over. */
-export function agents(ui: Ui, id: string, at: string, title: string | null, done = () => {}): Kid[] {
+/** The agents that message `id` may go to, of its conversation's project. `at`: where a press says what failed. `page`: its titles, the one on it and the one that the agent would read. `done`: it was handed over. */
+export function agents(ui: Ui, id: string, at: string, page: { title: string | null; told: string | null }, done = () => {}): Kid[] {
   const { setup, notices: said } = ui.view
   const other = said.some((n) => n.kind === 'other_orca')
   const r = rows.get(id)
@@ -108,8 +108,8 @@ export function agents(ui: Ui, id: string, at: string, title: string | null, don
   if (off && settingUp === id) out.push(...repairCard(ui, () => { settingUp = null; ui.redraw() }))
   else if (off) out.push(note('Your agents cannot read messages yet.', false, 'off'), turn('Set up', () => { settingUp = id; ui.redraw() }, 'b go'))
   if (!r) return out
-  // Of another title than the one on the page: the next reading brings both
-  const stale = r.title !== title
+  // Of another title than the one on the page: the next reading brings both. A draft that begins a conversation of the same id hides the other title until it goes.
+  const stale = r.title !== page.told || (page.told !== null && page.told !== page.title)
 
   const chosen = r.rows.find((x) => x.terminal === r.chosen)
   if (chosen && !choosesAgent(id)) {

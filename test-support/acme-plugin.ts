@@ -44,7 +44,7 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
   const drafts = new Drafts(store.table<Draft>('drafts'), now)
   const talks = new Talks(store)
   const news: Item[] = []
-  mail = new Mail({ team, store, deliveries, drafts, talks, ask: s.ask, clock, after: (ms, run) => { waits.push(ms); timers.push(run) }, arrived: (i) => news.push(i), notDelivered: (id) => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id), open: o.open })
+  mail = new Mail({ team, store, deliveries, drafts, talks, ask: s.ask, clock, after: (ms, run) => { waits.push(ms); timers.push(run) }, arrived: (i) => news.push(i), notDelivered: (id) => outbox.notDelivered(id), forget: (id): Promise<void> => outbox.forget(id), answers: () => outbox.answers(), open: o.open })
   const timers: (() => void)[] = []
   /** Of the timers of the mail */
   const waits: number[] = []
