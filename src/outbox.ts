@@ -396,7 +396,9 @@ export class Outbox {
   }
 
   /** The service has its message: from here on the conversation has its agent's project. A stop before the row goes does it again. */
-  private async began(l: Kept, at = this.mail.item(l.id)?.receivedAt): Promise<void> {
+  private async began(l: Kept): Promise<void> {
+    // Deleted already, it brings nothing
+    const at = this.mail.item(l.id)?.receivedAt
     if (at) await this.talks.began({ conversation: l.conversation, id: l.id, at, first: l.inReplyTo === null }, l.origin).catch(() => {})
   }
 
@@ -453,7 +455,7 @@ export class Outbox {
       if (this.mail.isDeleted(l.id)) await this.mail.removeAgain(l.id)
       else {
         await this.mail.sent(wire, event, receivedAt)
-        await this.began(l, receivedAt)
+        await this.began(l)
       }
       await this.table.remove(l.id)
       return 'done'

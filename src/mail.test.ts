@@ -1331,7 +1331,8 @@ test('the project of a conversation stays when its messages leave the disk, and 
   }
   const next = await write(t, ben, ana.person, { conversation: a.conversation, inReplyTo: a.id })
   await p.mail.event(s.message(next))
-  assert.deepEqual(p.talks.known(a.conversation), [next.id], 'one that comes is known')
+  await p.mail.sweep()
+  assert.deepEqual(p.talks.known(a.conversation).length, 2, 'what is here is known by the next sweep')
   await p.talks.choose(a.conversation, SHOP, p.mail.conversation(a.conversation))
   // To make room, as the store does it by itself
   await p.store.messages.remove(a.id)
@@ -1361,29 +1362,13 @@ test('a record that the disk refuses to erase keeps its message, and the next sw
   assert.deepEqual([kept(p), p.talks.project(a.conversation), p.store.table('projects').all()], [[], null, []])
 })
 
-test('a record of its project that the disk refuses stops no message', async () => {
+test('a deletion of a message that is not on the disk takes its record, and one that the disk refused goes at the next sweep', async () => {
   const { t, ana, ben, s, p } = await acme()
   const a = await write(t, ben, ana.person)
-  p.talks.came = async () => { throw new StoreFailed() }
-  await p.mail.event(s.message(a))
-  assert.deepEqual([kept(p), s.acks, p.news.length], [[a.id], [a.id], 1])
-})
-
-test('a record whose message is not on the disk: one shown from the history joins it, and one that the disk refused to erase goes at the next sweep', async () => {
-  const { t, ana, ben, s } = await acme()
-  const a = await write(t, ben, ana.person)
   const b = await write(t, ben, ana.person, { conversation: a.conversation, inReplyTo: a.id })
-  for (const m of [a, b]) s.message(m)
-  const p = await plugin(ana, s)
-  await p.resume()
-  await p.talks.choose(a.conversation, SHOP, [{ id: a.id, receivedAt: AT }])
-  p.store.messages.put = async () => false
-  await p.mail.older(null)
-  await soon()
-  assert.deepEqual([kept(p), p.talks.known(a.conversation).length], [[], 2])
-  p.mail.load()
-  await p.resume()
-  assert.deepEqual(p.mail.all(), [])
+  for (const m of [a, b]) await p.mail.event(s.message(m))
+  await p.talks.choose(a.conversation, SHOP, p.mail.conversation(a.conversation))
+  for (const m of [a, b]) await p.store.messages.remove(m.id)
   const real = p.talks.gone
   p.talks.gone = async () => { throw new StoreFailed() }
   await assert.rejects(p.mail.event(s.event({ kind: 'deleted', id: a.id }) as P.TeamEvent), StoreFailed)
@@ -1394,4 +1379,53 @@ test('a record whose message is not on the disk: one shown from the history join
   assert.deepEqual(p.talks.project(a.conversation), SHOP)
   await p.mail.sweep()
   assert.deepEqual([p.talks.project(a.conversation), p.store.table('projects').all()], [null, []])
+})
+
+test('the retention ends the record of a message that left the disk', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  await p.mail.event(s.record(await t.add('settings', ana, { retentionDays: 30 })))
+  const a = await write(t, ben, ana.person)
+  await p.mail.event(s.message(a))
+  await p.talks.choose(a.conversation, SHOP, p.mail.conversation(a.conversation))
+  await p.store.messages.remove(a.id)
+  p.time.ms = 30 * DAY
+  await p.mail.sweep()
+  assert.deepEqual(p.talks.project(a.conversation), SHOP)
+  p.time.ms = 30 * DAY + 1
+  await p.mail.sweep()
+  assert.deepEqual([p.talks.project(a.conversation), p.store.table('projects').all()], [null, []])
+})
+
+test('the coordinator that an earlier version kept stays while a message of its conversation is here, and goes with the last one', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const a = await write(t, ben, ana.person)
+  const b = await write(t, ben, ana.person, { conversation: a.conversation, inReplyTo: a.id })
+  for (const m of [a, b]) await p.mail.event(s.message(m))
+  const origins = p.store.table<object>('origins')
+  await origins.put(a.conversation, { conversation: a.conversation, origin: null, at: 1 })
+  await p.mail.sweep()
+  await p.mail.event(s.event({ kind: 'deleted', id: a.id }) as P.TeamEvent)
+  assert.equal(origins.all().length, 1)
+  await p.mail.event(s.event({ kind: 'deleted', id: b.id }) as P.TeamEvent)
+  assert.equal(origins.all().length, 0)
+})
+
+test('many messages of conversations with a project cost no write more than the others, and one for each conversation at the sweep', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const firsts = await Promise.all(Array.from({ length: 4 }, () => write(t, ben, ana.person)))
+  for (const m of firsts) {
+    await p.mail.event(s.message(m))
+    await p.talks.choose(m.conversation, SHOP, p.mail.conversation(m.conversation))
+  }
+  const its = () => p.disk.writes.filter((k) => /^(talks|projects)\//.test(k)).length
+  const before = its()
+  for (let i = 0; i < 40; i++) s.message(await write(t, ben, ana.person, { conversation: firsts[i % 4].conversation, inReplyTo: firsts[i % 4].id }))
+  await p.resume()
+  assert.deepEqual([kept(p).length, its() - before], [44, 0])
+  await p.mail.sweep()
+  assert.deepEqual([its() - before, p.talks.known(firsts[0].conversation).length], [4, 11])
+  p.time.ms += 400 * DAY
+  await p.mail.sweep()
+  assert.deepEqual([kept(p), p.store.table('talks').all()], [[], []])
+  assert.ok(its() - before <= 9, String(its() - before))
 })

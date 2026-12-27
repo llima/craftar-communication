@@ -253,7 +253,8 @@ export class Mail {
     }
     if (redo.from !== null) {
       const a = await this.ask({ type: 'sync', after: redo.from }, 'events')
-      for (const e of a.events) if (e.kind === 'deleted' && this.local(e.id)) await this.deleted(e.id)
+      // One that left the disk may still have its project here
+      for (const e of a.events) if (e.kind === 'deleted' && (this.local(e.id) || this.talks.has(e.id))) await this.deleted(e.id)
       if (a.upTo < redo.to && (!a.more || a.upTo <= redo.from)) throw new ServiceError('internal')
       return done({ ...redo, from: a.upTo >= redo.to ? null : a.upTo })
     }
@@ -590,10 +591,13 @@ export class Mail {
       const failed: unknown[] = []
       // One whose erasing was cut is still here
       const old = [...this.store.messages.newest(), ...this.fetched.values()].filter((k) => this.isGone(k.id) || this.expired(k.receivedAt))
+      const here = new Map<string, Kept[]>()
+      for (const k of this.held()) if (!this.expired(k.receivedAt)) here.set(k.conversation, [...(here.get(k.conversation) ?? []), k])
+      // Before they go, each record once and not once for each message
+      await this.talks.sweep((id, at) => this.over(id, at), (c) => here.get(c) ?? []).catch((e) => failed.push(e))
       for (const { id } of old) await this.erase(id).catch((e) => failed.push(e))
       const aside = this.store.table<string>('aside')
       for (const id of aside.all()) if (!this.local(id)) await aside.remove(id).catch((e) => failed.push(e))
-      await this.talks.sweep((id, at) => this.over(id, at), new Set(this.held().map((k) => k.conversation))).catch((e) => failed.push(e))
       const floor = day(now) - this.window()
       // One that left the disk, and whose text waits to be sent again
       const rows = this.store.table<{ id: string; pressedAt: number }>('outbox')
@@ -1017,9 +1021,7 @@ export class Mail {
 
   /** For as long as the plugin runs, the last ones asked for */
   private remember(m: MessagePayload, i: HistoryItem): void {
-    const k = this.asKept(m, i.message, i.event, i.receivedAt, i.deliveredAt)
-    this.fetched.set(m.id, k)
-    void this.talks.came(k).catch(() => {})
+    this.fetched.set(m.id, this.asKept(m, i.message, i.event, i.receivedAt, i.deliveredAt))
     let size = 0
     for (const [id, k] of [...this.fetched].reverse()) if ((size += k.wire.payload.length) > FETCHED) this.fetched.delete(id)
   }
@@ -1034,12 +1036,8 @@ export class Mail {
     }
   }
 
-  private async keep(m: MessagePayload, wire: Signed, event: number, receivedAt: string, deliveredAt: string | null, pinned: boolean): Promise<boolean> {
-    const k = this.asKept(m, wire, event, receivedAt, deliveredAt)
-    const kept = await this.store.messages.put(k, pinned)
-    // The message matters more than the project's record of it
-    if (kept) await this.talks.came(k).catch(() => {})
-    return kept
+  private keep(m: MessagePayload, wire: Signed, event: number, receivedAt: string, deliveredAt: string | null, pinned: boolean): Promise<boolean> {
+    return this.store.messages.put(this.asKept(m, wire, event, receivedAt, deliveredAt), pinned)
   }
 
   private async delivered(id: string, at: string): Promise<void> {
@@ -1070,7 +1068,7 @@ export class Mail {
     if (this.isLost(id)) await this.forget(id)
     await this.store.table<string>('aside').remove(id)
     const of = this.store.messages.get(id)?.conversation ?? this.fetched.get(id)?.conversation ?? null
-    await this.talks.gone(id, of !== null && this.of(of).every((k) => k.id === id) ? of : null)
+    await this.talks.gone(id, of, (c) => this.of(c).filter((k) => k.id !== id))
     await this.store.messages.remove(id)
     this.fetched.delete(id)
     this.headers.delete(id)

@@ -9,16 +9,20 @@ import type { Store } from './store'
 export type Writer = { tab: string | null; where: string; alone: string; project: string | null }
 /** `at`: when the service received it */
 type Said = { at: string; by: Writer | null }
+/** A message that is on this computer */
+type Here = { id: string; receivedAt: string }
 type Kept = { conversation: string; project: string | null; messages: Record<string, Said> }
 
 const CONVERSATIONS = 2_000
 const MESSAGES = 50
-/** Of JSON, in characters: what the messages that may not leave let it take (`DRAFTS` in store.ts) */
+/** Of JSON, in bytes: what the messages that may not leave let it take (`DRAFTS` in store.ts) */
 const ALL = 256 * 1024
 const NAME = 60
 const cut = (s: string, most = NAME) => Array.from(s).slice(0, most).join('')
 /** A row of the disk may lack what a later version reads */
 const said = (k: Kept | null) => Object.entries(k?.messages ?? {})
+const knows = (k: Kept, message: string) => k.messages != null && Object.hasOwn(k.messages, message)
+const saidOf = (here: Here[]): Record<string, Said> => Object.fromEntries(here.map(({ id, receivedAt }) => [id, { at: receivedAt, by: null }]))
 const newestOf = (k: Kept) => said(k).reduce((n, [, { at }]) => (at > n ? at : n), '')
 
 export class Talks {
@@ -27,6 +31,7 @@ export class Talks {
   /** The coordinator of each conversation, which `Outbox` writes: it holds names too */
   private readonly origins: Table<{ conversation: string }>
   private readonly leaving: Table<{ conversation: string }>
+  private readonly sizes = new WeakMap<object, number>()
   /** Each change reads a row and then writes it */
   private readonly queue = new Queue()
 
@@ -74,63 +79,61 @@ export class Talks {
   }
 
   /** The person's choice. `messages`: those that are here now. */
-  choose(conversation: string, project: Project, messages: { id: string; receivedAt: string }[]): Promise<void> {
+  choose(conversation: string, project: Project, messages: Here[]): Promise<void> {
     return this.queue.run(async () => {
       const old = this.table.get(conversation)
       // The name first: a conversation never has a project that nobody can name
       await this.projects.put(project.id, { id: project.id, name: cut(project.name) })
-      const all = messages.map(({ id, receivedAt }): [string, Said] => [id, { at: receivedAt, by: null }])
-      await this.put({ conversation, project: project.id, messages: { ...Object.fromEntries(all), ...old?.messages } })
+      await this.put({ conversation, project: project.id, messages: { ...saidOf(messages), ...old?.messages } })
       if (old?.project) await this.unnamed(old.project).catch(() => {})
     })
   }
 
-  /** A message of a conversation that has a record. Of any other nothing is kept. */
-  came(m: { conversation: string; id: string; receivedAt: string }): Promise<void> {
+  /** Whether a record knows that message, held here or not */
+  has(message: string): boolean {
+    return this.table.all().some((k) => knows(k, message))
+  }
+
+  /** Deleted, or past its time: never one that left the disk to make room. `of`: its conversation, when it is held. `held`: what is left here of one. */
+  gone(message: string, of: string | null, held: (conversation: string) => Here[]): Promise<void> {
     return this.queue.run(async () => {
-      const old = this.table.get(m.conversation)
-      if (old && !this.known(m.conversation).includes(m.id)) await this.put({ ...old, messages: { ...old.messages, [m.id]: { at: m.receivedAt, by: null } } })
+      for (const k of this.table.all()) if (knows(k, message)) await this.keeps(k, (id) => id === message, held)
+      if (of !== null && this.origins.get(of) && !this.table.get(of) && !held(of).length) await this.origins.remove(of)
     })
   }
 
-  /** Deleted, or past its time: never one that left the disk to make room. `last`: the conversation that it is the last one held of. */
-  gone(message: string, last: string | null): Promise<void> {
-    return this.queue.run(async () => {
-      for (const k of this.table.all()) if (said(k).some(([id]) => id === message)) await this.without(k, (id) => id === message)
-      if (last !== null && !this.table.get(last) && this.origins.get(last)) await this.origins.remove(last)
-    })
-  }
-
-  /** The names as Orca gives them now. Whether one of ours changed. */
+  /** The names as Orca gives them now. Whether one of ours changed: one that the disk refuses waits for the next time. */
   seen(projects: Project[]): Promise<boolean> {
     return this.queue.run(async () => {
       let changed = false
       for (const { id, name } of projects) {
         const old = this.projects.get(id)
         if (!old || old.name === cut(name)) continue
-        await this.projects.put(id, { id, name: cut(name) })
-        changed = true
+        await this.projects.put(id, { id, name: cut(name) }).then(() => { changed = true }, () => {})
       }
       return changed
     })
   }
 
-  /** What a stop, or a disk that refused, left behind. `over`: deleted or past its time, held or not. `held`: the conversations with a message here. */
-  sweep(over: (id: string, at: string) => boolean, held: Set<string>): Promise<void> {
+  /** Each record with what is here now: no message writes it as it comes. And what a stop, or a disk that refused, left behind.
+   * `over`: deleted or past its time, held or not. `held`: what is here of a conversation, but for those. */
+  sweep(over: (id: string, at: string) => boolean, held: (conversation: string) => Here[]): Promise<void> {
     return this.queue.run(async () => {
       const failed: unknown[] = []
       const each = async <T>(list: T[], work: (x: T) => Promise<void>) => { for (const x of list) await work(x).catch((e) => failed.push(e)) }
-      await each(this.table.all(), async (k) => { if (!said(k).length || said(k).some(([id, { at }]) => over(id, at))) await this.without(k, over) })
+      await each(this.table.all(), (k) => this.keeps(k, over, held))
       await each(this.projects.all(), ({ id }) => this.unnamed(id))
       const waits = new Set(this.leaving.all().map((l) => l.conversation))
-      await each(this.origins.all(), async ({ conversation: c }) => { if (!held.has(c) && !waits.has(c) && !this.table.get(c)) await this.origins.remove(c) })
+      await each(this.origins.all(), async ({ conversation: c }) => { if (!waits.has(c) && !this.table.get(c) && !held(c).length) await this.origins.remove(c) })
       if (failed.length) throw failed[0]
     })
   }
 
-  private async without(k: Kept, over: (id: string, at: string) => boolean): Promise<void> {
-    const left = said(k).filter(([id, { at }]) => !over(id, at))
-    if (left.length) return this.table.put(k.conversation, { ...k, messages: Object.fromEntries(left) })
+  /** Without those that are over, and with those that are here. It goes with the last one. */
+  private async keeps(k: Kept, over: (id: string, at: string) => boolean, held: (conversation: string) => Here[]): Promise<void> {
+    const here = held(k.conversation)
+    const messages = { ...saidOf(here), ...Object.fromEntries(said(k).filter(([id, { at }]) => !over(id, at))) }
+    if (Object.keys(messages).length) return this.put({ ...k, project: k.project ?? null, messages })
     await this.leave(k)
     if (this.origins.get(k.conversation)) await this.origins.remove(k.conversation)
   }
@@ -145,6 +148,13 @@ export class Talks {
     if (this.projects.get(id) && !this.table.all().some((k) => k.project === id)) await this.projects.remove(id)
   }
 
+  /** Of each row once: a table gives the same object until it changes */
+  private size(row: object): number {
+    const n = this.sizes.get(row) ?? Buffer.byteLength(JSON.stringify(row))
+    this.sizes.set(row, n)
+    return n
+  }
+
   /** The newest messages of it, and then room for it: the conversation that was silent for longest goes back to no project, never this one */
   private async put(k: Kept): Promise<void> {
     const newest = said(k).sort(([, a], [, b]) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, MESSAGES)
@@ -152,20 +162,19 @@ export class Talks {
     const old = this.table.get(k.conversation)
     if (old && old.project === now.project && same(old, now)) return
     await this.table.put(k.conversation, now)
-    const others = this.table.all().filter((x) => x.conversation !== k.conversation).sort((a, b) => (newestOf(a) < newestOf(b) ? -1 : 1))
-    const size = (x: unknown) => JSON.stringify(x).length
-    let all = [now, ...others, ...this.projects.all()].reduce((n, x) => n + size(x), 0)
+    const every = this.table.all()
+    let all = [...every, ...this.projects.all()].reduce((n, x) => n + this.size(x), 0)
+    if (every.length <= CONVERSATIONS && all <= ALL) return
+    const others = every.filter((x) => x.conversation !== k.conversation).sort((a, b) => (newestOf(a) < newestOf(b) ? -1 : 1))
     for (let n = others.length + 1; n > CONVERSATIONS || all > ALL; n--) {
       const first = others.shift()
       if (!first) return
-      all -= size(first)
+      all -= this.size(first)
       // It is tried again at the next change
       await this.leave(first).catch(() => {})
     }
   }
 }
 
-const same = (a: Kept, b: Kept) => {
-  const [x, y] = [said(a), said(b)]
-  return x.length === y.length && y.every(([id, { by }]) => a.messages[id] && (a.messages[id].by === null) === (by === null))
-}
+const same = (a: Kept, b: Kept) =>
+  said(a).length === said(b).length && said(b).every(([id, { by }]) => knows(a, id) && ((a.messages[id].by ?? null) === null) === (by === null))

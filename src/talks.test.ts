@@ -25,7 +25,10 @@ async function setup(data = new Map<string, string>(), secrets = fakeSecrets()) 
   const talks = new Talks(store)
   const rows = () => ['talks', 'projects', 'origins'].map((t) => store.table(t as 'talks').all().length)
   const never = () => false
-  return { disk: disk.w, store, talks, rows, sweep: (over: (id: string, at: string) => boolean = never, held: string[] = []) => talks.sweep(over, new Set(held)), again: () => setup(data, secrets) }
+  /** What is on this computer of each conversation */
+  const here: Record<string, { id: string; receivedAt: string }[]> = {}
+  const held = (c: string) => here[c] ?? []
+  return { disk: disk.w, store, talks, rows, here, gone: (id: string, of: string | null = null) => talks.gone(id, of, held), sweep: (over: (id: string, at: string) => boolean = never) => talks.sweep(over, held), again: () => setup(data, secrets) }
 }
 
 test('the first message brings its agent\u2019s project, once, and it is there after a restart', async () => {
@@ -59,9 +62,14 @@ test('the person\u2019s choice counts over the agent\u2019s, and the name that n
   await s.talks.choose('c1', BILLING, [{ id: 'm1', receivedAt: day(1) }, { id: 'm2', receivedAt: day(2) }])
   assert.deepEqual([s.talks.project('c1'), s.talks.writer('m1', 'c1')?.tab, s.talks.known('c1')], [BILLING, 'COORDINATOR', ['m2', 'm1']])
   assert.deepEqual(s.store.table('projects').all(), [BILLING])
-  await s.talks.came({ conversation: 'c1', id: 'm3', receivedAt: day(3) })
-  await s.talks.came({ conversation: 'c9', id: 'm9', receivedAt: day(3) })
-  assert.deepEqual([s.talks.known('c1'), s.talks.known('c9')], [['m3', 'm2', 'm1'], []])
+  s.here.c1 = [{ id: 'm3', receivedAt: day(3) }]
+  s.here.c9 = [{ id: 'm9', receivedAt: day(3) }]
+  await s.sweep()
+  assert.deepEqual([s.talks.known('c1'), s.talks.known('c9'), s.rows()[0]], [['m3', 'm2', 'm1'], [], 1])
+  assert.ok(s.talks.has('m3') && s.talks.has('m1') && !s.talks.has('m9'))
+  const written = s.disk.writes.length
+  await s.sweep()
+  assert.equal(s.disk.writes.length, written, 'nothing new, nothing written')
 })
 
 test('what is kept goes with its message, and the project and the coordinator with the last one', async () => {
@@ -72,18 +80,18 @@ test('what is kept goes with its message, and the project and the coordinator wi
     await s.talks.began({ conversation: c, id: c + 'b', at: day(2), first: false }, from(SHOP, 'second'))
     await origins.put(c, { conversation: c, origin: from(SHOP), at: 1 })
   }
-  await s.talks.gone('c1a', null)
+  await s.gone('c1a')
   assert.deepEqual([s.talks.writer('c1a', 'c1'), s.talks.writer('c1b', 'c1')?.tab, s.talks.project('c1')], [null, 'second', SHOP])
-  await s.talks.gone('c1b', null)
+  await s.gone('c1b')
   assert.deepEqual([s.talks.project('c1'), s.talks.project('c2'), s.rows()], [null, SHOP, [1, 1, 1]], 'the name is of the other one too')
-  await s.talks.gone('c2a', null)
-  await s.talks.gone('c2b', null)
+  await s.gone('c2a')
+  await s.gone('c2b')
   assert.deepEqual(s.rows(), [0, 0, 0])
   // What an earlier version wrote has no record: the last message that is held takes it
   await origins.put('c3', { conversation: 'c3', origin: from(undefined), at: 1 })
-  await s.talks.gone('c3a', null)
+  await s.gone('c3a')
   assert.equal(origins.all().length, 1)
-  await s.talks.gone('c3b', 'c3')
+  await s.gone('c3b', 'c3')
   assert.equal(origins.all().length, 0)
 })
 
@@ -92,7 +100,7 @@ test('what the disk refused to erase goes at the next sweep, of messages that ar
   await s.talks.began({ conversation: 'c1', id: 'm1', at: day(1), first: true }, from(SHOP))
   await s.talks.choose('c2', BILLING, [{ id: 'm2', receivedAt: day(2) }])
   s.disk.instead = (method) => (method === 'set' || method === 'delete' ? new HostSays('action_failed') : null)
-  await assert.rejects(s.talks.gone('m1', null), StoreFailed)
+  await assert.rejects(s.gone('m1'), StoreFailed)
   s.disk.instead = () => null
   assert.deepEqual(s.talks.project('c1'), SHOP, 'as it was')
   await s.sweep((id) => id === 'm1')
@@ -103,7 +111,8 @@ test('what the disk refused to erase goes at the next sweep, of messages that ar
   await s.store.table<object>('projects').put('p:1', SHOP)
   for (const c of ['c5', 'c6', 'c7']) await s.store.table<object>('origins').put(c, { conversation: c, origin: from(SHOP), at: 1 })
   await s.store.table<object>('outbox').put('m6', { id: 'm6', conversation: 'c6' })
-  await s.sweep(undefined, ['c7'])
+  s.here.c7 = [{ id: 'm7', receivedAt: day(1) }]
+  await s.sweep()
   assert.deepEqual([s.rows(), s.store.table<{ conversation: string }>('origins').all().map((o) => o.conversation)], [[0, 0, 2], ['c6', 'c7']])
 })
 
@@ -140,8 +149,8 @@ test('the 50 newest messages of a conversation, whatever order they come in', as
   const s = await setup()
   await s.talks.choose('c1', SHOP, Array.from({ length: 60 }, (_, i) => ({ id: 'm' + i, receivedAt: day(i) })))
   assert.deepEqual([s.talks.known('c1').length, s.talks.known('c1')[0], s.talks.known('c1').at(-1)], [50, 'm59', 'm10'])
-  await s.talks.came({ conversation: 'c1', id: 'old', receivedAt: day(3) })
-  await s.talks.came({ conversation: 'c1', id: 'new', receivedAt: day(99) })
+  s.here.c1 = [{ id: 'old', receivedAt: day(3) }, { id: 'new', receivedAt: day(99) }]
+  await s.sweep()
   assert.deepEqual([s.talks.known('c1').length, s.talks.known('c1')[0], s.talks.known('c1').at(-1)], [50, 'new', 'm11'])
 })
 
@@ -153,10 +162,10 @@ test('past a limit the conversation that was silent for longest has no project, 
   await s.talks.choose('older', BILLING, [{ id: 'x', receivedAt: day(-9) }])
   assert.deepEqual([talks.all().length, s.talks.project('older'), s.talks.project('c0'), s.talks.project('c1')], [2_000, BILLING, null, SHOP])
   // By its newest message, once that one is gone
-  await s.talks.came({ conversation: 'c1', id: 'late', receivedAt: day(5_000) })
+  await s.talks.began({ conversation: 'c1', id: 'late', at: day(5_000), first: false }, from(SHOP))
   await s.talks.choose('d1', SHOP, [{ id: 'y', receivedAt: day(6_000) }])
   assert.deepEqual([s.talks.project('c1'), s.talks.project('older')], [SHOP, null])
-  await s.talks.gone('late', null)
+  await s.gone('late')
   await s.talks.choose('d2', SHOP, [{ id: 'z', receivedAt: day(6_001) }])
   assert.equal(s.talks.project('c1'), null)
 })
@@ -164,9 +173,9 @@ test('past a limit the conversation that was silent for longest has no project, 
 test('all of it takes 256 KiB at most', async () => {
   const s = await setup()
   const talks = s.store.table<object>('talks')
-  const size = () => JSON.stringify(talks.all()).length
+  const size = () => Buffer.byteLength(JSON.stringify(talks.all()))
   for (let c = 0; c < 40; c++) {
-    const messages = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`m${c}-${i}`, { at: day(c), by: { tab: 'T'.repeat(60), where: 'w'.repeat(120), alone: 'w', project: 'p:1' } }]))
+    const messages = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`m${c}-${i}`, { at: day(c), by: { tab: '\u4e00'.repeat(40), where: 'w'.repeat(120), alone: 'w', project: 'p:1' } }]))
     await talks.put('c' + c, { conversation: 'c' + c, project: 'p:1', messages })
   }
   assert.ok(size() > 256 * 1024)
@@ -181,15 +190,52 @@ test('a row that lacks a part is no failure', async () => {
   await talks.put('c1', { conversation: 'c1' })
   await talks.put('c2', { conversation: 'c2', project: 'p:9', messages: { m2: { at: day(1) } } })
   assert.deepEqual([s.talks.project('c1'), s.talks.known('c1'), s.talks.project('c2'), s.talks.writer('m2', 'c2')], [null, [], null, null])
-  await s.talks.came({ conversation: 'c1', id: 'm1', receivedAt: day(1) })
-  await s.talks.gone('m1', null)
+  s.here.c1 = [{ id: 'm1', receivedAt: day(1) }]
+  await s.sweep()
+  assert.deepEqual([s.talks.known('c1'), s.talks.has('m2')], [['m1'], true])
+  s.here.c1 = []
+  await s.gone('m1')
   await s.sweep(() => true)
   assert.deepEqual(s.rows(), [0, 0, 0])
+})
+
+test('a conversation keeps its project and its coordinator while a message of it is here, also one that no record knew', async () => {
+  const s = await setup()
+  const origins = s.store.table<object>('origins')
+  await s.talks.choose('c1', SHOP, [{ id: 'm1', receivedAt: day(1) }])
+  await origins.put('c1', { conversation: 'c1', origin: from(SHOP), at: 1 })
+  s.here.c1 = [{ id: 'm9', receivedAt: day(9) }]
+  await s.gone('m1', 'c1')
+  assert.deepEqual([s.talks.project('c1'), s.talks.known('c1'), s.rows()], [SHOP, ['m9'], [1, 1, 1]])
+  s.here.c2 = [{ id: 'n2', receivedAt: day(1) }]
+  await origins.put('c2', { conversation: 'c2', origin: from(SHOP), at: 1 })
+  await s.gone('n1', 'c2')
+  assert.equal(origins.all().length, 2)
+  // Past its time, and the other one is not
+  await s.talks.choose('c1', SHOP, [{ id: 'm0', receivedAt: day(0) }])
+  s.here.c1 = []
+  await s.sweep((id) => id === 'm0')
+  assert.deepEqual([s.talks.project('c1'), s.talks.known('c1')], [SHOP, ['m9']])
+  await s.gone('m9', 'c1')
+  assert.deepEqual([s.rows(), origins.all().length], [[0, 0, 1], 1])
+})
+
+test('a name that the disk refuses waits for the next time, and the others change', async () => {
+  const s = await setup()
+  await s.talks.choose('c1', SHOP, [{ id: 'm1', receivedAt: day(1) }])
+  await s.talks.choose('c2', BILLING, [{ id: 'm2', receivedAt: day(1) }])
+  let first = true
+  s.disk.instead = (method, key) => (method === 'set' && key.startsWith('projects/') && first ? ((first = false), new HostSays('action_failed')) : null)
+  const now = [{ id: 'p:1', name: 'one' }, { id: 'p:2', name: 'two' }]
+  assert.equal(await s.talks.seen(now), true)
+  assert.deepEqual([s.talks.project('c1')!.name, s.talks.project('c2')!.name], ['acme-shop', 'two'])
+  assert.equal(await s.talks.seen(now), true)
+  assert.equal(s.talks.project('c1')!.name, 'one')
 })
 
 test('two changes at once lose nothing of each other', async () => {
   const s = await setup()
   await s.talks.choose('c1', SHOP, [])
-  await Promise.all([1, 2, 3].map((n) => s.talks.came({ conversation: 'c1', id: 'm' + n, receivedAt: day(n) })))
+  await Promise.all([1, 2, 3].map((n) => s.talks.began({ conversation: 'c1', id: 'm' + n, at: day(n), first: false }, from(SHOP))))
   assert.deepEqual(s.talks.known('c1'), ['m3', 'm2', 'm1'])
 })

@@ -1404,6 +1404,47 @@ test('an answer that was lost, or came by its own event, or was stopped: the pro
   assert.deepEqual([p.outbox.waiting(), project(c.id)], [[], SHOP])
 })
 
+test('an answer chooses no project for its conversation, and a stop before its row goes brings the project again', async () => {
+  const { t, ana, ben, s, p } = await acme()
+  const asked = await write(t, ben, ana.person)
+  await p.mail.event(s.message(asked))
+  const a = await press(p, ben.person, 'An answer', { origin: inShop, conversation: asked.conversation, inReplyTo: asked.id, title: null })
+  await p.outbox.run()
+  assert.deepEqual([p.talks.project(asked.conversation), p.talks.writer(a.id, asked.conversation)?.project], [null, 'p:1'])
+  // The row stays: the next run does it again
+  const rows = p.store.table<object>('outbox')
+  const real = rows.remove.bind(rows)
+  rows.remove = async () => { throw new StoreFailed() }
+  const d = await press(p, ben.person, 'Hi', { origin: inShop })
+  await p.outbox.run().catch(() => {})
+  rows.remove = real
+  assert.deepEqual([rows.all().length, p.talks.project(p.mail.item(d.id)!.conversation)], [1, SHOP])
+  // And always before the row goes, whichever way it ends
+  const began = p.talks.began.bind(p.talks)
+  const there: boolean[] = []
+  p.talks.began = async (...x) => { there.push(rows.get(x[0].id) !== null); return began(...x) }
+  await p.outbox.run()
+  await press(p, ben.person, 'Last', { origin: inShop })
+  await p.outbox.run()
+  assert.deepEqual([there, rows.all()], [[true, true], []])
+})
+
+test('deleted before its answer is taken in: no record, and the time of one that stays is that of this computer', async () => {
+  const { ben, s, p } = await acme()
+  const sent = p.mail.sent.bind(p.mail)
+  p.mail.sent = async (...x) => {
+    await sent(...x)
+    await p.mail.event(s.event({ kind: 'deleted', id: P.readMessage(x[0]).id }) as P.TeamEvent)
+  }
+  await press(p, ben.person, 'Hi', { origin: inShop })
+  await p.outbox.run()
+  assert.deepEqual([s.count('send'), talks(p)], [1, []])
+  p.mail.sent = (wire, event) => sent(wire, event, '2099-01-01T00:00:00Z')
+  const d = await press(p, ben.person, 'More', { origin: inShop })
+  await p.outbox.run()
+  assert.equal((talks(p)[0] as any).messages[d.id].at, AT)
+})
+
 test('one deleted while it was on its way leaves no record', async () => {
   const { ben, s, p } = await acme()
   const d = await press(p, ben.person, 'Hi', { origin: inShop })

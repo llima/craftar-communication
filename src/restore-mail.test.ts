@@ -162,6 +162,20 @@ test('a deletion made while this computer was off is found, also when that readi
   assert.deepEqual([q.news.length, q.store.blob<{ at: number }>('cursor').get()?.at], [0, s.next() - 1])
 })
 
+test('a deletion made while this computer was off takes the project of a message that had left the disk', async () => {
+  const a = await acme()
+  const { p, s, t, ana, ben } = a
+  const m = await write(t, ben, ana.person)
+  await p.mail.event(s.message(m) as never)
+  await p.talks.choose(m.conversation, { id: 'p:1', name: 'acme-shop' }, p.mail.conversation(m.conversation))
+  await p.store.messages.remove(m.id)
+  s.event({ kind: 'deleted', id: m.id })
+  const r = await restored(a, s.next() - 1)
+  await p.connect(r.incarnation)
+  await over(p)
+  assert.deepEqual([p.talks.project(m.conversation), p.store.table('projects').all()], [null, []])
+})
+
 test('that reading obeys the deletions alone: nothing is told, kept or acknowledged by it', async () => {
   const a = await acme()
   const { p, s, t, ana, ben } = a
