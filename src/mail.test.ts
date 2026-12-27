@@ -211,6 +211,7 @@ test('no more room: neither kept nor acknowledged, nor what comes after it, unti
   room = 9
   await p.mail.handed(all[1].id)
   await acked(6)
+  await soon(50)
   assert.deepEqual(s.acks, all.map((m) => m.id))
   assert.deepEqual(p.news.map((i) => i.id), all.map((m) => m.id))
   assert.deepEqual(p.mail.toHand().map((i) => i.id), all.slice(2).map((m) => m.id).reverse())
