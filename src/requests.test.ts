@@ -2,6 +2,7 @@ import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { waitsIn } from '../test-support/panel-reads'
 import { newMachine } from '../test-support/acme-team'
 import { invitation } from '../test-support/acme-computer'
 import { nonJsonPath } from '../test-support/orca-json'
@@ -14,6 +15,7 @@ import { NOTICE, SAY } from './sentences'
 import { ServiceError } from './connection'
 import { setServiceForTests } from './service'
 import { limitOf, pressOf, type View } from './view'
+import type { TalkRow } from './view-projects'
 
 afterEach(endWorlds)
 
@@ -24,6 +26,7 @@ const asks = async <T>(w: Orca, name: string, input: unknown = {}): Promise<T> =
   return answer as T
 }
 const view = (w: Orca) => asks<View>(w, 'cc.view')
+const waits = (w: Orca) => waitsIn((name, input) => asks(w, name, input))
 const CHANGED = { ok: false, say: SAY.changed, marked: null }
 const act = (w: Orca, name: string, target: string | null, press: string, more: object = {}) =>
   asks<Did>(w, 'cc.act', { act: name, target, press, typed: null, days: null, ...more })
@@ -46,7 +49,7 @@ test('each screen, the first that applies', async () => {
   assert.deepEqual([(await view(w)).screen, (await view(w)).say], ['closed', NOTICE.closed])
   setServiceForTests('ws://127.0.0.1:1')
   const v = await view(w)
-  assert.deepEqual([v.screen, v.inbox, v.team, v.gone, v.enter?.waiting], ['enter', null, null, null, null])
+  assert.deepEqual([v.screen, v.projects, v.team, v.gone, v.enter?.waiting], ['enter', null, null, null, null])
   const none = await orca({ results: { 'secrets.protection': { status: 'unavailable' } } })
   await until(() => none.plugin.started())
   assert.equal((await view(none)).screen, 'no_store')
@@ -150,8 +153,8 @@ test('no answer but cc.text holds the text of a message, and each answer is smal
   await setUp(w)
   for (let i = 0; i < 20; i++) await drafted(w.plugin, a.ana.person, 't'.repeat(199), MARK + 'x'.repeat(32_000))
   const v = await view(w)
-  const [h] = v.inbox!.toHand
-  assert.deepEqual([v.count, v.inbox!.drafts.length, h.title, h.counts?.characters], [21, 20, 'question', MARK.length])
+  const { toHand: [h], drafts } = await waits(w)
+  assert.deepEqual([v.count, drafts.length, h.title, h.counts?.characters], [21, 20, 'question', MARK.length])
   const conversation = w.plugin.mail.item(h.id)!.conversation
   const answers = [v, await asks(w, 'cc.rows', { message: h.id }), await asks(w, 'cc.history', { words: 'MARKER', before: null }),
     await asks(w, 'cc.conversation', { id: conversation, count: 50, older: 0 }), await asks(w, 'cc.changes', { before: null })]
@@ -166,8 +169,8 @@ test('a long list shows its first ones and how many more there are', async () =>
   const w = await member(a)
   for (let i = 0; i < 53; i++) await sends(a, w, { title: 'n' + i })
   await until(() => w.plugin.mail.toHand().length === 53)
-  const { inbox, count } = await view(w)
-  assert.deepEqual([inbox!.toHand.length, inbox!.more.toHand, count], [50, 3, 53])
+  const { projects, count } = await view(w)
+  assert.deepEqual([projects!.none.length, projects!.moreNone, projects!.waitsNone, count], [50, 3, 53, 53])
 })
 
 test('Set up: once a folder that was in the way is gone, the whole card is shown before anything is written', async () => {
@@ -220,8 +223,8 @@ test('Hand over: right after Set up, to the agent that was shown, and to no othe
   w.agents = [{ ...its, title: 'COORDINATOR again' }]
   assert.deepEqual(await hand(r.rows[0].press), { ok: true })
   assert.equal(sentTo(w).length, 1)
-  v = await view(w)
-  assert.deepEqual([v.inbox!.toHand, v.inbox!.withAgents.map((x) => x.where)], [[], ['COORDINATOR again in acme-shop']])
+  const now = await waits(w)
+  assert.deepEqual([now.toHand, now.withAgents.map((x) => x.where)], [[], ['COORDINATOR again in acme-shop']])
 
   writeFileSync(join(w.home, BASE, 'craftar-message'), readFileSync(join(w.home, BASE, 'craftar-message'), 'utf8') + '#')
   assert.deepEqual(await hand((await rows()).rows[0].press), { ok: false, say: SAY.hand, marked: null })
@@ -268,7 +271,7 @@ test('the project of an agent is said before and after it is handed over; what w
   await chooses(w, m.conversation)
   assert.equal((await row()).where, 'main')
   await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: (await row()).press })
-  assert.deepEqual((await view(w)).inbox!.withAgents.map((x) => x.where).sort(), ['COORDINATOR in acme-shop \u00b7 main', 'COORDINATOR in main'])
+  assert.deepEqual((await waits(w)).withAgents.map((x) => x.where).sort(), ['COORDINATOR in main', 'COORDINATOR in main'])
   // A name is text: a hidden character is seen, and the page draws the rest as it is (its markup frames)
   Object.assign(space, { project: '<b>acme</b>\u202e', name: '<i>\u202e' })
   const { project, rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
@@ -282,14 +285,15 @@ test('an answer goes to the agent that asked, and says so when that one is gone'
   const origin = { terminal: 'term_1', agent: 'claude', session: 's1', tab: 'COORDINATOR', workspace: { id: 'w1', name: 'acme-shop', alone: 'acme-shop', project: { id: 'w:w1', name: 'acme-shop' } } }
   const d = (await w.plugin.drafts.add({ to: a.ana.person, conversation: null, inReplyTo: null, title: 'one', text: 'x', origin })) as any
   const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
-  assert.equal((await view(w)).inbox!.drafts[0].by, 'COORDINATOR in acme-shop')
+  const [{ agent, place }] = (await waits(w)).drafts
+  assert.deepEqual([agent, place], ['COORDINATOR', 'acme-shop'])
   await asks(w, 'cc.send', { draft: d.id, press, text: null })
   await until(() => w.plugin.outbox.waiting().length === 0)
   const [mine] = w.plugin.mail.all()
-  assert.deepEqual((await view(w)).inbox!.waiting.map((s) => [s.title, s.person.name, s.state]), [['one', 'Ana', 'sent']])
+  assert.deepEqual((await asks<{ rows: TalkRow[] }>(w, 'cc.talks', { project: 'w:w1' })).rows.map((r) => [r.title, r.person.name, r.what, r.state]), [['one', 'Ana', 'asked', 'waiting']])
   const m = await sends(a, w, { conversation: mine.conversation, inReplyTo: mine.id, title: undefined })
   await until(() => w.plugin.mail.toHand().length === 1)
-  assert.equal((await view(w)).inbox!.toHand[0].reply, true)
+  assert.equal((await waits(w)).toHand[0].id, m.id)
   assert.equal((await asks<Rows>(w, 'cc.rows', { message: m.id })).chosen, 'term_1')
   // It is there, and only waits for its own person: nothing says that it is closed
   w.agents = [{ ...w.agents[0], state: 'waiting' }]
@@ -299,9 +303,8 @@ test('an answer goes to the agent that asked, and says so when that one is gone'
   const r = await asks<Rows>(w, 'cc.rows', { message: m.id })
   assert.deepEqual([r.chosen, r.gone, r.rows.length], [null, 'acme-shop', 1])
   assert.deepEqual(await asks(w, 'cc.aside', { id: m.id }), { ok: true })
-  assert.equal((await view(w)).inbox!.toHand.length, 0)
+  assert.equal((await waits(w)).toHand.length, 0)
   const talk = await asks<Talk>(w, 'cc.conversation', { id: mine.conversation, count: 50, older: 0 })
-  assert.equal(talk.state, 'answered')
   assert.deepEqual([talk.title, talk.person?.name, talk.items.map((i) => [i.mine, i.canHand, i.press !== null])], ['one', 'Ana', [[true, false, true], [false, true, false]]])
 })
 
@@ -485,7 +488,7 @@ test('Delete this copy: never of a team that is there, nor on a page of before',
   await w.pass(5 * 60_000)
   await until(async () => (await view(w)).screen === 'team')
   assert.deepEqual(await asks(w, 'cc.erase', { press }), CHANGED)
-  assert.equal((await view(w)).inbox!.toHand.length, 1)
+  assert.equal((await waits(w)).toHand.length, 1)
 })
 
 test('a message that cannot be confirmed: Send makes a new one, Discard takes it away', async () => {
@@ -496,8 +499,8 @@ test('a message that cannot be confirmed: Send makes a new one, Discard takes it
     let first = true
     a.g.before = async (f: any) => { if (f.type === 'send' && first) { first = false; throw new ServiceError('id_conflict') } }
     await asks(w, 'cc.send', { draft: d.id, press: (await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })).press, text: null })
-    await until(async () => (await view(w)).inbox!.drafts.length === 1)
-    const [row] = (await view(w)).inbox!.drafts
+    await until(async () => (await waits(w)).drafts.length === 1)
+    const [row] = (await waits(w)).drafts
     assert.equal(row.canSend, true)
     const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: row.id })
     if (way === 'send') {
@@ -506,10 +509,10 @@ test('a message that cannot be confirmed: Send makes a new one, Discard takes it
       await until(() => w.plugin.mail.all().length === 1)
       assert.notEqual(w.plugin.mail.all()[0].id, d.id)
     } else assert.deepEqual(await asks(w, 'cc.discard', { id: row.id }), { ok: true })
-    assert.deepEqual((await view(w)).inbox!.drafts, [])
+    assert.deepEqual((await waits(w)).drafts, [])
     const more = await w.again()
     await until(() => more.plugin.started())
-    assert.deepEqual((await view(more)).inbox!.drafts, [])
+    assert.deepEqual((await waits(more)).drafts, [])
   }
 })
 
@@ -561,10 +564,10 @@ test('two names that look alike are said while both are in the team', async () =
   const w = await member(a)
   const m = await sends(a, w)
   await until(() => w.plugin.mail.toHand().length === 1)
-  assert.match((await view(w)).inbox!.toHand[0].alike!, /^Two people in your team have names that look like /)
+  assert.match((await waits(w)).toHand[0].alike!, /^Two people in your team have names that look like /)
   await record(a, a.t.remove(a.ana, { persons: [a.others[0].person] }))
   await until(async () => (await view(w)).team!.people.length === 2)
-  assert.deepEqual([(await view(w)).inbox!.toHand[0].id, (await view(w)).inbox!.toHand[0].alike], [m.id, null])
+  assert.deepEqual([(await waits(w)).toHand[0].id, (await waits(w)).toHand[0].alike], [m.id, null])
 })
 
 test('a text that must wait says the same time in both places', async () => {
@@ -574,8 +577,8 @@ test('a text that must wait says the same time in both places', async () => {
   a.g.before = async (f: any) => { if (f.type === 'send') throw new ServiceError('rate_limited', 3_000) }
   const send = async (id: string) => asks<Did>(w, 'cc.send', { draft: id, press: (await asks<Text>(w, 'cc.text', { kind: 'draft', id })).press, text: null })
   await send(d.id)
-  await until(async () => (await view(w)).inbox!.drafts.length === 1)
-  const [row] = (await view(w)).inbox!.drafts
+  await until(async () => (await waits(w)).drafts.length === 1)
+  const [row] = (await waits(w)).drafts
   assert.equal(row.canSend, false)
   const did = await send(row.id)
   assert.equal(did.ok, false)
@@ -594,7 +597,7 @@ test('the history says why it brings nothing, and a conversation brings what the
   const asked = a.s.count('history')
   const talk = (older: number, count = 50) => asks<Talk>(w, 'cc.conversation', { id: m.conversation, count, older })
   const first = await talk(0)
-  assert.deepEqual([first.items.length, first.more, first.say, first.state, a.s.count('history')], [1, true, null, 'received', asked])
+  assert.deepEqual([first.items.length, first.more, first.say, a.s.count('history')], [1, true, null, asked])
   a.g.before = async (f: any) => { if (f.type === 'history') throw new ServiceError('internal') }
   const failed = await talk(1)
   assert.deepEqual([failed.items.length, failed.more, failed.say], [1, true, SAY.service])
@@ -759,7 +762,7 @@ test('a copy that is being erased, or was not: the page stays the one of before,
       first = asks<Did>(w, 'cc.erase', { press: (await view(w)).gone!.press })
     }
     await until(() => !w.plugin.team.state())
-    const is = async () => { const v = await view(w); return [v.screen, v.teamName, v.gone?.how, v.gone?.by, v.gone?.copy, v.inbox] }
+    const is = async () => { const v = await view(w); return [v.screen, v.teamName, v.gone?.how, v.gone?.by, v.gone?.copy, v.projects] }
     const same = ['gone', 'acme', how, how === 'unknown' ? null : 'Ana', 'going', null]
     assert.deepEqual(await is(), same, how + ', meanwhile')
     fail()
@@ -820,7 +823,7 @@ test('Delete this copy is asked about again when its turn comes: a team that is 
   await until(async () => (await view(w)).screen === 'team')
   go()
   assert.deepEqual(await did, CHANGED)
-  assert.equal((await view(w)).inbox!.toHand.length, 1)
+  assert.equal((await waits(w)).toHand.length, 1)
 })
 
 test('a recovery code that was not saved stays on the page of a team that the service does not know', async () => {
@@ -926,7 +929,7 @@ for (const how of ['first', 'after it was set aside', 'after it was read'] as co
     const w = await member(a)
     await setUp(w)
     const m = await sends(a, w, { title: 'q', text: 'which?' })
-    const toHand = async () => (await view(w)).inbox!.toHand.some((x) => x.id === m.id)
+    const toHand = async () => (await waits(w)).toHand.some((x) => x.id === m.id)
     await until(toHand)
     await chooses(w, m.conversation)
     const hand = async () => {
@@ -1140,19 +1143,19 @@ test('a message that the service never takes: its text is read, and Stop trying 
   a.g.before = async (f: any) => { if (f.type === 'send') throw new ServiceError('internal') }
   const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
   await asks(w, 'cc.send', { draft: d.id, press, text: null })
-  await until(async () => (await view(w)).inbox!.leaving[0]?.canCancel === false)
+  await until(async () => (await waits(w)).leaving[0]?.canCancel === false)
   await until(() => w.plugin.store.table<any>('outbox').get(d.id)?.fails)
-  assert.equal((await view(w)).inbox!.leaving[0].stuck, null)
+  assert.equal((await waits(w)).leaving[0].stuck, null)
   assert.equal(await asks(w, 'cc.text', { kind: 'draft', id: d.id }), null, 'its text is not on the page')
   assert.deepEqual(await asks(w, 'cc.stop', { id: d.id }), CHANGED)
   const table = w.plugin.store.table<any>('outbox')
   await table.put(d.id, { ...table.get(d.id), fails: { since: 0, long: true } })
-  assert.equal((await view(w)).inbox!.leaving[0].stuck, 'The service does not take this message. If you stop and send it again, Ana may get it twice.')
+  assert.equal((await waits(w)).leaving[0].stuck, 'The service does not take this message. If you stop and send it again, Ana may get it twice.')
   const text = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
   assert.deepEqual([text.body, text.press], ['never taken', null])
   assert.deepEqual(await asks(w, 'cc.send', { draft: d.id, press: '', text: null }), CHANGED)
   assert.deepEqual(await asks(w, 'cc.stop', { id: d.id }), { ok: true })
-  const { leaving, drafts } = (await view(w)).inbox!
+  const { leaving, drafts } = await waits(w)
   assert.deepEqual([leaving, drafts.map((x) => [x.title, x.why, x.canSend])], [[], [['one', 'The service cannot confirm that this was sent. Send makes a new message, so Ana may get it twice.', true]]])
 })
 
@@ -1161,10 +1164,10 @@ test('a draft for somebody who left says so, and one deleted here alone names wh
   const w = await member(a)
   const [cora] = a.others
   await drafted(w.plugin, cora.person, 'one', 'x')
-  assert.equal((await view(w)).inbox!.drafts[0].why, null)
+  assert.equal((await waits(w)).drafts[0].why, null)
   await record(a, a.t.remove(a.ana, { persons: [cora.person] }))
-  await until(async () => (await view(w)).inbox!.drafts[0].canSend === false)
-  assert.equal((await view(w)).inbox!.drafts[0].why, 'Cora is no longer in the team, so this was not sent. Copy what you need, then discard it.')
+  await until(async () => (await waits(w)).drafts[0].canSend === false)
+  assert.equal((await waits(w)).drafts[0].why, 'Cora is no longer in the team, so this was not sent. Copy what you need, then discard it.')
   w.plugin.mail.missed = () => [{ id: 'm1', to: cora.person }]
   let gone = ''
   w.plugin.mail.dismissMissed = async (id) => { gone = id }
@@ -1257,8 +1260,8 @@ test('who left is said of a draft that had come back for another reason, and not
   let why: any = 'refused'
   w.plugin.outbox.back = () => [{ draft: d, why, code: why === 'refused' ? 'limit_reached' : null, until: null }]
   await record(a, a.t.remove(a.ana, { persons: [cora.person] }))
-  await until(async () => (await view(w)).inbox!.drafts[0].canSend === false)
-  const said = async () => (await view(w)).inbox!.drafts[0].why
+  await until(async () => (await waits(w)).drafts[0].canSend === false)
+  const said = async () => (await waits(w)).drafts[0].why
   assert.equal(await said(), 'Cora is no longer in the team, so this was not sent. Copy what you need, then discard it.')
   // Its text was edited and got another id, and still says that it was lost
   why = 'not_delivered'
@@ -1267,7 +1270,7 @@ test('who left is said of a draft that had come back for another reason, and not
   assert.match((await said())!, /^The service cannot confirm/)
 })
 
-test('with no key the inbox shows no card that sets the agents up', async () => {
+test('with no key the list shows no card that sets the agents up', async () => {
   const a = await acme()
   const w = await member(a)
   assert.equal((await view(w)).setup.card, 'setup')
@@ -1599,7 +1602,7 @@ test('another project: the agents that had the message can not read or answer it
   assert.deepEqual(w.plugin.drafts.all().length, before[4])
   // The unread ones wait again, and say no reason
   assert.deepEqual(mail.toHand().map((i) => i.id).sort(), [unread.id, both.id].sort())
-  assert.deepEqual((await view(w)).inbox!.toHand.map((x) => x.failed), [null, null])
+  assert.deepEqual((await waits(w)).toHand.map((x) => x.failed), [null, null])
   assert.equal((await choices(w, read.conversation)).held, false)
   // Back to the first project: it is handed over by a press, and by nothing else
   await chooses(w, unread.conversation, 'p:a')

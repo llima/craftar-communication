@@ -17,19 +17,19 @@ const item = (o: Partial<Item>): Item => ({
 })
 const asked = (o: Partial<Item> = {}) => item({ press: 'del m1', by: { agent: 'COORDINATOR', place: null }, ...o })
 const handing = (o: Partial<HandView> = {}): HandView => ({
-  id: 'm2', from: person('Ben'), title: T, at: today(10, 42), counts: { lines: 1, characters: 80, bytes: 80 }, closed: null, orphan: null, alike: null, reply: true, failed: null, ...o,
+  orphan: null, alike: null, failed: null, ...o,
 })
 const answered = (o: Partial<Item> = {}) => item({ id: 'm2', mine: false, from: person('Ben'), at: today(10, 42), canHand: true, state: 'received', ...o })
 const waits = (o: Partial<HandView> = {}, i: Partial<Item> = {}) => answered({ hand: handing(o), ...i })
 const read = (place = 'main') => ({ by: 'COORDINATOR', place, at: today(10, 43) })
 const draft = (o: Partial<DraftView> = {}): DraftView => ({
-  id: 'd1', to: person('Ben'), reply: true, title: T, by: 'COORDINATOR in acme-shop \u00b7 main', counts: { lines: 1, characters: 60, bytes: 60 }, why: null, canSend: true, until: null, agent: 'COORDINATOR', place: 'main', at: today(10, 44), ...o,
+  id: 'd1', to: person('Ben'), counts: { lines: 1, characters: 60, bytes: 60 }, why: null, canSend: true, until: null, agent: 'COORDINATOR', place: 'main', at: today(10, 44), ...o,
 })
 const agent = (o: Partial<RowView> = {}): RowView => ({ terminal: 't1', name: 'COORDINATOR', where: 'main', state: 'idle', since: null, coordinator: true, off: null, press: 'p ' + (o.terminal ?? 't1'), ...o })
 const listed = (rows: RowView[], o: Partial<Rows> = {}): Rows => ({ project: 'acme-shop', rows, chosen: null, gone: null, cut: false, ...o })
 const choice = (name: string, agents: number, o: Partial<Choice> = {}): Choice => ({ id: 'id ' + name, name, folder: null, agents, press: 'c ' + name, ...o })
 const choices = (projects: Choice[], o: Partial<Choices> = {}): Choices => ({ projects, now: null, held: false, cut: false, ...o })
-const talkOf = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: T, person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], state: 'answered', more: false, say: null, items, ...o })
+const talkOf = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: T, person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items, ...o })
 const TOP = `Back to History${T}acme-shop \u00b7 with Ben`
 const MINE = `You10:20${Q}Written by your agent COORDINATOR, sent by you \u00b7 answeredDelete for both`
 
@@ -48,14 +48,14 @@ const cards = () => w.place().all.filter((e) => /^card( |$)/.test(e.className))
 
 after(async () => {
   await w.show()
-  await w.tab('Inbox')
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.tab('Projects')
+  await w.show({}, { screen: 'closed', team: null, projects: null })
 })
 beforeEach(async () => {
   await import('./panel')
   await w.show()
-  await w.tab('Inbox')
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.tab('Projects')
+  await w.show({}, { screen: 'closed', team: null, projects: null })
   press_ = () => ({ ok: true })
   Object.assign(w, { asked: [], texts: { m1: Q, m2: A, m3: 'Older', d1: D }, rows: {}, choices: null, runs: 0 })
   w.answer = (name, i) => (name === 'cc.history' ? { items: [sent({ title: 'list' })], before: null, say: null, here: false } : name === 'cc.conversation' ? talk : name === 'cc.changes' ? { items: [], before: null } : press_(name, i))
@@ -75,14 +75,14 @@ test('an answer to hand over, to the one that asked (74A)', async () => {
 
 test('the first message of the other person: the project first, and it hands nothing over (75A)', async () => {
   w.choices = choices([choice('acme-shop', 2), choice('acme-billing', 1), choice('acme-mobile', 0)])
-  await open(talkOf([waits({ reply: false })], { title: 'Colours of the new shop', project: null }))
+  await open(talkOf([waits()], { title: 'Colours of the new shop', project: null }))
   assert.equal(w.words(), `Back to HistoryColours of the new shopNo project yet \u00b7 with BenBen10:42${A}Which project is this about?Only you see it. Nothing is handed over yet.`
     + 'acme-shop2 agents openChooseacme-billing1 agent openChooseacme-mobileno agent openChooseSet aside, without handing over')
   assert.ok(cards()[0].textContent.includes('Which project is this about?'))
   // The list is drawn for the project from then on, and only then
   press_ = (name) => {
     if (name === 'cc.project') {
-      talk = talkOf([waits({ reply: false })])
+      talk = talkOf([waits()])
       w.rows.m2 = listed([agent({ state: 'working' })])
     }
     return { ok: true }
@@ -143,11 +143,11 @@ test('an agent of another project is named with its whole place, and one that no
 })
 
 test('a draft that begins a conversation: its project stays its agent\u2019s, and its page closes once it is sent (85)', async () => {
-  const one = draft({ reply: false, title: 'Dates in the invoice file' })
-  await open(talkOf([], { title: 'Dates in the invoice file', project: 'acme-billing', state: 'received', drafts: [one] }))
+  const one = draft()
+  await open(talkOf([], { title: 'Dates in the invoice file', project: 'acme-billing', drafts: [one] }))
   assert.equal(w.words(), `Back to HistoryDates in the invoice fileacme-billing \u00b7 with BenNot sent yetto BenWritten by your agent COORDINATOR, in main${D}SendEditDiscard`)
   assert.deepEqual(w.of('cc.conversation').map((i) => i.older), [0], 'the service is not asked about a draft')
-  await now(talkOf([], { title: one.title, project: null, drafts: [draft({ agent: null, place: null })] }))
+  await now(talkOf([], { title: 'Dates in the invoice file', project: null, drafts: [draft({ agent: null, place: null })] }))
   assert.equal(w.words(), `Back to HistoryDates in the invoice fileNo project yet \u00b7 with BenNot sent yetto Ben${D}SendEditDiscard`)
   press_ = () => { talk = talkOf([]); return { ok: true } }
   await w.click('Send')
@@ -237,7 +237,7 @@ test('a message that waits for a connection is at the end of its conversation to
 })
 
 test('a draft and two messages to hand over in one conversation: the project is asked once, by the newest', async () => {
-  const two = [waits({ id: 'm3' }, { id: 'm3', at: today(10, 30) }), waits()]
+  const two = [waits({}, { id: 'm3', at: today(10, 30) }), waits()]
   w.choices = choices([choice('acme-shop', 1)])
   await open(talkOf(two, { project: null, drafts: [draft()] }))
   assert.equal(w.words().split('Which project is this about?').length, 2)
@@ -334,7 +334,7 @@ test('out of the team it is only read', async () => {
   w.choices = choices([choice('acme-shop', 1)])
   const team = { how: 'removed' as const, by: 'Ben', at: today(9, 0), copy: 'here' as const, stopped: null, press: 'g' }
   talk = talkOf([asked(), waits()], { project: null, drafts: [draft()] })
-  await w.show({}, { screen: 'gone', team: null, inbox: null, gone: team })
+  await w.show({}, { screen: 'gone', team: null, projects: null, gone: team })
   await w.click('Read the history')
   await w.click('list')
   assert.deepEqual(w.buttons().filter((b) => !/^(Back to History|Delete this copy|Remove)/.test(b)), [])
@@ -394,14 +394,14 @@ test('Edit: a moment without the team forgets nothing, and leaving the team, or 
   await open(talkOf([asked()], { drafts: [draft()] }))
   const typed = async () => { await w.click('Edit'); type(field()!, 'mine') }
   await typed()
-  for (const screen of ['locked', 'loading'] as const) await now(talk, { screen, team: null, inbox: null })
+  for (const screen of ['locked', 'loading'] as const) await now(talk, { screen, team: null, projects: null })
   await now(talk)
   assert.equal(field()?.value, 'mine')
   await now(talkOf([asked()]))
   await now(talkOf([asked()], { drafts: [draft()] }))
   assert.equal(field(), undefined)
   await typed()
-  await now(talk, { screen: 'closed', team: null, inbox: null })
+  await now(talk, { screen: 'closed', team: null, projects: null })
   await open(talkOf([asked()], { drafts: [draft()] }))
   assert.equal(field(), undefined)
 })
@@ -477,7 +477,7 @@ test('the one that asked is closed, and names that look alike', async () => {
 test('a message with no key is not handed over, and its project may still be chosen', async () => {
   const closed = 'This computer does not hold the key of this message yet. It opens by itself when the key arrives.'
   w.choices = choices([choice('acme-shop', 1)])
-  await open(talkOf([waits({ closed }, { closed, canHand: false })], { project: null }))
+  await open(talkOf([waits({}, { closed, canHand: false })], { project: null }))
   assert.equal(w.words(), `Back to History${T}No project yet \u00b7 with BenBen10:42${closed}Which project is this about?Only you see it. Nothing is handed over yet.acme-shop1 agent openChoose`)
 })
 
@@ -486,6 +486,14 @@ test('agents that cannot be handed to say why, and same looking ones since when'
   await open(talkOf([waits()]))
   w.says('main \u00b7 idlesince 09:12', 'waits for youAnswer its question first.', 'no statusOrca cannot notify it.', 'Some agents are not in this list.')
   assert.deepEqual(w.buttons().slice(1, 4), ['Hand over', '-Hand over', '-Hand over'])
+})
+
+test('another Orca serves the agents: each row says it, since the notice is on the list', async () => {
+  const off = 'Another Orca on this computer already serves your agents.'
+  w.rows.m2 = listed([agent({ off })])
+  await open(talkOf([waits()]), { notices: [notice({ kind: 'other_orca', text: off + ' Hand messages over from there.' })] })
+  w.says(`main \u00b7 idle${off}`)
+  assert.ok(w.buttons().includes('-Hand over'))
 })
 
 test('agents not set up: Set up shows its card before its press, and what failed is said', async () => {

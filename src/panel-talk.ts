@@ -23,7 +23,7 @@ type Open = {
 /** Each tab keeps its own */
 const opens = new Map<Tab, Open>()
 /** A draft in *Edit*. `fresh` counts how often the worker put its own text in the field. */
-export const edits = new Map<string, { text: string; fresh: number }>()
+const edits = new Map<string, { text: string; fresh: number }>()
 let timers: ReturnType<typeof setTimeout>[] = []
 let pause: ReturnType<typeof setTimeout> | undefined
 
@@ -279,7 +279,7 @@ function confirm(ui: Ui, o: Open, t: Talk, i: Item): Node_ {
 
 // What waits for *Send*, or left and did not arrive
 
-export function draftCard(ui: Ui, d: DraftView, kind: string, head: Kid[]): Node_ {
+function draftCard(ui: Ui, d: DraftView, kind: string, head: Kid[]): Node_ {
   const at = 'draft ' + d.id
   const t = texts.get(d.id)
   const edit = edits.get(d.id)

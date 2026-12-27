@@ -18,8 +18,8 @@ document.addEventListener('securitypolicyviolation', (e) => fault(`refused by th
 
 root.className = q.get('theme') as string
 let view = {
-  screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, gone: null, projects: null, setup: READY,
-  inbox: { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 } },
+  screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, gone: null, setup: READY,
+  projects: { none: [], waitsNone: 0, moreNone: 0, projects: [], other: 0, leaving: [], moreLeaving: 0 },
   team: null as unknown, ...f.view,
 }
 // The two tabs need the team that is behind them
@@ -30,6 +30,7 @@ const answers: Record<string, (i: any) => unknown> = {
   'cc.text': (i) => { const body = f.text ?? (i.id === 'm2' ? ANSWER : undefined) ?? 'Hi Ben, which status does the API return for an unpaid invoice older than 30 days?'; return { body, edit: body, counts: { lines: 1, characters: 9, bytes: 9 }, runs: f.runs ?? 0, press: 'h' } },
   'cc.rows': () => f.rows ?? { project: null, rows: [], chosen: null, gone: null, cut: false },
   'cc.projects': () => ({ projects: [], now: null, held: false, cut: false }),
+  'cc.talks': () => ({ rows: [], more: 0 }),
   'cc.history': () => ({ items: [], before: null, say: null, here: false, ...f.history }),
   'cc.conversation': () => f.talk,
   'cc.changes': () => ({ items: f.changes ?? [], before: null }),

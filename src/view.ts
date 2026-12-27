@@ -34,24 +34,14 @@ export type Sent = { conversation: string; person: Who; title: string | null; st
 /** `id`: its newest message that was found, and `event` the place of that one */
 export type FoundView = Sent & { id: string; receivedAt: string; event: number }
 export type DraftView = {
-  id: string; to: Who; reply: boolean; title: string | null; by: string | null; counts: Counts; why: string | null; canSend: boolean; until: string | null
+  id: string; to: Who; counts: Counts; why: string | null; canSend: boolean; until: string | null
   /** Its agent, and where that one is: the workspace alone in the conversation's own project */
   agent: string | null; place: string | null; at: string
 }
 /** `stuck`: the service fails with it for more than a day, and the person may stop it */
 export type LeavingView = { id: string; to: Who; title: string | null; pressedAt: string; canCancel: boolean; stuck: string | null }
-export type HandView = {
-  id: string; from: Who; title: string | null; at: string; counts: Counts | null; closed: string | null; orphan: string | null; alike: string | null; reply: boolean; failed: string | null
-}
-export type Inbox = {
-  drafts: DraftView[]
-  leaving: LeavingView[]
-  toHand: HandView[]
-  withAgents: { id: string; from: Who; title: string | null; where: string; note: string | null }[]
-  waiting: Sent[]
-  today: Sent[]
-  more: Record<'drafts' | 'leaving' | 'toHand' | 'withAgents' | 'waiting' | 'today', number>
-}
+/** What the person reads before they hand a message over */
+export type HandView = { orphan: string | null; alike: string | null; failed: string | null }
 export type TeamView = {
   owner: boolean; oneOwner: boolean; retentionDays: number | null; busy: boolean
   people: {
@@ -76,7 +66,7 @@ export type SetupView = {
 export type EnterView = { waiting: 'create' | 'join' | 'recover' | null; text: string | null; stopped: string | null }
 export type View = {
   screen: Screen; teamName: string | null; count: number; online: boolean; notices: Notice[]; say: string | null
-  enter: EnterView | null; inbox: Inbox | null; projects: Projects | null; team: TeamView | null; gone: GoneView | null; setup: SetupView
+  enter: EnterView | null; projects: Projects | null; team: TeamView | null; gone: GoneView | null; setup: SetupView
 }
 
 export const LIST = 50
@@ -154,16 +144,15 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   const online = p.online() && !p.entering.noKeys()
   const erase = gonePress(p)
   const stopped = STOPPED[(gone?.copy === 'going' && p.eraseStopped()) || 'no']
-  const [inbox, projects] = screen === 'team' ? await Promise.all([inboxView(p, state, who), projectsView(p, state)]) : [null, null]
+  const projects = screen === 'team' ? await projectsView(p, state) : null
   return {
     screen,
     teamName: screen === 'team' || screen === 'gone' ? shownOr(last?.team ?? state?.teamName ?? null) : null,
-    count: inbox ? inbox.drafts.length + inbox.more.drafts + inbox.toHand.length + inbox.more.toHand : 0,
+    count: projects ? projects.projects.reduce((n, x) => n + x.waits, projects.waitsNone) : 0,
     online,
     say: says[screen] ?? null,
     notices,
     enter,
-    inbox,
     projects,
     team,
     gone: gone && erase !== null ? { ...gone, stopped, press: erase, ...(gone.how === 'left_out' && gone.copy === 'here' && leftOut(p, state, who)) } : null,
@@ -286,44 +275,10 @@ export function limitOf(p: Plugin, act: Act, target: string | null): string | nu
   return act === 'computer' && target === me && (own.length >= ALL_OWN_CODES || own.filter((i) => i.person === me).length >= OWN_CODES) ? SAY.own_codes : null
 }
 
-// Inbox
+// Conversations
 
 const iso = (ms: number) => new Date(ms).toISOString()
 const isToday = (at: string, now: number) => new Date(at).toDateString() === new Date(now).toDateString()
-
-function cut<T>(all: T[]): [T[], number] {
-  return [all.slice(0, LIST), Math.max(0, all.length - LIST)]
-}
-
-async function inboxView(p: Plugin, state: LogState | null, who: ReturnType<typeof names>): Promise<Inbox> {
-  const title = async (conversation: string) => shownOr(await p.mail.title(conversation))
-  const [drafts, moreDrafts] = cut(draftsOf(p))
-  const [leaving, moreLeaving] = cut(p.outbox.waiting().reverse())
-  const [toHand, moreToHand] = cut(p.mail.toHand().sort((a, b) => (a.receivedAt < b.receivedAt ? -1 : a.receivedAt > b.receivedAt ? 1 : 0)))
-  const all = p.mail.all()
-  const [held, moreHeld] = cut(all.flatMap((i) => {
-    const d = i.mine ? null : p.deliveries.waiting(i.id)
-    return d ? [{ i, d }] : []
-  }))
-  const open = new Set(p.mail.toHand().map((i) => i.id))
-  // One that the service lost is above, with its Send
-  const sent = conversations(all, open).filter((s) => s.state !== 'not delivered')
-  const [waiting, moreWaiting] = cut(sent.filter((s) => s.waits))
-  const [today, moreToday] = cut(sent.filter((s) => !s.waits && isToday(s.last.at, p.now())))
-  const sentView = async (s: Talk): Promise<Sent> => ({ conversation: s.last.conversation, person: who(s.other), title: await title(s.last.conversation), state: s.state, at: s.last.at })
-
-  return {
-    drafts: await Promise.all(drafts.map((d) => draftView(p, state, who, d))),
-    leaving: await Promise.all(leaving.map((l) => leavingView(p, who, l))),
-    toHand: await Promise.all(toHand.map((i) => handView(p, state, who, i))),
-    withAgents: await Promise.all(held.map(async ({ i, d }) => ({
-      id: i.id, from: who(i.from), title: await title(i.conversation), where: `${shown(d.tab)} in ${shown(d.where)}`, note: shownOr(d.reason),
-    }))),
-    waiting: await Promise.all(waiting.map(sentView)),
-    today: await Promise.all(today.map(sentView)),
-    more: { drafts: moreDrafts, leaving: moreLeaving, toHand: moreToHand, withAgents: moreHeld, waiting: moreWaiting, today: moreToday },
-  }
-}
 
 /** What waits for *Send*, the oldest first: the drafts, and the texts that came back */
 export function draftsOf(p: Plugin): Draft[] {
@@ -349,16 +304,14 @@ export async function leavingView(p: Plugin, who: ReturnType<typeof names>, l: R
   }
 }
 
-export async function draftView(p: Plugin, state: LogState | null, who: ReturnType<typeof names>, d: Draft): Promise<DraftView> {
+export function draftView(p: Plugin, state: LogState | null, who: ReturnType<typeof names>, d: Draft): DraftView {
   const b = p.outbox.back().find((x) => x.draft.id === d.id) ?? null
   const { tab, workspace } = d.origin
   const here = state?.persons.some((x) => x.id === d.to && x.to === null) ?? false
   const its = conversationOf(p, d)
   const until = b?.until && Date.parse(b.until) > p.now() ? b.until : null
   return {
-    id: d.id, to: who(d.to), reply: d.inReplyTo !== null,
-    title: d.title === null ? (d.conversation && shownOr(await p.mail.title(d.conversation))) || null : shown(d.title),
-    by: workspace ? `${shown(tab ?? '')} in ${shown(workspace.name)}`.trim() : null,
+    id: d.id, to: who(d.to),
     counts: countsOf(d.text), // One that may have left is not said to be unsent
     why: !here && b?.why !== 'unconfirmed' ? (p.mail.isLost(d.id) || b?.why === 'not_delivered' ? lostAndLeft : leftTeam)(called(who(d.to))) : b && cameBack(b, called(who(d.to))),
     canSend: here && b?.why !== 'recipient_left' && until === null, until,
@@ -367,16 +320,13 @@ export async function draftView(p: Plugin, state: LogState | null, who: ReturnTy
   }
 }
 
-export async function handView(p: Plugin, state: LogState | null, who: ReturnType<typeof names>, i: Item): Promise<HandView> {
-  const c = i.key === 'open' ? await p.mail.content(i.id) : null
+export function handView(p: Plugin, state: LogState | null, who: ReturnType<typeof names>, i: Item): HandView {
   const d: Delivery | null = p.deliveries.of(i.id)
   const from = who(i.from)
   const joined = from.short === null ? null : joinedAt(p, i.from)
   return {
-    id: i.id, from, title: shownOr(await p.mail.title(i.conversation)), at: i.at, counts: c && countsOf(c.text),
-    closed: c ? null : NOTICE.no_key, orphan: i.orphan ? NOTICE.orphan : null,
+    orphan: i.orphan ? NOTICE.orphan : null,
     alike: joined && looksLikeAnother(state, i.from) ? NOTICE.alike(from.name, day(joined)) : null,
-    reply: i.inReplyTo !== null && p.outbox.origin(i.conversation) !== null,
     failed: d === null ? null : d.cancelled !== null ? notRead(d.cancelled, shown(d.tab), shown(d.where)) : d.sent === 'failed' ? shownOr(d.reason) : null,
   }
 }
@@ -389,20 +339,6 @@ function looksLikeAnother(state: LogState | null, person: string): boolean {
   const people = state?.persons.filter((x) => x.to === null) ?? []
   const its = people.find((x) => x.id === person)
   return its !== undefined && people.some((x) => x.id !== person && alike(x.name, its.name))
-}
-
-export type Talk = { last: Item; other: string; state: SentState; waits: boolean }
-
-/** Each conversation by its newest message, the newest first. One that has a message to hand over is there, and not here. */
-function conversations(all: Item[], open: Set<string>): Talk[] {
-  const seen = new Map<string, Item[]>()
-  for (const i of all) seen.set(i.conversation, [...(seen.get(i.conversation) ?? []), i])
-  return [...seen.values()].flatMap((items): Talk[] => {
-    if (items.some((i) => open.has(i.id))) return []
-    const [last] = items
-    if (last.mine) return [{ last, other: last.to, state: stateOf(last), waits: last.inReplyTo === null }]
-    return items.some((i) => i.mine) ? [{ last, other: last.from, state: 'answered', waits: false }] : []
-  })
 }
 
 /** As its sender reads it */

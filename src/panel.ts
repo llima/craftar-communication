@@ -9,13 +9,14 @@ import { entry, entryLeft, entryRead, gone, gonePlace, locked, noStore, readsGon
 import { handLeft, measure } from './panel-hand'
 import { NOT_COPIED, notices } from './panel-cards'
 import { history, historyLeft, historyPlace, historyRead, historyScroll, historyHidden } from './panel-history'
-import { inbox, inboxRead } from './panel-inbox'
+import { projects, projectsLeft, projectsPlace, projectsRead } from './panel-projects'
+import { talkHidden, talkScroll } from './panel-talk'
 import { team, teamHidden, teamLeft, teamPlace, teamRead, teamScroll } from './panel-team'
 import { restart } from './press'
 import { note, type Tab, type Ui } from './ui'
 import type { View } from './view'
 
-const TABS: Tab[] = ['Inbox', 'History', 'Team']
+const TABS: Tab[] = ['Projects', 'History', 'Team']
 
 /** The mark, ours */
 const logo = (): Node_ =>
@@ -25,7 +26,7 @@ const logo = (): Node_ =>
     h('path', { svg: { d: 'M47 26h3a5 5 0 0 1 5 5v11a5 5 0 0 1-5 5h-1v7l-8-7H31a5 5 0 0 1-5-5v-3h14a7 7 0 0 0 7-7z', fill: '#E9915A' } }))
 
 let view: View | null = null
-let tab: Tab = 'Inbox'
+let tab: Tab = 'Projects'
 let reading = false
 let again = false
 /** Whether anything of a team may be in what the tabs hold */
@@ -68,7 +69,8 @@ function readTab(): Promise<void> {
     if (held && screen !== 'loading' && screen !== 'locked') {
       held = false
       // The next team starts at its first tab
-      tab = 'Inbox'
+      tab = 'Projects'
+      projectsLeft()
       historyLeft()
       teamLeft()
       handLeft()
@@ -77,11 +79,11 @@ function readTab(): Promise<void> {
       show()
     }
     if (screen === 'enter') entryRead(ui)
-    return inboxRead(ui)
+    return Promise.resolve()
   }
   held = true
   if (old) return historyRead(ui)
-  return tab === 'Inbox' ? inboxRead(ui) : tab === 'History' ? historyRead(ui) : teamRead(ui)
+  return tab === 'Projects' ? projectsRead(ui) : tab === 'History' ? historyRead(ui) : teamRead(ui)
 }
 
 const ui: Ui = {
@@ -114,6 +116,7 @@ const ui: Ui = {
   read,
   go(to) {
     if (tab === 'History') historyHidden()
+    if (tab === 'Projects') talkHidden()
     if (tab === 'Team' && to !== tab) teamHidden()
     tab = to
     show()
@@ -144,20 +147,21 @@ function paint(): void {
         logo(), h('h1', {}, 'Craftar Communication', teamName !== null && screen === 'team' && h('span', {}, teamName)),
         h('i', { class: online ? 'dot' : 'dot off', role: 'img', label: words, title: words })),
       (inside || screen === 'locked') && h('nav', { class: 'tabs' }, h('div', { class: 'vt' }, ...TABS.map((t) =>
-        h('button', { key: t, pressed: t === tab, click: () => ui.go(t) }, t, t === 'Inbox' && count > 0 && h('i', {}, ` ${count}`))))),
+        h('button', { key: t, pressed: t === tab, click: () => ui.go(t) }, t, t === 'Projects' && count > 0 && h('i', {}, ` ${count}`))))),
       h('div', { class: 'c', key, read: 'page', scroll: scrolled }, ...body())),
   ])
 }
 
 const firstCode = (v: View) => v.notices.some((n) => n.kind === 'recovery_code' && n.more !== null)
-const place = () => (tab === 'History' ? historyPlace(ui) : tab === 'Team' ? teamPlace() : '')
+const place = () => (tab === 'History' ? historyPlace(ui) : tab === 'Team' ? teamPlace() : projectsPlace(ui))
 const scrolled = () => {
   if (tab === 'History') historyScroll(ui, true)
   else if (tab === 'Team') teamScroll(ui)
+  else talkScroll(ui, true)
 }
 
 function body(): Kid[] {
-  const { say, screen, inbox: waits, team: its, gone: left } = view as View
+  const { say, screen, projects: waits, team: its, gone: left } = view as View
   if (screen === 'locked' && say !== null) return locked(ui, say)
   if (say !== null) return [note(say)]
   if (screen === 'no_store') return noStore(ui)
@@ -167,7 +171,7 @@ function body(): Kid[] {
   if (firstCode(view as View)) return notices(ui, (view as View).notices)
   if (tab === 'History') return history(ui)
   if (tab === 'Team') return its === null ? [] : team(ui, its)
-  return waits === null ? [] : inbox(ui, waits)
+  return waits === null ? [] : projects(ui, waits)
 }
 
 const style = document.createElement('style')

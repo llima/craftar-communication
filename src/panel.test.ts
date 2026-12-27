@@ -4,13 +4,13 @@ import { button, fakePage, press } from '../test-support/dom'
 import type { View } from './view'
 
 const bad = '<img src=x onerror=alert(1)>'
-const inbox = { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 } }
+const projects = { none: [], waitsNone: 0, moreNone: 0, projects: [], other: 0, leaving: [], moreLeaving: 0 }
 const base: View = {
-  screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, inbox, projects: null, team: null, gone: null,
+  screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, projects, team: null, gone: null,
   setup: { state: 'ready', hand: true, ours: true, node: null, folders: [], notes: [], rule: null, card: null, press: '' },
 }
 const page = fakePage()
-let view: View = { ...base, screen: 'loading', teamName: null, inbox: null }
+let view: View = { ...base, screen: 'loading', teamName: null, projects: null }
 let reads = 0
 let hold: Promise<void> | null = null
 const posted = new Map<string, () => void>()
@@ -27,17 +27,17 @@ test('the panel starts when it is imported, and shows what the worker says', asy
   assert.equal(reads, 1)
   assert.equal(page.body.textContent, 'Craftar Communication')
   await changed({ ...base, count: 2 })
-  assert.ok(page.body.textContent.startsWith('Craftar CommunicationacmeInbox 2HistoryTeamNothing waits for you.'))
+  assert.ok(page.body.textContent.startsWith('Craftar CommunicationacmeProjects 2HistoryTeamNo conversations yet.'))
   const dot = page.body.all.find((e) => e.className.startsWith('dot'))!
   assert.equal(dot.getAttribute('aria-label'), 'Connected')
   await changed({ ...base, online: false })
   assert.deepEqual([dot.getAttribute('aria-label'), dot.className], ['Offline', 'dot off'])
   press(button(page.body, 'Team'))
-  assert.deepEqual(['Inbox', 'Team'].map((t) => button(page.body, t).getAttribute('aria-pressed')), ['false', 'true'])
+  assert.deepEqual(['Projects', 'Team'].map((t) => button(page.body, t).getAttribute('aria-pressed')), ['false', 'true'])
 })
 
 test('a screen with nothing to enter has no tabs, and says its sentence', async () => {
-  await changed({ ...base, screen: 'closed', teamName: null, inbox: null, say: 'Not open yet.' })
+  await changed({ ...base, screen: 'closed', teamName: null, projects: null, say: 'Not open yet.' })
   assert.equal(page.body.textContent, 'Craftar CommunicationNot open yet.')
 })
 

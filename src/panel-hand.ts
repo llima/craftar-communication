@@ -1,4 +1,4 @@
-// The texts on the page, and the agents that a message may be handed over to: what the inbox and a conversation share.
+// The texts on the page, and the agents that a message may be handed over to: in a conversation.
 
 import { h, scrolls, type Kid, type Node_ } from './dom'
 import { WINDOWS, asks, repairCard } from './panel-cards'
@@ -95,10 +95,8 @@ export function agents(ui: Ui, id: string, at: string, done = () => {}): Kid[] {
   const off = !setup.hand && !other && !windows
   const out: Kid[] = []
   if (windows) out.push(note(WINDOWS, false, 'off'))
-  // The card that is on the top of the inbox is not drawn twice
-  const onTop = at === 'hand ' + id && setup.card !== null && setup.card !== 'rule'
-  if (off && settingUp === id && !onTop) out.push(...repairCard(ui, () => { settingUp = null; ui.redraw() }))
-  else if (off) out.push(note('Your agents cannot read messages yet.', false, 'off'), !onTop && turn('Set up', () => { settingUp = id; ui.redraw() }, 'b go'))
+  if (off && settingUp === id) out.push(...repairCard(ui, () => { settingUp = null; ui.redraw() }))
+  else if (off) out.push(note('Your agents cannot read messages yet.', false, 'off'), turn('Set up', () => { settingUp = id; ui.redraw() }, 'b go'))
   if (!r) return out
 
   const chosen = r.rows.find((x) => x.terminal === r.chosen)
@@ -111,7 +109,7 @@ export function agents(ui: Ui, id: string, at: string, done = () => {}): Kid[] {
   // Said alone, and only when nobody could be missing
   if (r.rows.length === 0 && r.project !== null && r.gone === null && !r.cut && !off && !windows && !other) out.push(h('p', { class: 'm', key: 'none' }, `No agent of ${r.project} is open. Open one and it shows up here.`))
   out.push(r.rows.length > 0 && h('b', { key: 'to' }, `Hand over to an agent of ${r.project}`))
-  out.push(r.rows.length > 0 && h('div', { key: 'agents' }, ...r.rows.map((x) => agent(ui, id, x, at, done, off || other || windows))))
+  out.push(r.rows.length > 0 && h('div', { key: 'agents' }, ...r.rows.map((x) => agent(ui, id, x, at, done, off || windows))))
   out.push(r.cut && h('p', { class: 'm', key: 'cut' }, 'Some agents are not in this list.'))
   return out
 }

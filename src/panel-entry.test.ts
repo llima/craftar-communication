@@ -10,7 +10,7 @@ type Known = { kind: string | null; label: string }
 let known: Record<string, string> = {}
 let slow: Record<string, Promise<void>> = {}
 let did: (i: any) => unknown = () => ({ ok: true })
-const out = (o: Partial<View>) => w.show({}, { teamName: null, inbox: null, team: null, online: false, ...o })
+const out = (o: Partial<View>) => w.show({}, { teamName: null, projects: null, team: null, online: false, ...o })
 const enter = (o: Partial<EnterView> = {}, setup: SetupView = NOT_SET) => out({ screen: 'enter', setup, enter: { waiting: null, text: null, stopped: null, ...o } })
 const gone = (g: Partial<GoneView> = {}, team: string | null = 'acme', o: Partial<View> = {}) =>
   out({ screen: 'gone', teamName: team, gone: { how: 'removed', by: 'Ana', at: '2020-12-24T14:10:00', copy: 'here', stopped: null, press: 'gone', ...g }, ...o })
@@ -245,13 +245,13 @@ test('the next team opens at its first tab', async () => {
     await w.tab(last)
     await enter()
     await w.show()
-    assert.equal(w.page.body.all.find((e) => e.getAttribute('aria-pressed') === 'true')?.textContent, 'Inbox', last)
+    assert.equal(w.page.body.all.find((e) => e.getAttribute('aria-pressed') === 'true')?.textContent, 'Projects', last)
     await w.tab(last)
     await gone()
     await w.click('Read the history')
     await enter()
     await w.show()
-    assert.equal(w.page.body.all.find((e) => e.getAttribute('aria-pressed') === 'true')?.textContent, 'Inbox', last + ', its history read')
+    assert.equal(w.page.body.all.find((e) => e.getAttribute('aria-pressed') === 'true')?.textContent, 'Projects', last + ', its history read')
   }
 })
 

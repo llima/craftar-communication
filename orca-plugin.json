@@ -7,17 +7,17 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "Craftar Communication beside two of its panels on made-up acme data: a message to send, and one to hand over to an agent"
+    "alt": "Craftar Communication beside two of its panels on made-up acme data: the conversations by project, and the choice of a project for a message that arrived"
   },
   "screenshots": [
     {
       "path": "assets/screenshots/1-send.png",
-      "alt": "The inbox on made-up acme data: a message to send, a long one to read to its end first, and those that were sent",
+      "alt": "The panel on made-up acme data: the conversations by project, a draft to send at the end of its conversation, and a long one to read to its end first",
       "caption": "Read it whole, then send it"
     },
     {
       "path": "assets/screenshots/2-hand-over.png",
-      "alt": "The inbox on made-up acme data: a message with the agents it can be handed to, and one that an agent has not read yet",
+      "alt": "The panel on made-up acme data: the choice of a project for a message, the agents of that project, and an answer whose coordinator is closed",
       "caption": "You choose which agent receives it"
     },
     {

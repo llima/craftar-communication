@@ -17,6 +17,8 @@ export type Props = {
   type?: string
   disabled?: boolean
   pressed?: boolean
+  /** Of a button that shows or folds what is under it */
+  expanded?: boolean
   /** The name of a text that a button waits for: `Guarded.seen` */
   read?: string
   /** What the person's press asks of the worker: only through `guard`, and only with a `key` */
@@ -156,6 +158,7 @@ function fill(n: Node, k: Node_ | string): void {
     else e.setAttribute(to, props[from])
   }
   if (props.pressed !== mine.props.pressed) e.setAttribute('aria-pressed', String(props.pressed ?? false))
+  if (props.expanded !== mine.props.expanded) e.setAttribute('aria-expanded', String(props.expanded ?? false))
   if (props.value !== undefined && (mine.props.value === undefined || props.fresh !== mine.props.fresh)) (e as HTMLInputElement).value = props.value
   if (props.read !== undefined) texts.set(props.read, e)
   mine.props = mine.now = props

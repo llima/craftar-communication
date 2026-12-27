@@ -4,14 +4,14 @@ import assert from 'node:assert/strict'
 import { button, fakePage, press, type, type FakeElement } from './dom'
 import { WAIT, setClockForTests } from '../src/press'
 import type { Choices, Rows, Text } from '../src/requests'
-import type { Inbox, Notice, Sent, SetupView, TeamView, View, Who } from '../src/view'
+import type { Projects } from '../src/view-projects'
+import type { Notice, Sent, SetupView, TeamView, View, Who } from '../src/view'
 
 export const person = (name: string, short: string | null = null): Who => ({ id: name, name, short })
 export const today = (h: number, m: number) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString() }
 export const RULE = 'Bash(/home/ana/.local/share/craftar/communication/craftar-message read *)'
 export const READY: SetupView = { state: 'ready', hand: true, ours: true, node: '/usr/bin/node', folders: ['~/a', '~/b'], notes: [], rule: RULE, card: null, press: 'set' }
-const none = { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 }
-export const EMPTY: Inbox = { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: none }
+export const EMPTY: Projects = { none: [], waitsNone: 0, moreNone: 0, projects: [], other: 0, leaving: [], moreLeaving: 0 }
 export const sent = (o: Partial<Sent> = {}): Sent => ({ conversation: 'c1', person: person('Ben'), title: 'one', state: 'delivered', at: today(10, 42), ...o })
 export const notice = (o: Partial<Notice>): Notice => ({ id: String(o.kind), kind: 'offline', title: null, text: '', more: null, act: null, press: null, code: null, ...o })
 type P = TeamView['people'][number]
@@ -43,7 +43,7 @@ export const w = {
   of: (name: string) => w.asked.filter(([n]) => n === name).map(([, i]) => i),
   async show(team: Partial<TeamView> = {}, o: Partial<View> = {}) {
     w.view = {
-      screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, inbox: EMPTY, projects: null, team: { ...TEAM, ...team }, gone: null, setup: READY, ...o,
+      screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, projects: EMPTY, team: { ...TEAM, ...team }, gone: null, setup: READY, ...o,
     }
     await w.read()
     clock += WAIT

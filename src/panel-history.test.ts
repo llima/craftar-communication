@@ -7,22 +7,22 @@ type Item = Talk['items'][number]
 const item = (o: Partial<Item> = {}): Item => ({
   id: 'm1', mine: true, from: person('Ana'), at: '2026-01-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'del m1', state: 'sent', by: null, waits: null, hand: null, ...o,
 })
-const talk = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: 'one', person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], state: 'answered', more: false, say: null, items, ...o })
+const talk = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: 'one', person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], more: false, say: null, items, ...o })
 let list: { items: unknown[]; before: number | null; say: string | null; here: boolean }
 let talks: (i: any) => Talk
 const nothing = { items: [], before: null, say: null, here: false }
 
 after(async () => {
   await w.show()
-  await w.tab('Inbox')
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.tab('Projects')
+  await w.show({}, { screen: 'closed', team: null, projects: null })
 })
 beforeEach(async () => {
   await import('./panel')
   await w.show()
-  await w.tab('Inbox')
+  await w.tab('Projects')
   // Another screen in between: what the tab held is gone
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.show({}, { screen: 'closed', team: null, projects: null })
   ;[list, talks] = [nothing, () => talk([item()])]
   Object.assign(w, { asked: [], texts: { m1: 'Ask', m2: 'Fine', m3: 'Old' }, rows: {} })
   w.answer = (name, i) => (name === 'cc.history' ? structuredClone(list) : name === 'cc.conversation' ? structuredClone(talks(i)) : name === 'cc.changes' ? { items: [], before: null } : { ok: true })
@@ -159,7 +159,7 @@ test('nothing of a conversation stays once this computer is out of the team', as
   list = { ...nothing, items: [sent()] }
   await w.tab('History')
   await w.click('one')
-  await w.show({}, { screen: 'gone', team: null, inbox: null })
+  await w.show({}, { screen: 'gone', team: null, projects: null })
   w.not('Ask', 'one')
   list = nothing
   await w.show()
@@ -209,7 +209,7 @@ test('read again: a conversation that is gone leaves, and one whose newest messa
   history(() => ({ ...nothing, items: [sent({ at: '2020-12-24T10:00:00' }), sent({ conversation: 'c2', title: 'two', at: '2020-12-20T10:00:00' })] }))
   await w.tab('History')
   history(() => ({ ...nothing, items: [sent({ at: '2020-12-02T10:00:00', state: 'answered' })] }))
-  await w.tab('Inbox')
+  await w.tab('Projects')
   await w.tab('History')
   w.says('2 Dec', 'answered')
   w.not('24 Dec', 'two')
@@ -279,7 +279,7 @@ test('the text of a conversation is dropped with the team', async () => {
   await w.tab('History')
   await w.click('one')
   assert.ok(texts.has('m1'))
-  await w.show({}, { screen: 'gone', team: null, inbox: null })
+  await w.show({}, { screen: 'gone', team: null, projects: null })
   assert.equal(texts.size, 0)
 })
 
@@ -439,7 +439,7 @@ test('an empty history, a search that finds nothing, and one with no connection'
   w.says(here, 'answered')
   w.not(no)
   // Out of the team only this computer is ever searched
-  await w.show({}, { screen: 'gone', team: null, inbox: null, online: false, gone: { how: 'removed', by: 'Ana', at: null, copy: 'here', stopped: null, press: 'g' } })
+  await w.show({}, { screen: 'gone', team: null, projects: null, online: false, gone: { how: 'removed', by: 'Ana', at: null, copy: 'here', stopped: null, press: 'g' } })
   await w.click('Read the history')
   await w.types('invoice', 330)
   w.says('answered')

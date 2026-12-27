@@ -4,7 +4,7 @@ import { h, type Kid, type Node_ } from './dom'
 import type { Did } from './requests'
 import type { ChangeView, SentState, View, Who } from './view'
 
-export type Tab = 'Inbox' | 'History' | 'Team'
+export type Tab = 'Projects' | 'History' | 'Team'
 export type Input = Record<string, string | number | null>
 export type Ui = {
   readonly view: View
@@ -43,7 +43,9 @@ export const day = (at: string): string => new Date(at).toLocaleDateString('en-G
 export const hour = (at: string): string => { const d = new Date(at); return `${two(d.getHours())}:${two(d.getMinutes())}` }
 /** The hour, and the day before it when it is not today */
 export const time = (at: string): string => (isToday(new Date(at)) ? hour(at) : `${day(at)}, ${hour(at)}`)
-/** The same inside a sentence: "today, 08:10" */
+/** In a list: the hour, or the day alone when it is not today */
+export const brief = (at: string): string => (isToday(new Date(at)) ? hour(at) : day(at))
+/** Inside a sentence: "today, 08:10" */
 export const when = (at: string): string => `${isToday(new Date(at)) ? 'today' : day(at)}, ${hour(at)}`
 
 /** Of the team's log. One with no words is not told. */

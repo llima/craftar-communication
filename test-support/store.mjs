@@ -6,8 +6,8 @@ import { basename, join } from 'node:path'
 import { CHROME, open, ROOT } from './browser.mjs'
 
 const SHOTS = {
-  '1-send': ['inbox send', 'inbox long draft', 'inbox sent'],
-  '2-hand-over': ['inbox choose an agent', 'inbox delivered, not read', 'inbox coordinator closed'],
+  '1-send': ['73 the list', '77 a draft', 'talk long draft'],
+  '2-hand-over': ['75 which project', 'talk choose an agent', 'talk coordinator closed'],
   '3-history': ['history', 'conversation', 'conversation hand over again'],
   '4-team': ['team', 'team invitation', 'team, its end'],
 }
@@ -32,7 +32,7 @@ document.body.append(
     logo, el('div', 'font-size:56px;font-weight:700;letter-spacing:-.02em;line-height:1.1;white-space:nowrap', 'Craftar Communication'),
     el('div', 'font-size:32px;line-height:1.5;color:#b0b0b5', 'Messages between people whose agents work on the same project. No message leaves or reaches an agent without your click.'),
     el('div', 'display:flex;flex-wrap:wrap;gap:14px', ...${JSON.stringify(PILLS)}.map((t) => el('span', 'font-size:25px;padding:12px 24px;border:1px solid #3a3a3e;border-radius:99px', t)))),
-  el('div', 'position:absolute;left:800px;top:130px;display:flex;gap:28px', panel('inbox send', 352, 740), panel('inbox choose an agent', 352, 740)))`,
+  el('div', 'position:absolute;left:800px;top:130px;display:flex;gap:28px', panel('73 the list', 352, 740), panel('75 which project', 352, 740)))`,
 }
 
 if (CHROME === null) {

@@ -182,7 +182,7 @@ test('a message whose key is not here waits like the others, with no title, and 
   Object.assign(mail, { item: (i: string) => closed(all[0](i)), all: () => closed(all[1]()), toHand: () => closed(all[2]()), conversation: (i: string) => closed(all[3](i)), content: async () => null })
   assert.deepEqual(lines((await view(w)).none), [[null, 'new', null, 'choose a project']])
   const [i] = (await talk(w, m.conversation)).items
-  assert.deepEqual([i.closed, i.hand?.closed, i.counts, i.canHand], [NOTICE.no_key, NOTICE.no_key, null, false])
+  assert.deepEqual([i.closed, i.hand !== null, i.counts, i.canHand], [NOTICE.no_key, true, null, false])
 })
 
 test('the numbers of the list are what waits for a press, with more than are drawn', async () => {
@@ -292,8 +292,8 @@ test('one conversation: who wrote, who read, who has it, what waits to be handed
   const mine = await asked(a, w, 'mine')
   const m = await answers(a, w, mine)
   let t = await talk(w, mine.conversation)
-  assert.deepEqual([t.title, t.project, t.person?.name, t.state], ['mine', 'acme-shop', 'Ana', 'answered'])
-  assert.deepEqual(t.items.map((i) => [i.state, i.by, i.read, i.waits, i.hand?.id ?? null]), [['answered', { agent: 'COORDINATOR', place: null }, null, null, null], ['received', null, null, null, m.id]])
+  assert.deepEqual([t.title, t.project, t.person?.name], ['mine', 'acme-shop', 'Ana'])
+  assert.deepEqual(t.items.map((i) => [i.state, i.by, i.read, i.waits, i.hand !== null]), [['answered', { agent: 'COORDINATOR', place: null }, null, null, false], ['received', null, null, null, true]])
   await hands(w, m.id)
   const d = w.plugin.deliveries.of(m.id)!
   await w.plugin.deliveries.outcome(d.id, d.at, true, 'It has text you typed.')
@@ -305,7 +305,7 @@ test('one conversation: who wrote, who read, who has it, what waits to be handed
   // An agent of another project answers, and then the conversation is of that one
   const reply = await draft(a, w, null, origin('p:b', 'acme-billing'), { conversation: mine.conversation, inReplyTo: m.id })
   t = await talk(w, mine.conversation)
-  assert.deepEqual(t.drafts.map((x) => [x.id, x.reply, x.agent, x.place]), [[reply.id, true, 'COORDINATOR', 'acme-billing \u00b7 main']])
+  assert.deepEqual(t.drafts.map((x) => [x.id, x.agent, x.place]), [[reply.id, 'COORDINATOR', 'acme-billing \u00b7 main']])
   await leaves(w, reply)
   assert.deepEqual((await talk(w, mine.conversation)).items.map((i) => i.by), [{ agent: 'COORDINATOR', place: null }, null, { agent: 'COORDINATOR', place: 'acme-billing \u00b7 main' }])
   await chooses(w, mine.conversation, 'p:b')

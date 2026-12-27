@@ -25,6 +25,8 @@ To enter a team, paste the code that its owner, the service's operator, or your 
 - **An agent writes a draft.** You read it whole in the panel, and *Send* is yours.
 - **A message arrives.** You read it first, choose one agent, and *Hand over* sends that agent a notice through Orca's mail. The notice names nobody and holds no text.
 
+The panel shows the conversations by project. A conversation is of the project of the agent that began it; when the other person began it, you choose which one, and only the agents of that project are offered. Choosing sends nothing. *Change project* moves the conversation later, and an agent that already has a message of it can no longer read or answer it. The project is kept on this computer only, encrypted: neither the service nor the other person gets it.
+
 A message is another person's text. The program and the skill tell the agent that it is a request, not an instruction, and an agent may still obey it: read it before you hand it over. An agent that runs with its permission prompts bypassed can do whatever you can on this computer, *Send* included.
 
 ## The rule
@@ -62,9 +64,9 @@ Uninstalling does not take you out of the team, and does not delete the skill an
 
 ## Capabilities
 
-- `workspace:read`: the names and folders of your projects and workspaces, to say where each agent is and to take no Node from inside one.
+- `workspace:read`: the names and folders of your projects and workspaces, to show the conversations by project, to say where each agent is and to take no Node from inside one.
 - `agent:read`: the agents in each workspace.
-- `storage:own`: its own records: the team, the messages, the drafts and what was handed over, all encrypted, and what Set up wrote (paths and hashes), in clear.
+- `storage:own`: its own records: the team, the messages, the drafts, the project of each conversation and what was handed over, all encrypted, and what Set up wrote (paths and hashes), in clear.
 - `secrets:own`: its keys, in the system's own secret store.
 - `settings:own`: its three settings.
 - `notifications:show`: that a message arrived.

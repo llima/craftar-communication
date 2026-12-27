@@ -11,10 +11,10 @@ const pressed = (act: string, target: string | null, press: string, o: object = 
 const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString()
 const invite = (o: object = {}) => ({ id: 'i1', kind: 'member' as const, person: null, until: hours(48), code: 'EXAMPLE-0000', press: 'cancel i1', ...o })
 
-after(() => w.show({}, { screen: 'closed', team: null, inbox: null }))
+after(() => w.show({}, { screen: 'closed', team: null, projects: null }))
 beforeEach(async () => {
   await import('./panel')
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.show({}, { screen: 'closed', team: null, projects: null })
   ;[changes, seen] = [{ items: [], before: null }, { a2: today(8, 10) }]
   for (const k of Object.keys(more)) delete more[k]
   Object.assign(w, { asked: [], copied: [] })
@@ -35,7 +35,7 @@ test('a member sees no button of an owner', async () => {
 
 test('a computer never seen says nothing of when', async () => {
   seen = {}
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.show({}, { screen: 'closed', team: null, projects: null })
   await w.show()
   w.not('last seen')
 })
@@ -259,7 +259,7 @@ test('the permission rule is on the page only when it could not be copied, and i
       assert.equal(w.page.selected.at(-1)?.textContent, RULE)
     }
     // On a page that was left, nothing is selected any more
-    for (const [away, back] of [[() => w.tab('Inbox'), () => w.tab('Team')], [() => w.click('Ben'), () => w.click('Back to Team')], [() => w.click('Delete team'), () => w.click('Keep it')]]) {
+    for (const [away, back] of [[() => w.tab('Projects'), () => w.tab('Team')], [() => w.click('Ben'), () => w.click('Back to Team')], [() => w.click('Delete team'), () => w.click('Keep it')]]) {
       await away()
       await back()
       w.not(RULE, FAILED)
@@ -278,7 +278,7 @@ test('the permission rule is on the page only when it could not be copied, and i
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard })
     delete more['cc.setup']
   }
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.show({}, { screen: 'closed', team: null, projects: null })
   await w.show()
   await w.tab('Team')
   await w.click('Copy')
@@ -296,7 +296,7 @@ test('the agents\u2019 files: Remove, what stays, and the rule that is the perso
   await w.click('Remove', w.place().all.find((e) => e.className === 'row' && e.textContent.startsWith('Skill and program'))!)
   assert.deepEqual(w.of('cc.setup'), [{ act: 'remove', seen: 'set' }])
   w.says('Your agentsThe skill and the program were removed. If you copied the permission rule, delete it from your settings too:' + RULE + 'Copy rule')
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.show({}, { screen: 'closed', team: null, projects: null })
   await w.show()
   await w.tab('Team')
   more['cc.setup'] = () => {
@@ -357,7 +357,7 @@ test('nothing of one team shows in the next', async () => {
   let late: (v: unknown) => void = () => {}
   more['cc.changes'] = () => new Promise((r) => { late = r })
   await w.show()
-  await w.show({}, { screen: 'enter', team: null, inbox: null })
+  await w.show({}, { screen: 'enter', team: null, projects: null })
   const old = late
   await w.show()
   old({ items: [{ seq: 1, at: today(9, 0), type: 'x', text: 'Old joined', by: 'invited by Zoe' }], before: null })
@@ -416,7 +416,7 @@ test('a press that fails after the team was left says nothing in the next', asyn
   let done: (v: unknown) => void = () => {}
   more['cc.act'] = () => new Promise((r) => { done = r })
   await w.click('Invite someone')
-  await w.show({}, { screen: 'enter', team: null, inbox: null })
+  await w.show({}, { screen: 'enter', team: null, projects: null })
   done({ ok: false, say: 'Only an owner can do this now.', marked: null })
   await settle()
   await w.show()
@@ -448,7 +448,7 @@ test('no limit: the question, and the row after it', async () => {
   w.not('with no limit?')
   w.says('Keep messages')
   await w.show({ retentionDays: null })
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
+  await w.show({}, { screen: 'closed', team: null, projects: null })
   await w.show({ retentionDays: null })
   await w.tab('Team')
   w.says('Keep messagesno limit, for the whole team')
@@ -489,7 +489,7 @@ test('what was removed is told until another tab is opened, and then it can be s
   w.says('The skill and the program were removed.')
   await w.tab('Team')
   w.says('The skill and the program were removed.')
-  await w.tab('Inbox')
+  await w.tab('Projects')
   await w.tab('Team')
   w.not('were removed')
   assert.ok(w.buttons().includes('Set up'))

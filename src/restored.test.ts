@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
+import { waitsIn } from '../test-support/panel-reads'
 import { acme, drafted, endWorlds, enter, member, orca, quiet, sends, until, type Acme, type Orca } from '../test-support/acme-world'
 import { invitation } from '../test-support/acme-computer'
 import { restore } from '../test-support/acme-restore'
@@ -20,6 +21,7 @@ const asks = async <T>(w: Orca, name: string, input: unknown = {}): Promise<T> =
   return answer as T
 }
 const view = (w: Orca) => asks<View>(w, 'cc.view')
+const waits = (w: Orca) => waitsIn((name, input) => asks(w, name, input))
 const notices = async (w: Orca) => (await view(w)).notices.map((n) => n.kind)
 
 /** The service goes back to that record, and every connection is cut */
@@ -77,8 +79,8 @@ test('left out: the page says what the team lacks, the history opens, and the co
   const r = await back(a, seq)
   await r.open()
   await until(async () => (await view(w)).screen === 'gone')
-  const { gone, inbox, team } = await view(w)
-  assert.deepEqual([gone!.how, gone!.copy, gone!.owner, inbox, team], ['left_out', 'here', null, null, null])
+  const { gone, projects, team } = await view(w)
+  assert.deepEqual([gone!.how, gone!.copy, gone!.owner, projects, team], ['left_out', 'here', null, null, null])
   assert.deepEqual(gone!.lost!.map((c: ChangeView) => [c.type, c.text, c.by]), [['remove', 'Cora was removed', 'by Ana'], ['settings', 'Messages are now kept for 40 days', 'by Ana']])
   const asked = a.s.count('history')
   assert.equal((await asks<{ items: unknown[] }>(w, 'cc.history', { words: 'kept', before: null })).items.length, 1)
@@ -155,15 +157,15 @@ test('a message that the service lost is above to be sent, in no other part, and
   a.s.incarnation = r.incarnation
   await r.confirm()
   a.s.drop()
-  await until(async () => (await view(w)).inbox?.drafts.length === 1)
-  const { inbox, count } = await view(w)
-  assert.equal(inbox!.drafts[0].why, 'Not delivered. The service lost it in a restore. Send it again if you still want to.')
-  assert.deepEqual([inbox!.waiting, inbox!.today, inbox!.leaving, count], [[], [], [], 1])
+  await until(async () => (await waits(w)).drafts.length === 1)
+  const { projects, count } = await view(w)
+  assert.equal((await waits(w)).drafts[0].why, 'Not delivered. The service lost it in a restore. Send it again if you still want to.')
+  assert.deepEqual([projects!.none.map((r) => r.state), projects!.projects, projects!.other, projects!.leaving, count], [['send'], [], 0, [], 1])
   const history = async () => (await asks<{ items: { state: string }[] }>(w, 'cc.history', { words: '', before: null })).items.map((i) => i.state)
   assert.deepEqual(await history(), ['not delivered'])
   assert.equal(await w.plugin.outbox.press({ id: d.id }, 'x'), true)
   await until(() => w.plugin.outbox.waiting().length === 0)
-  assert.deepEqual([(await view(w)).inbox!.drafts, await history(), a.s.count('send')], [[], ['sent'], 2])
+  assert.deepEqual([(await waits(w)).drafts, await history(), a.s.count('send')], [[], ['sent'], 2])
 })
 
 test('a lost message whose person then left is never said to be unsent, also after a Send that was refused', async () => {
@@ -180,17 +182,17 @@ test('a lost message whose person then left is never said to be unsent, also aft
     a.s.incarnation = r.incarnation
     await r.confirm()
     a.s.drop()
-    await until(async () => (await view(w)).inbox?.drafts.length === 1)
+    await until(async () => (await waits(w)).drafts.length === 1)
     if (refused) {
       a.g.before = async (f: any) => { if (f.type === 'send') throw new ServiceError(refused) }
       await w.plugin.outbox.press({ id: d.id }, 'x')
       await until(() => w.plugin.outbox.back()[0]?.why === 'refused')
-      assert.match((await view(w)).inbox!.drafts[0].why!, /^Not sent\. The service has no more room/)
+      assert.match((await waits(w)).drafts[0].why!, /^Not sent\. The service has no more room/)
     }
     await a.t.remove(a.ana, { persons: [cora.person] })
     a.s.drop()
-    await until(async () => (await view(w)).inbox!.drafts[0].canSend === false)
-    assert.deepEqual([w.plugin.outbox.back()[0].why, (await view(w)).inbox!.drafts[0].why],
+    await until(async () => (await waits(w)).drafts[0].canSend === false)
+    assert.deepEqual([w.plugin.outbox.back()[0].why, (await waits(w)).drafts[0].why],
       [why, 'Cora is no longer in the team, and the service lost this message in a restore. Copy what you need, then discard it.'])
   }
 })

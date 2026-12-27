@@ -32,7 +32,7 @@ export type Choices = { projects: Choice[]; now: { name: string } | null; held: 
 export type Rows = { project: string | null; rows: RowView[]; chosen: string | null; gone: string | null; cut: boolean }
 /** `project`: its name. */
 export type Talk = {
-  title: string | null; person: Who | null; project: string | null; state: SentState; more: boolean; say: string | null
+  title: string | null; person: Who | null; project: string | null; more: boolean; say: string | null
   items: {
     id: string; mine: boolean; from: Who; at: string; counts: Counts | null; closed: string | null; canHand: boolean; press: Press | null; state: SentState
     /** Who wrote one of this person's, and where: only in another project than the conversation's */
@@ -356,8 +356,7 @@ export class Requests {
     return {
       title: shownOr((await mail.title(id)) ?? drafts.find((d) => d.title !== null)?.title ?? null), person: other === undefined ? null : who(other), project: project && this.p.nameOf(project),
       more: all.length > items.length || more, say,
-      state: last ? this.stateIn(last) : 'received',
-      drafts: await Promise.all(drafts.map((d) => draftView(this.p, state, who, d))), leaving: await Promise.all(leaving.map((l) => leavingView(this.p, who, l))),
+      drafts: drafts.map((d) => draftView(this.p, state, who, d)), leaving: await Promise.all(leaving.map((l) => leavingView(this.p, who, l))),
       items: await Promise.all(items.map(async (i) => {
         const c = await this.p.mail.content(i.id)
         const d = i.mine ? null : deliveries.of(i.id)
@@ -369,7 +368,7 @@ export class Requests {
           press: i.mine ? this.deletePress(i) : null, state: stateOf(i),
           by: w && w.tab !== null ? { agent: shown(w.tab), place: project && w.project === project.id ? null : shownOr(w.where || null) } : null,
           read: d && d.readAt !== null ? { ...at(d), at: new Date(d.readAt).toISOString() } : null,
-          waits: waits && { ...at(waits), note: shownOr(waits.reason) }, hand: open.has(i.id) ? await handView(this.p, state, who, i) : null,
+          waits: waits && { ...at(waits), note: shownOr(waits.reason) }, hand: open.has(i.id) ? handView(this.p, state, who, i) : null,
         }
       })),
     }
