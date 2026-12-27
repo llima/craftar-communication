@@ -19,6 +19,13 @@ let settingUp: string | null = null
 /** One stay in a team: an answer to the one before is dropped */
 let stay = {}
 
+/** Those that are on the page stay where they are, and the new ones go after them (section 6.4) */
+export function inPlace<T>(was: T[] | undefined, now: T[], id: (t: T) => string): T[] {
+  const at = new Map((was ?? []).map((t, n) => [id(t), n]))
+  const place = (t: T) => at.get(id(t)) ?? at.size
+  return [...now].sort((a, b) => place(a) - place(b))
+}
+
 /** `hand`: the messages whose agents are listed */
 type Wants = { drafts: string[]; messages: string[]; hand: string[] }
 const NONE: Wants = { drafts: [], messages: [], hand: [] }
@@ -43,7 +50,7 @@ export async function hold(ui: Ui, tab: Tab, w: Wants = NONE): Promise<void> {
     await Promise.all(missing.map(([kind, id]) => got<Text>('cc.text', { kind, id }, (t) => texts.set(id, t))))
     ui.redraw()
   }
-  if (w.hand.length > 0) await Promise.all(w.hand.map((id) => got<Rows>('cc.rows', { message: id }, (r) => rows.set(id, r))))
+  if (w.hand.length > 0) await Promise.all(w.hand.map((id) => got<Rows>('cc.rows', { message: id }, (r) => rows.set(id, { ...r, rows: inPlace(rows.get(id)?.rows, r.rows, (x) => x.terminal) }))))
   ui.redraw()
 }
 

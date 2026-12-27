@@ -264,14 +264,14 @@ test('the project of an agent is said before and after it is handed over; what w
   await setUp(w)
   const old = await sends(a, w)
   await until(() => w.plugin.mail.toHand().length === 1)
-  await w.plugin.deliveries.make({ message: old.id, terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'COORDINATOR', where: 'main', title: null })
+  await w.plugin.deliveries.make({ message: old.id, terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'COORDINATOR', where: 'acme-docs \u00b7 main', title: null })
   const m = await sends(a, w)
   await until(() => w.plugin.mail.toHand().length === 1)
   const row = async () => (await asks<Rows>(w, 'cc.rows', { message: m.id })).rows[0]
   await chooses(w, m.conversation)
   assert.equal((await row()).where, 'main')
   await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: (await row()).press })
-  assert.deepEqual((await waits(w)).withAgents.map((x) => x.where).sort(), ['COORDINATOR in main', 'COORDINATOR in main'])
+  assert.deepEqual((await waits(w)).withAgents.map((x) => x.where).sort(), ['COORDINATOR in acme-docs \u00b7 main', 'COORDINATOR in main'])
   // A name is text: a hidden character is seen, and the page draws the rest as it is (its markup frames)
   Object.assign(space, { project: '<b>acme</b>\u202e', name: '<i>\u202e' })
   const { project, rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
@@ -977,6 +977,15 @@ test('the disk refuses to keep one that is being read by the agent before: it wa
   assert.equal(messages.pinned(m.id), true)
   // Set aside, it is the person's word that holds
   await mail.aside(m.id)
+  await mail.sweep()
+  assert.equal(messages.pinned(m.id), false)
+  // The same when the disk refused that
+  await mail.hold(m.id)
+  const { unpin } = messages
+  messages.unpin = async () => { throw new Error('no') }
+  assert.equal((await asks<Did>(w, 'cc.aside', { id: m.id })).ok, false)
+  messages.unpin = unpin
+  assert.equal(messages.pinned(m.id), true)
   await mail.sweep()
   assert.equal(messages.pinned(m.id), false)
 })

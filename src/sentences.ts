@@ -135,7 +135,7 @@ export const leftTeam = (who: string): string => `${who} is no longer in the tea
 /** The service had it, and lost it: it is not said to be unsent */
 export const lostAndLeft = (who: string): string => `${who} is no longer in the team, and the service lost this message in a restore. Copy what you need, then discard it.`
 
-/** Why a text is again in *To send* */
+/** Why a text is not sent, in its conversation */
 export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): string {
   switch (b.why) {
     case 'conversation_gone':
@@ -152,7 +152,7 @@ export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): 
   }
 }
 
-/** Why a delivery that nobody read is again in *To hand over*. One whose terminal closed, or whose project changed, says nothing. */
+/** Why a delivery that nobody read waits for the person again. One whose terminal closed, or whose project changed, says nothing. */
 export function notRead(why: Delivery['cancelled'], tab: string, where: string): string | null {
   if (why === 'unread') return `${tab} in ${where} did not read it in 24 hours. Choose again.`
   if (why === 'changed') return `${tab} in ${where} started a new conversation before it read this. Choose again.`

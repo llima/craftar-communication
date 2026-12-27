@@ -2,7 +2,7 @@
 
 import { above, h, placeIn, type Kid, type Node_ } from './dom'
 import { asks } from './panel-cards'
-import { AGAIN, agents, choosesAgent, forget, forgetAgents, hold, lines, long, textOf, texts } from './panel-hand'
+import { AGAIN, agents, choosesAgent, forget, forgetAgents, hold, inPlace, lines, long, textOf, texts } from './panel-hand'
 import type { Choice, Choices, Did, Talk } from './requests'
 import { line, note, quiet, sec, time, turn, who, type Tab, type Ui } from './ui'
 import type { DraftView, LeavingView } from './view'
@@ -13,11 +13,13 @@ export const NEAR = 200
 /** So many pages come by themselves. Each one after them waits, unless the person scrolls. */
 export const PAGES = 5
 export const PAUSE = 1_000
+/** After older messages did not come, until they are asked for again by themselves */
+export const LATER = 60_000
 
 type Item = Talk['items'][number]
-/** `ended`: the service has no older message of it. `again`: it changed while it was read. `left`: back to the list, where it may be `gone`. */
+/** `ended`: the service has no older message of it. `say`: why older ones did not come, and `failed`: when, and on which connection. `listed`: the page shows what changes with nobody saying so. `again`: it changed while it was read. `left`: back to the list, where it may be `gone`. */
 type Open = {
-  id: string; tab: Tab; left: (gone: boolean) => void; pages: number; ended: boolean; talk: Talk | null; say: string | null; asking: boolean; again: boolean
+  id: string; tab: Tab; left: (gone: boolean) => void; pages: number; ended: boolean; talk: Talk | null; say: string | null; failed: { at: number; online: boolean } | null; listed: boolean; asking: boolean; again: boolean
   deleting: string | null; handing: string | null; changing: boolean; choices: Choices | null
 }
 /** Each tab keeps its own */
@@ -30,7 +32,7 @@ let pause: ReturnType<typeof setTimeout> | undefined
 /** `id`: of the conversation, or of the draft that begins one */
 export function openTalk(ui: Ui, id: string, left: Open['left'] = () => {}): void {
   talkHidden()
-  opens.set(ui.tab, { id, tab: ui.tab, left, pages: 1, ended: false, talk: null, say: null, asking: false, again: false, deleting: null, handing: null, changing: false, choices: null })
+  opens.set(ui.tab, { id, tab: ui.tab, left, pages: 1, ended: false, talk: null, say: null, failed: null, listed: false, asking: false, again: false, deleting: null, handing: null, changing: false, choices: null })
   ui.redraw()
   void talkRead(ui)
 }
@@ -56,7 +58,8 @@ export function talkLeft(): void {
 function leave(ui: Ui, o: Open, gone: boolean): void {
   talkHidden()
   opens.delete(o.tab)
-  ui.keep((at) => !/^(delete|again|draft|leaving|project) /.test(at))
+  const its = new Set([o.id, ...(o.talk === null ? [] : [...o.talk.items, ...o.talk.drafts, ...o.talk.leaving].map((x) => x.id))])
+  ui.keep((at) => !its.has(at.slice(at.indexOf(' ') + 1)))
   ui.redraw()
   o.left(gone)
 }
@@ -68,9 +71,13 @@ export async function talkRead(ui: Ui): Promise<void> {
   if (o) await readTalk(ui, o, 0)
 }
 
+/** Its page is a draft's, which the service does not know */
+const begins = (o: Open, t: Talk): boolean => t.drafts.some((d) => d.id === o.id)
 const empty = (t: Talk): boolean => t.items.length + t.drafts.length + t.leaving.length === 0
 /** With no project the choice is on the page by itself. A draft that begins a conversation has its agent's. */
 const chooses = (ui: Ui, o: Open, t: Talk): boolean => ui.view.screen === 'team' && t.items.length > 0 && (t.project === null || o.changing)
+/** Older messages did not come: not asked for at each reading, or what is on the page would move. Another connection asks at once, and the person's own scroll sooner. */
+const holdsBack = (ui: Ui, o: Open, byHand = false): boolean => o.failed !== null && o.failed.online === ui.view.online && Date.now() - o.failed.at < (byHand ? AGAIN : LATER)
 const waiting = (ui: Ui, t: Talk): Item[] => (ui.view.screen === 'team' ? t.items.filter((i) => i.hand !== null && i.closed === null) : [])
 
 /** `older` 1 brings one page more. One reading at a time, for each conversation. */
@@ -86,18 +93,25 @@ async function readTalk(ui: Ui, o: Open, older: 0 | 1): Promise<void> {
   const ask = (more: 0 | 1) => ui.ask<Talk>('cc.conversation', { id: o.id, count: pages * PAGE, older: more }).catch(() => null)
   let talk = await ask(older)
   // What this computer does not hold, the service may
-  if (here() && older === 0 && ui.view.screen === 'team' && talk !== null && empty(talk)) talk = await ask(1)
+  let asked = older === 1
+  if (here() && !asked && ui.view.screen === 'team' && talk !== null && talk.items.length === 0 && !begins(o, talk) && !holdsBack(ui, o)) {
+    const more = await ask(1)
+    if (more !== null) [talk, asked] = [more, true]
+  }
   if (!here()) return
+  if (asked && talk !== null) {
+    o.say = talk.say
+    o.failed = talk.say === null ? null : { at: Date.now(), online: ui.view.online }
+  }
   // Its last message was deleted, or its time came. Or its draft was sent, or discarded.
-  if (talk !== null && empty(talk) && talk.say === null) return leave(ui, o, true)
+  if (talk !== null && empty(talk) && o.say === null) return leave(ui, o, true)
   if (talk !== null && empty(talk)) {
     // It could not be read: what is on the page stays
-    o.say = talk.say
     ui.redraw()
   } else if (talk !== null) {
-    const { items, say, more } = talk
+    const { items, more } = talk
     const inTeam = ui.view.screen === 'team'
-    if (!items.some((i) => i.id === o.handing)) o.handing = null
+    if (!items.some((i) => i.id === o.handing && i.closed === null)) o.handing = null
     const choice = chooses(ui, o, talk)
     const hand = talk.project === null ? [] : [...waiting(ui, talk).map((i) => i.id), ...(o.handing === null ? [] : [o.handing])]
     // The texts first: what is on the page moves once
@@ -111,14 +125,18 @@ async function readTalk(ui: Ui, o: Open, older: 0 | 1): Promise<void> {
     if (!here()) return
     forgetGone(ui, o.talk, talk)
     const show = () => {
-      Object.assign(o, { talk, pages, say, ended: o.ended || (older === 1 && !more), choices: choices ?? (choice ? o.choices : null) })
+      Object.assign(o, { talk, pages, ended: o.ended || (asked && !more), choices: choices === null ? (choice ? o.choices : null) : { ...choices, projects: inPlace(o.choices?.projects, choices.projects, (x) => x.id) } })
       if (!items.some((i) => i.id === o.deleting)) o.deleting = null
+      // Its question is off the page, and so is what it said
+      if (!choice) ui.keep((at) => at !== 'project ' + o.id)
       ui.redraw()
     }
     if (older === 1) above('page', items.map((i) => 'item ' + i.id), show)
     else show()
-    if (ui.tab === o.tab) again(ui, talk, choice || hand.length > 0)
+    o.listed = choice || hand.length > 0
   }
+  // One reading that failed is not the last one
+  if (ui.tab === o.tab) again(ui, o)
   o.asking = false
   if (o.again) {
     o.again = false
@@ -137,12 +155,13 @@ function forgetGone(ui: Ui, was: Talk | null, now: Talk): void {
 }
 
 /** Nobody tells the panel that an agent opened, or that a limit is over */
-function again(ui: Ui, t: Talk, listed: boolean): void {
+function again(ui: Ui, { talk: t, listed, failed }: Open): void {
   timers.forEach(clearTimeout)
   timers = []
   const later = (ms: number) => timers.push(setTimeout(() => { if (document.visibilityState === 'visible') void ui.read() }, ms))
-  if (listed) later(AGAIN)
-  const until = Math.min(...t.drafts.flatMap((d) => (d.until === null ? [] : [Date.parse(d.until)])))
+  if (listed || t === null) later(AGAIN)
+  else if (failed !== null) later(LATER)
+  const until = Math.min(...(t?.drafts ?? []).flatMap((d) => (d.until === null ? [] : [Date.parse(d.until)])))
   if (Number.isFinite(until)) later(Math.min(Math.max(0, until - Date.now()) + 50, 3_600_000))
 }
 
@@ -150,7 +169,7 @@ function again(ui: Ui, t: Talk, listed: boolean): void {
 export function talkScroll(ui: Ui, byHand = false): void {
   const [o, at] = [opens.get(ui.tab), placeIn('page')]
   if (!o || at === null || ui.view.screen !== 'team') return
-  if (at.top >= NEAR || o.deleting !== null || o.ended || o.say !== null || o.asking || (o.talk?.items.length ?? 0) === 0) return
+  if (at.top >= NEAR || o.deleting !== null || o.ended || holdsBack(ui, o, byHand) || o.asking || (o.talk?.items.length ?? 0) === 0) return
   if (byHand || o.pages < PAGES) {
     clearTimeout(pause)
     pause = undefined
@@ -180,7 +199,7 @@ export function talk(ui: Ui): Kid[] {
     t.title !== null && h('div', { class: 't', key: 'title' }, h('b', {}, t.title)),
     h('p', { class: 'm', key: 'project' }, t.project === null ? 'No project yet' : h('strong', {}, t.project), t.person !== null && ` \u00b7 with ${who(t.person)}`),
     say !== null && note(say, true, 'say'),
-    ...t.items.map((i) => message(ui, o, t, i, i.id === on)),
+    ...t.items.map((i) => message(ui, o, t, i, choice, i.id === on)),
     ...(inTeam ? [
       ...sending(ui, t.leaving),
       ...t.drafts.map((d) => draftCard(ui, d, 'card me', [
@@ -192,7 +211,8 @@ export function talk(ui: Ui): Kid[] {
   ]
 }
 
-function message(ui: Ui, o: Open, t: Talk, i: Item, choice: boolean): Node_ {
+/** `choice`: the project is being chosen, and `here`: in this message. Until then no agent is offered. */
+function message(ui: Ui, o: Open, t: Talk, i: Item, choice: boolean, here: boolean): Node_ {
   const at = 'again ' + i.id
   const inTeam = ui.view.screen === 'team'
   const { by, read, waits } = i
@@ -210,10 +230,10 @@ function message(ui: Ui, o: Open, t: Talk, i: Item, choice: boolean): Node_ {
     ]),
     ui.said(at, hand?.failed),
     listed && long.has(i.id) && i.counts !== null && h('p', { class: 'm', key: 'long' }, `${lines(i.counts.lines)}. Scroll to the end to hand over.`),
-    ...(choice ? pick(ui, o, t) : []),
+    ...(here ? pick(ui, o, t) : []),
     ...(listed ? agents(ui, i.id, at, () => { o.handing = null; ui.redraw() }) : []),
-    hand !== null && asks(ui, 'Set aside, without handing over', { at, name: 'cc.aside', input: { id: i.id }, target: i.id, kind: 'lk' }),
-    inTeam && hand === null && !listed && i.canHand && t.project !== null && line(turn('Hand over again', () => { o.handing = i.id; ui.redraw(); void talkRead(ui) })))
+    hand !== null && asks(ui, 'Set aside, without handing over', { at, name: 'cc.aside', input: { id: i.id }, target: i.id, kind: 'lk', then: (did) => { if (did.ok && o.handing === i.id) { o.handing = null; ui.redraw() } } }),
+    inTeam && hand === null && !listed && !choice && i.canHand && t.project !== null && line(turn('Hand over again', () => { o.handing = i.id; ui.redraw(); void talkRead(ui) })))
 }
 
 /** Quiet while the agent that asked is one press away. Beside a list of agents the right one may be missing, and then it is a question. */
@@ -230,19 +250,18 @@ function pick(ui: Ui, o: Open, t: Talk, kind?: string): Kid[] {
     h('b', { key: 'which' }, 'Which project is this about?'),
     c !== null && (c.held ? note('An agent that already has a message of this conversation can no longer read or answer it.', false, 'held')
       : t.project === null && h('p', { class: 'm', key: 'only' }, 'Only you see it. Nothing is handed over yet.')),
-    c !== null && c.projects.length > 0 && h('div', { class: kind, key: 'projects' }, ...c.projects.map((x) => project(ui, o, t, c, x))),
+    c !== null && c.projects.length > 0 && h('div', { class: kind, key: 'projects' }, ...c.projects.map((x) => project(ui, o, t, x))),
     c !== null && c.projects.length === 0 && !c.cut && h('p', { class: 'm', key: 'none' }, 'No other project is in Orca. Add one and it shows up here.'),
     c?.cut === true && h('p', { class: 'm', key: 'cut' }, 'Some projects are not in this list.'),
     ui.said(at),
-    t.project !== null && h('div', { class: 'fr', key: 'keep' }, turn(`Keep ${t.project}`, () => { o.changing = false; ui.say(at, null) })),
+    t.project !== null && h('div', { class: 'fr', key: 'keep' }, turn(`Keep ${t.project}`, () => { Object.assign(o, { changing: false, choices: null }); ui.say(at, null) })),
   ]
 }
 
-function project(ui: Ui, o: Open, t: Talk, c: Choices, x: Choice): Node_ {
-  // Orca may not have named every agent
-  const open = x.agents === 0 ? (c.cut ? null : 'no agent open') : `${x.agents} ${x.agents === 1 ? 'agent' : 'agents'} open`
+function project(ui: Ui, o: Open, t: Talk, x: Choice): Node_ {
+  const open = x.agents === 0 ? 'no agent open' : `${x.agents} ${x.agents === 1 ? 'agent' : 'agents'} open`
   return h('div', { class: 'row', key: x.id },
-    h('div', {}, x.name, (x.folder !== null || open !== null) && h('small', {}, x.folder, x.folder !== null && open !== null && h('br'), open)),
+    h('div', {}, x.name, h('small', {}, x.folder, x.folder !== null && h('br'), open)),
     asks(ui, 'Choose', {
       at: 'project ' + o.id, name: 'cc.project', input: { conversation: o.id, project: x.id, press: x.press }, target: x.press, label: `Choose ${x.name}${x.folder === null ? '' : `, in ${x.folder}`}`,
       then: (did) => {

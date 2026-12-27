@@ -148,6 +148,9 @@ test('a conversation brings its older messages, and says when it could not', asy
   assert.equal(w.of('cc.conversation').length, 2, 'not at each scroll')
   fail = false
   await w.show()
+  assert.equal(w.of('cc.conversation').filter((i) => i.older === 1).length, 1, 'nor at each reading')
+  w.says('The service did not answer.')
+  await w.show({}, { online: false })
   await settle(20)
   w.says('Old', 'Ask')
   const n = w.of('cc.conversation').filter((i) => i.older === 1).length

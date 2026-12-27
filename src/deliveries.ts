@@ -96,12 +96,12 @@ export class Deliveries {
   private look: (terminal: string, workspace: string) => Promise<Live>
   private read: (message: string) => Promise<void>
   private marking = new Map<string, Promise<void>>()
-  /** Of each one first read since the start: whether its text was printed, and how many readers are telling the inbox. The mark goes to the
+  /** Of each one first read since the start: whether its text was printed, and how many readers are telling it to the mail. The mark goes to the
    * disk first, so one that ended with nothing printed is still unread, whatever the disk refuses then. */
   private readings = new Map<string, { printed: boolean; telling: number }>()
   private pressing: Promise<unknown> = Promise.resolve()
 
-  /** `now` is the service's time, which never goes back. `read` tells the inbox, and may be told twice. */
+  /** `now` is the service's time, which never goes back. `read` tells the mail, and may be told twice. */
   constructor(
     table: Table<Delivery>,
     now: () => number,
@@ -232,7 +232,7 @@ export class Deliveries {
 
   /**
    * A reading whose text is ready to print. False when it was cancelled or forgotten meanwhile.
-   * The inbox is told after the mark and at every reading, so a stop in between never leaves it untold.
+   * The mail is told after the mark and at every reading, so a stop in between never leaves it untold.
    */
   async opened(id: string): Promise<boolean> {
     const d = this.table.get(id)
@@ -254,7 +254,7 @@ export class Deliveries {
     if (its) its.telling++
     try {
       await this.read(d.message)
-      // The inbox was told that it is read, so what cancels it in this moment comes after the reading. Only an erased one is not printed.
+      // The mail was told that it is read, so what cancels it in this moment comes after the reading. Only an erased one is not printed.
       const prints = this.table.get(id) !== null
       if (its && prints) its.printed = true
       return prints
@@ -284,7 +284,7 @@ export class Deliveries {
 
   /**
    * The table of section 5.2 for every one that can still be used, one at a time, asking Orca once for each terminal.
-   * One that was cancelled and never read is dropped 7 days after its press.
+   * One that was cancelled and never read is dropped 7 days after its press, unless another agent read the message.
    */
   async sweep(): Promise<void> {
     const asked = new Map<string, Promise<Live>>()
@@ -297,7 +297,9 @@ export class Deliveries {
     for (const id of this.readings.keys()) await this.unread(id)
     await this.each(async (d) => {
       if (d.cancelled !== null) {
-        if (d.readAt === null && this.now() - d.at > DAYS_7) await this.table.remove(d.id)
+        // After a reading, it is what says that the message waits for the person again
+        const only = this.table.all().every((x) => x.message !== d.message || x.readAt === null)
+        if (only && d.readAt === null && this.now() - d.at > DAYS_7) await this.table.remove(d.id)
       } else if (!(await this.expired(d)) && (d.readAt === null || this.now() - d.readAt <= DAYS_7)) {
         await this.check(d, once)
       }

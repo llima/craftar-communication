@@ -143,11 +143,13 @@ test('an agent of another project is named with its whole place, and one that no
 })
 
 test('a draft that begins a conversation: its project stays its agent\u2019s, and its page closes once it is sent (85)', async () => {
-  const one = draft()
+  // Its page is known by the draft's own id
+  w.texts.c1 = D
+  const one = draft({ id: 'c1' })
   await open(talkOf([], { title: 'Dates in the invoice file', project: 'acme-billing', drafts: [one] }))
   assert.equal(w.words(), `Back to HistoryDates in the invoice fileacme-billing \u00b7 with BenNot sent yetto BenWritten by your agent COORDINATOR, in main${D}SendEditDiscard`)
   assert.deepEqual(w.of('cc.conversation').map((i) => i.older), [0], 'the service is not asked about a draft')
-  await now(talkOf([], { title: 'Dates in the invoice file', project: null, drafts: [draft({ agent: null, place: null })] }))
+  await now(talkOf([], { title: 'Dates in the invoice file', project: null, drafts: [draft({ id: 'c1', agent: null, place: null })] }))
   assert.equal(w.words(), `Back to HistoryDates in the invoice fileNo project yet \u00b7 with BenNot sent yetto Ben${D}SendEditDiscard`)
   press_ = () => { talk = talkOf([]); return { ok: true } }
   await w.click('Send')
@@ -178,10 +180,9 @@ test('Change project: in the message that waits, and back again (87)', async () 
   await settle()
   const none = `${TOP}${MINE}Ben10:42${A}Which project is this about?No other project is in Orca. Add one and it shows up here.Keep acme-shopSet aside, without handing over`
   assert.equal(w.words(), none)
-  // Orca named only some of the agents: none is not said where it is not known
   w.choices = choices([choice('acme-billing', 1), choice('acme-docs', 0)], { cut: true, now: { name: 'acme-shop' } })
   await now(talk)
-  assert.equal(w.words(), `${TOP}${MINE}Ben10:42${A}Which project is this about?acme-billing1 agent openChooseacme-docsChooseSome projects are not in this list.Keep acme-shopSet aside, without handing over`)
+  assert.equal(w.words(), `${TOP}${MINE}Ben10:42${A}Which project is this about?acme-billing1 agent openChooseacme-docsno agent openChooseSome projects are not in this list.Keep acme-shopSet aside, without handing over`)
   w.choices = choices([], { cut: true })
   await now(talk)
   w.says('Some projects are not in this list.')
@@ -293,41 +294,283 @@ test('a press on a row of the project before is refused and said', async () => {
 })
 
 test('what the page lists is asked for again after 10 seconds, and by nothing once the tab is left', async (t) => {
-  const later = async (ms: number) => { t.mock.timers.tick(ms); for (let i = 0; i < 60; i++) await Promise.resolve() }
   w.rows.m2 = listed([agent()])
   await open(talkOf([waits()]))
   const n = () => w.of('cc.conversation').length
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const go = await later(t)
+  await go(5)
   const before = n()
   // The reading that plans it
   const reading = w.read()
-  await later(5)
+  await go(5)
   await reading
   assert.equal(n(), before + 1)
-  await later(9_990)
+  await go(9_990)
   assert.equal(n(), before + 1)
-  await later(20)
+  await go(20)
   assert.equal(n(), before + 2)
   // Read again in between: one plan, not two
-  await later(6_000)
+  await go(6_000)
   const again = w.read()
-  await later(5)
+  await go(5)
   await again
-  await later(5_000)
+  await go(5_000)
   assert.equal(n(), before + 3)
   // A draft that may leave again at some moment
   talk = talkOf([asked()], { drafts: [draft({ canSend: false, until: new Date(Date.now() + 3_000).toISOString() })] })
-  await later(6_000)
+  await go(6_000)
   const planned = n()
-  await later(3_100)
+  await go(3_100)
   assert.equal(n(), planned + 1)
   talk = talkOf([waits()])
-  await later(10_000)
+  await go(10_000)
   const last = n()
   press(button(w.page.body, 'Team'))
-  await later(1)
-  await later(30_000)
+  await go(1)
+  await go(30_000)
   assert.equal(n(), last)
+})
+
+/** Time goes by when the test says so, `date` too. What was planned before is dropped: another tab clears it, and this one is read again by its own press. */
+async function later(t: any, date = false) {
+  await w.tab('Team')
+  t.mock.timers.enable({ apis: ['setTimeout', ...(date ? ['Date'] : [])], now: Date.now() })
+  press(button(w.page.body, 'History'))
+  return async (ms: number) => { t.mock.timers.tick(ms); for (let i = 0; i < 80; i++) await Promise.resolve() }
+}
+const older = () => w.of('cc.conversation').filter((i) => i.older === 1).length
+
+test('older messages that did not come: said once, the page holds still, and they are asked for later', async (t) => {
+  const why = 'Too many requests. Try again at 11:20.'
+  let fail = true
+  w.rows.m2 = listed([agent()])
+  const was = w.answer
+  w.answer = (name, i) => (name !== 'cc.conversation' ? was(name, i) : i.older === 0 ? talkOf([waits()], { more: true }) : fail ? talkOf([waits()], { more: true, say: why }) : talkOf([item({ id: 'm3' }), waits()]))
+  await open(talk)
+  const go = await later(t, true)
+  void w.read()
+  await go(5)
+  w.says(why)
+  const [n, all] = [older(), w.of('cc.conversation').length]
+  for (let i = 0; i < 5; i++) {
+    await go(10_000)
+    w.says(why)
+  }
+  assert.equal(older(), n)
+  assert.ok(w.of('cc.conversation').length >= all + 5)
+  // The person's own scroll asks sooner, and by itself it is once a minute
+  w.place().dispatch('scroll')
+  await go(1)
+  assert.equal(older(), n + 1)
+  w.place().dispatch('scroll')
+  await go(1)
+  assert.equal(older(), n + 1)
+  fail = false
+  await go(59_000)
+  w.says(why)
+  await go(11_000)
+  w.says('Older')
+  w.not(why)
+})
+
+test('one reading that fails is not the last one', async (t) => {
+  w.rows.m2 = listed([])
+  await open(talkOf([waits()]))
+  const go = await later(t)
+  const was = w.answer
+  w.answer = (name, i) => { if (name === 'cc.conversation') throw new Error('no'); return was(name, i) }
+  void w.read()
+  await go(5)
+  w.answer = was
+  w.rows.m2 = listed([agent()])
+  await go(10_010)
+  w.says('Hand over to an agent of acme-shop')
+})
+
+test('a conversation whose messages left the disk brings them, also with a draft of an answer in it', async () => {
+  const was = w.answer
+  let come = false
+  w.answer = (name, i) => {
+    if (name !== 'cc.conversation') return was(name, i)
+    come ||= i.older === 1
+    return talkOf(come ? [waits()] : [], { drafts: [draft()] })
+  }
+  await open(talk)
+  w.says(A, 'Not sent yet')
+  assert.equal(older(), 1)
+})
+
+test('set aside after handing over again failed: its agents leave the page, and so they do when it closes', async () => {
+  w.rows.m2 = listed([agent()])
+  await open(talkOf([answered()]))
+  await w.click('Hand over again')
+  await now(talkOf([waits()]))
+  press_ = () => { talk = talkOf([answered()]); return { ok: true } }
+  await w.click('Set aside, without handing over')
+  await settle()
+  w.not('Hand over to an agent')
+  await w.click('Hand over again')
+  w.says('Hand over to an agent')
+  await now(talkOf([answered({ closed: 'No key.', canHand: false })]))
+  w.not('Hand over')
+})
+
+test('while the project is chosen no message offers its agents', async () => {
+  w.rows = { m2: listed([agent()]), m3: listed([agent()]) }
+  await open(talkOf([waits(), waits({}, { id: 'm3' })]))
+  assert.equal(w.words().split('Hand over to an agent of').length, 3)
+  w.choices = choices([choice('acme-billing', 1)])
+  await w.click('Change project')
+  await settle()
+  w.not('Hand over')
+  assert.equal(w.words().split('Which project').length, 2)
+})
+
+test('leaving a conversation forgets what was said in it, and in no other', async () => {
+  press_ = (name) => ({ ok: name !== 'cc.send', say: 'Not sent.', marked: null })
+  const one = { drafts: [draft()] }
+  talk = talkOf([asked()], one)
+  await w.show({}, { projects: { ...EMPTY, none: [{ id: 'c1', title: 'mine', person: person('Ben'), what: 'wrote', agent: null, at: today(10, 0), state: 'send' }], waitsNone: 1 } })
+  await w.click('mine')
+  await w.click('Send')
+  w.says('Not sent.')
+  await w.tab('History')
+  talk = talkOf([asked({ id: 'm9' })], { drafts: [draft({ id: 'd9' })] })
+  await w.click('list')
+  await w.click('Back to History')
+  talk = talkOf([asked()], one)
+  await w.tab('Projects')
+  w.says('Not sent.')
+  await w.click('Back to Projects')
+  await w.click('mine')
+  w.not('Not sent.')
+})
+
+test('what changes under the pointer takes no press for a moment: another press of the same agent, project or text', async () => {
+  w.rows.m2 = listed([agent()])
+  await open(talkOf([waits()], { drafts: [draft()] }))
+  const quick = async (name: string) => { press(button(w.place(), name)); await settle() }
+  // Drawn again with what it says now, and no time gone by
+  w.rows.m2 = listed([agent({ press: 'p new' })])
+  await w.read()
+  await quick('Hand over to COORDINATOR in main')
+  assert.deepEqual(w.of('cc.hand'), [])
+  w.choices = choices([choice('acme-billing', 1)])
+  await w.click('Change project')
+  await settle()
+  w.wait()
+  w.choices = choices([choice('acme-billing', 1, { press: 'c new' })])
+  await w.read()
+  await quick('Choose acme-billing')
+  assert.deepEqual(w.of('cc.project'), [])
+  await w.click('Edit')
+  press_ = (): Did => ({ ok: false, say: 'Codes.', marked: 'x[U+200B]' })
+  press(button(w.place(), 'Send'))
+  await settle()
+  await quick('Send')
+  assert.equal(w.of('cc.send').length, 1)
+  w.wait()
+  await quick('Send')
+  assert.equal(w.of('cc.send').length, 2)
+})
+
+test('the projects are read again too while they are on the page, and by nothing while it is hidden', async (t) => {
+  w.choices = choices([])
+  await open(talkOf([answered()], { project: null }))
+  const go = await later(t)
+  void w.read()
+  await go(5)
+  w.choices = choices([choice('acme-billing', 1)])
+  await go(10_010)
+  w.says('acme-billing')
+  const n = w.of('cc.conversation').length
+  Object.assign(document, { visibilityState: 'hidden' })
+  await go(30_000)
+  Object.assign(document, { visibilityState: 'visible' })
+  assert.equal(w.of('cc.conversation').length, n)
+})
+
+test('agents and projects that open meanwhile go after those on the page', async () => {
+  const order = (says: string[]) => { const all = w.words(); const at = says.map((s) => all.indexOf(s)); assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), all) }
+  w.rows.m2 = listed([agent({ name: 'One' }), agent({ terminal: 't2', name: 'Two' })])
+  await open(talkOf([waits()]))
+  w.rows.m2 = listed([agent({ terminal: 't3', name: 'Three' }), agent({ terminal: 't2', name: 'Two' }), agent({ name: 'One' })])
+  await now(talk)
+  order(['One', 'Two', 'Three'])
+  w.choices = choices([choice('acme-billing', 1), choice('acme-docs', 0)])
+  await w.click('Change project')
+  await settle()
+  w.choices = choices([choice('acme-mobile', 2), choice('acme-docs', 1), choice('acme-billing', 0)])
+  await now(talk)
+  order(['acme-billing', 'acme-docs', 'acme-mobile'])
+  // Asked again, the order is the worker's
+  await w.click('Keep acme-shop')
+  await settle()
+  await w.click('Change project')
+  await settle()
+  order(['acme-mobile', 'acme-docs', 'acme-billing'])
+})
+
+test('what a refused choice said goes when the question does', async () => {
+  w.choices = choices([choice('acme-billing', 1)])
+  await open(talkOf([waits()], { project: null }))
+  press_ = () => ({ ok: false, say: 'Not chosen.', marked: null })
+  await w.click('Choose acme-billing')
+  w.says('Not chosen.')
+  await now(talkOf([waits()]))
+  await w.click('Change project')
+  await settle()
+  w.says('Which project')
+  w.not('Not chosen.')
+})
+
+test('with nothing else to read again, older messages that did not come are asked for once more a minute later', async (t) => {
+  let fail = true
+  const was = w.answer
+  w.answer = (name, i) => (name !== 'cc.conversation' ? was(name, i) : i.older === 0 ? talkOf([asked()], { more: true }) : fail ? talkOf([asked()], { more: true, say: 'No.' }) : talkOf([item({ id: 'm3' }), asked()]))
+  await open(talk)
+  const go = await later(t, true)
+  void w.read()
+  await go(5)
+  w.says('No.')
+  fail = false
+  await go(50_000)
+  w.says('No.')
+  await go(12_000)
+  w.says('Older')
+})
+
+test('opened from the list: older messages come at the start of the page, and nothing is planned once its tab is left', async (t) => {
+  const was = w.answer
+  let [slow, end]: [boolean, (v: unknown) => void] = [false, () => {}]
+  w.rows.m2 = listed([agent()])
+  w.answer = (name, i) => (name !== 'cc.conversation' ? was(name, i) : slow ? new Promise((r) => { end = r }) : i.older === 0 ? talkOf([waits()], { more: true }) : talkOf([item({ id: 'm3' }), waits()], { more: true }))
+  await w.show({}, { projects: { ...EMPTY, none: [{ id: 'c1', title: 'mine', person: person('Ben'), what: 'new', agent: null, at: today(10, 0), state: 'hand over' }], waitsNone: 1 } })
+  await w.click('mine')
+  const n = older()
+  w.place().dispatch('scroll')
+  await settle()
+  assert.ok(older() > n)
+  w.says('Older')
+  // With a plan made, and in the middle of a reading
+  for (const middle of [false, true]) {
+    await w.tab('Team')
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const go = async (ms: number) => { t.mock.timers.tick(ms); for (let i = 0; i < 80; i++) await Promise.resolve() }
+    slow = middle
+    press(button(w.page.body, 'Projects'))
+    await go(5)
+    w.wait()
+    press(button(w.page.body, 'Team'))
+    await go(5)
+    end(talkOf([waits()], { more: true }))
+    slow = false
+    await go(5)
+    const all = w.asked.length
+    await go(30_000)
+    assert.equal(w.asked.length, all, String(middle))
+    t.mock.timers.reset()
+  }
 })
 
 test('out of the team it is only read', async () => {

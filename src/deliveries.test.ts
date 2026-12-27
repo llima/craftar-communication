@@ -93,7 +93,7 @@ test('only its own terminal, and only a delivery that exists', async () => {
   assert.equal(((await on.use(d.id, 't1', 'read')) as Delivery).id, d.id)
 })
 
-test('use marks nothing as read; opened does, once, and tells the inbox at each reading', async () => {
+test('use marks nothing as read; opened does, once, and tells the mail at each reading', async () => {
   const { s, on, table } = setup()
   const d = await on.make(row)
   await on.use(d.id, 't1', 'read')
@@ -153,7 +153,7 @@ async function onSlowDisk(read: () => Promise<void> = async () => {}) {
   return { ...disk, on, live, d: await made }
 }
 
-test('another project is chosen while a reading is written: not printed, and it is not read. Once the inbox was told, it is', async () => {
+test('another project is chosen while a reading is written: not printed, and it is not read. Once the mail was told, it is', async () => {
   const { on, d, data, tick, end } = await onSlowDisk()
   const opening = on.opened(d.id)
   await tick()
@@ -242,7 +242,7 @@ test('a sweep while a reading is written leaves its mark', async () => {
   assert.deepEqual([await opening, data.get(d.id)?.readAt], [true, 0])
 })
 
-test('the inbox could not be told, so nothing was printed: a cancel leaves it unread, before that failure or after', async () => {
+test('the mail could not be told, so nothing was printed: a cancel leaves it unread, before that failure or after', async () => {
   for (const when of ['after', 'before'] as const) {
     const told: { fail?: () => void } = {}
     const { on, d, data, end } = await onSlowDisk(() => new Promise((_, fail) => { told.fail = () => fail(new Error('inbox')) }))
@@ -275,7 +275,7 @@ test('two readers, and another project is chosen while one of them fails: the ot
   }
 })
 
-test('closed, or handed to another agent, while the inbox is told: the reading came first, so it is printed', async () => {
+test('closed, or handed to another agent, while the mail is told: the reading came first, so it is printed', async () => {
   for (const act of ['closed', 'replaced', 'forgotten'] as const) {
     const told: { ok?: () => void } = {}
     const { on, d, data, live, end } = await onSlowDisk(() => new Promise((ok) => { told.ok = ok }))
@@ -344,7 +344,7 @@ test('two first readings at once: neither prints before the disk has it, and nei
   }
 })
 
-test('when the inbox cannot be told nothing is printed, and the next reading tells it again', async () => {
+test('when the mail cannot be told nothing is printed, and the next reading tells it again', async () => {
   let fail = true
   let told = 0
   const { on, d, data, end } = await onSlowDisk(async () => {
@@ -360,7 +360,7 @@ test('when the inbox cannot be told nothing is printed, and the next reading tel
   assert.equal(told, 1)
 })
 
-test('the inbox is never told of a reading the disk refused, or of one replaced meanwhile', async () => {
+test('the mail is never told of a reading the disk refused, or of one replaced meanwhile', async () => {
   for (const why of ['disk', 'replaced']) {
     let told = 0
     const { on, d, tick, end } = await onSlowDisk(async () => void told++)
@@ -635,6 +635,22 @@ test('the sweep drops what was cancelled unread 7 days after its press, and keep
   s.now = 7 * 24 * HOUR + 1
   await on.sweep()
   assert.deepEqual(table.all().map((d) => d.id), [read.id])
+})
+
+test('one that an agent read, and the next one did not: 7 days later it still waits for the person', async () => {
+  const { s, on, table } = setup()
+  const first = await on.make(row)
+  await on.opened(first.id)
+  s.now = HOUR
+  const next = await on.make({ ...row, terminal: 't2' })
+  s.now = 26 * HOUR
+  await on.sweep()
+  assert.equal(table.get(next.id)?.cancelled, 'unread')
+  s.now = 9 * 24 * HOUR
+  await on.sweep()
+  assert.deepEqual([on.of(row.message)?.id, on.of(row.message)?.readAt], [next.id, null])
+  await on.forget(row.message)
+  assert.deepEqual(table.all(), [])
 })
 
 test('after a restart, a send nobody saw end is a failed one, and the next press keeps its id', async () => {

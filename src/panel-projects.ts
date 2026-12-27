@@ -12,10 +12,15 @@ type Fold = 'folded' | 'three' | 'all'
 const OTHER = ''
 /** What the person left open or folded. Until then a project is open while something waits in it. */
 const left = new Map<string, Fold>()
+/** How much waited in one that the person folded: when more comes, it opens again */
+const folded = new Map<string, number>()
 /** Of those that are open, what the view does not hold */
 const lists = new Map<string, { rows: TalkRow[]; more: number }>()
 
-const foldOf = (p: ProjectView): Fold => left.get(p.id) ?? (p.waits > 0 ? 'three' : 'folded')
+const foldOf = (p: ProjectView): Fold => {
+  const own = left.get(p.id)
+  return own === undefined || (own === 'folded' && p.waits > (folded.get(p.id) ?? 0)) ? (p.waits > 0 ? 'three' : 'folded') : own
+}
 /** The view holds the first three of a project where something waits */
 const isListed = (view: Projects, id: string): boolean => {
   if (id === OTHER) return view.other > 0 && left.get(OTHER) === 'all'
@@ -23,25 +28,33 @@ const isListed = (view: Projects, id: string): boolean => {
   return p !== undefined && (foldOf(p) === 'all' || (foldOf(p) === 'three' && p.rows.length === 0))
 }
 
+/** One stay in a team: an answer to the one before is dropped */
+let stay = {}
+
 /** Out of the team */
 export function projectsLeft(): void {
+  stay = {}
   left.clear()
+  folded.clear()
   lists.clear()
 }
 
 export const projectsPlace = (ui: Ui): string => talkPlace(ui) ?? 'list'
 
-export const projectsRead = oneAtATime(async (ui: Ui): Promise<void> => {
+/** A conversation that waits for Orca keeps no list waiting */
+export const projectsRead = (ui: Ui): Promise<void> => (talkPlace(ui) !== null ? talkRead(ui) : listRead(ui))
+
+const listRead = oneAtATime(async (ui: Ui): Promise<void> => {
   const view = ui.view.projects
-  if (view === null) return
-  if (talkPlace(ui) !== null) return talkRead(ui)
+  if (view === null || talkPlace(ui) !== null) return
+  const mine = stay
+  for (const p of view.projects) if (folded.has(p.id)) folded.set(p.id, Math.min(folded.get(p.id)!, p.waits))
   const leaving = new Set(view.leaving.map((l) => 'leaving ' + l.id))
   ui.keep((at) => !at.startsWith('leaving ') || leaving.has(at))
   await hold(ui, 'Projects', { drafts: view.leaving.filter((l) => l.stuck !== null).map((l) => l.id), messages: [], hand: [] })
   await Promise.all([OTHER, ...view.projects.map((p) => p.id)].filter((id) => isListed(view, id)).map(async (id) => {
     const got = await ui.ask<{ rows: TalkRow[]; more: number }>('cc.talks', { project: id === OTHER ? null : id }).catch(() => null)
-    // The team may have been left meanwhile
-    if (got !== null && ui.view.projects !== null) lists.set(id, got)
+    if (got !== null && stay === mine) lists.set(id, got)
   }))
   ui.redraw()
 })
@@ -52,8 +65,9 @@ const enter = (ui: Ui, id: string): void => {
     void projectsRead(ui)
   })
 }
-const fold = (ui: Ui, id: string, to: Fold): void => {
+const fold = (ui: Ui, id: string, to: Fold, waits = 0): void => {
   left.set(id, to)
+  if (to === 'folded') folded.set(id, waits)
   lists.delete(id)
   ui.redraw()
   if (to !== 'folded') void projectsRead(ui)
@@ -77,7 +91,7 @@ function project(ui: Ui, p: ProjectView): Kid[] {
   const [now, all] = [foldOf(p), lists.get(p.id)]
   const rows = now === 'folded' ? [] : now === 'three' ? (p.rows.length > 0 ? p.rows : all?.rows.slice(0, 3) ?? []) : all?.rows ?? p.rows
   return [
-    h('button', { class: 'pj', key: 'project ' + p.id, expanded: now !== 'folded', click: () => fold(ui, p.id, now === 'folded' ? 'three' : 'folded') }, p.name,
+    h('button', { class: 'pj', key: 'project ' + p.id, expanded: now !== 'folded', click: () => fold(ui, p.id, now === 'folded' ? 'three' : 'folded', p.waits) }, p.name,
       p.waits > 0 ? h('i', {}, `${p.waits} for you`) : now === 'folded' && h('span', {}, many(p.talks, 'conversation')), p.folder !== null && h('small', {}, p.folder)),
     rowsOf(ui, p.id, rows),
     now === 'three' && rows.length > 0 && p.talks > rows.length

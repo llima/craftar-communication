@@ -604,8 +604,9 @@ export class Mail {
       for (const { id } of old) await this.erase(id).catch((e) => failed.push(e))
       // What the disk refused at a press or at a reading: it stays while its newest delivery is unread, and not after it was read
       for (const k of this.store.messages.newest()) {
-        const d = k.from === this.team.me().person || this.isAside(k.id) ? null : this.deliveries.of(k.id)
-        if (d) await (d.readAt === null ? this.stay(k.id) : this.unpin(k.id)).catch((e) => failed.push(e))
+        const d = this.deliveries.of(k.id)
+        const aside = this.isAside(k.id)
+        if (k.from !== this.team.me().person && (d || aside)) await (!aside && d?.readAt === null ? this.stay(k.id) : this.unpin(k.id)).catch((e) => failed.push(e))
       }
       const aside = this.store.table<string>('aside')
       for (const id of aside.all()) if (!this.local(id)) await aside.remove(id).catch((e) => failed.push(e))

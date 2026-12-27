@@ -193,7 +193,7 @@ export const FRAMES: Record<string, Frame> = {
   '85 a draft that begins one': shows(conversation([], { title: 'Dates in the invoice file', project: 'acme-billing', drafts: [draft()] }), 'acme-billing \u00b7 with Ben', 'Not sent yet'),
   '86 no agent open': shows(conversation([mine(), waits()], {}, { rows: list() }), 'No agent of acme-shop is open.'),
   '87 no other project': shows(conversation([mine(), waits()], {}, { rows: list(), answers: choices([]), press: ['Change project'] }), 'No other project is in Orca.', 'Keep acme-shop'),
-  '87 cut short': shows(conversation([mine(), waits()], {}, { rows: list(), answers: choices([choice('acme-billing', 1), choice('acme-docs', 1)], { cut: true }), press: ['Change project'] }), 'Some projects are not in this list.'),
+  '87 cut short': shows(conversation([mine(), waits()], {}, { rows: list(), answers: choices([choice('acme-billing', 1), choice('acme-docs', 0)], { cut: true }), press: ['Change project'] }), 'Some projects are not in this list.'),
   '88 leaves when connected': shows(conversation([mine(), was()], { leaving: [LEAVES] }, { view: { online: false } }), 'you pressed Send at 10:51'),
   '90 an agent has it': shows(conversation([was('acme-shop \u00b7 main')], { project: null, title: 'Colours of the new shop' }, { answers: choices(SHOP, { held: true }) }), 'can no longer read or answer it.'),
   'conversation, two of one name': shows(conversation([waits()], { project: null }, { answers: choices([choice('acme-shop', 1, { folder: '~/work/first/acme-shop' }), choice('acme-shop', 0, { id: 'b', folder: '~/work/second/acme-shop' })]) }), '~/work/second/acme-shop'),

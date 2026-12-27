@@ -75,7 +75,7 @@ test('many projects: three conversations of each, the rest one press away (78A)'
   w.says('n8')
   await w.click('acme-shop2 for you')
   w.not('n0', T)
-  await list({ projects: [project('acme-shop', 3, 9, [ANSWERED, ASKED, WITH])], other: 12 })
+  await list({ projects: [project('acme-shop', 2, 9, [ANSWERED, ASKED, WITH])], other: 12 })
   assert.equal(w.of('cc.talks').length, 2)
   w.not(T)
   talks = () => ({ rows: [row('o1', 'An older one', 'with', 'received', DECEMBER)], more: 0 })
@@ -114,6 +114,73 @@ test('a list folded and opened again shows nothing until it is read again', asyn
   w.not('Price with tax in the cart')
   late({ rows: [], more: 0 })
   await settle()
+})
+
+test('a project that was folded opens again when more waits in it, and not before', async () => {
+  const at = (waits: number) => list({ projects: [project('acme-docs', waits, 3, waits > 0 ? [ANSWERED] : [])] })
+  talks = () => ({ rows: [WITH], more: 0 })
+  await at(0)
+  await w.click('acme-docs3 conversations')
+  await w.click('acme-docs')
+  await at(1)
+  w.says(T)
+  await w.click('acme-docs1 for you')
+  await at(1)
+  assert.equal(w.words(), 'Projectsacme-docs1 for you')
+  // That one was done, and another came
+  await at(0)
+  await at(1)
+  w.says(T)
+})
+
+test('a list is read while the conversation that was open still waits for Orca', async () => {
+  await list({ projects: [project('acme-shop', 1, 1, [ANSWERED]), project('acme-docs', 0, 2)] })
+  const was = w.answer
+  await w.click(T)
+  let end: (v: unknown) => void = () => {}
+  w.answer = (name, i) => (name === 'cc.conversation' ? new Promise((r) => { end = r }) : was(name, i))
+  void w.read()
+  await settle()
+  await w.click('Back to Projects')
+  talks = () => ({ rows: [WITH], more: 0 })
+  w.wait()
+  press(button(w.place(), 'acme-docs2 conversations'))
+  await settle()
+  const seen = w.words()
+  end(talkOf())
+  await settle()
+  assert.ok(seen.includes('Names of the sizes'), seen)
+})
+
+test('what was asked for in the team before shows in no other', async () => {
+  let late: (v: unknown) => void = () => {}
+  talks = () => new Promise((r) => { late = r })
+  await list({ projects: [project('acme-docs', 0, 2)] })
+  await w.click('acme-docs2 conversations')
+  await w.show({}, { screen: 'closed', team: null, projects: null })
+  await list({ projects: [project('acme-docs', 0, 2)] })
+  let end: (v: unknown) => void = () => {}
+  talks = () => new Promise((r) => { end = r })
+  w.wait()
+  press(button(w.place(), 'acme-docs2 conversations'))
+  await settle()
+  late({ rows: [WITH], more: 0 })
+  await settle()
+  const seen = w.words()
+  end({ rows: [], more: 0 })
+  await settle()
+  assert.ok(!seen.includes('Names of the sizes'), seen)
+})
+
+test('what a press said on one that waits to leave goes with it, and stays while it waits', async () => {
+  await list({ leaving: [LEAVES] })
+  w.answer = () => ({ ok: false, say: 'Not cancelled.', marked: null })
+  await w.click('Cancel')
+  await list({ leaving: [LEAVES] })
+  w.says('Not cancelled.')
+  await list({})
+  await list({ leaving: [LEAVES] })
+  w.not('Not cancelled.')
 })
 
 test('two projects of one name show their folders, and a conversation with no title its person', async () => {
