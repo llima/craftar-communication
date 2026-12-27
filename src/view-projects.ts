@@ -51,7 +51,7 @@ function conversations(p: Plugin): Conversation[] {
   }
   return [...all.values()].filter((c) => c.items.length + c.drafts.length > 0).map((c) => {
     const waits = [...c.toHand.map((i) => time(i.receivedAt)), ...c.drafts.map((d) => d.at)]
-    return { ...c, project: begun.get(c.id) ?? p.talks.project(c.id), waits: waits.length, when: waits.length ? Math.max(...waits) : p.mail.eventOf(c.items[0].id) }
+    return { ...c, project: begun.get(c.id) ?? p.projectOf(c.id), waits: waits.length, when: waits.length ? Math.max(...waits) : p.mail.eventOf(c.items[0].id) }
   })
 }
 

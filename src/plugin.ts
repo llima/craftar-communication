@@ -528,6 +528,11 @@ export class Plugin {
     return this.projects
   }
 
+  /** To be shown: a press looks at what is written, and not at this */
+  projectOf(conversation: string): Project | null {
+    return this.talks.project(conversation) ?? this.outbox.project(conversation)
+  }
+
   /** The name that is shown everywhere: that of now, or the last one that was kept, or else the one that it comes with */
   nameOf({ id, name }: Project): string {
     return shown(projectName((this.projects.find((x) => x.id === id) ?? this.talks.all().find((x) => x.id === id))?.name ?? name)).trim()

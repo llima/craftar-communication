@@ -308,6 +308,30 @@ test('an answer goes to the agent that asked, and says so when that one is gone'
   assert.deepEqual([talk.title, talk.person?.name, talk.items.map((i) => [i.mine, i.canHand, i.press !== null])], ['one', 'Ana', [[true, false, true], [false, true, false]]])
 })
 
+test('one that was just sent never stands with no project, while the disk still writes it', async () => {
+  const a = await acme()
+  const w = await member(a)
+  const project = { id: 'w:w1', name: 'acme-shop' }
+  const d = (await w.plugin.drafts.add({ to: a.ana.person, conversation: null, inReplyTo: null, title: 'one', text: 'x', origin: { terminal: 'term_1', agent: 'claude', session: 's1', tab: 'COORDINATOR', workspace: { id: 'w1', name: 'acme-shop', alone: 'acme-shop', project } } })) as any
+  const { talks, mail } = w.plugin
+  const began = talks.began.bind(talks)
+  let write = () => {}
+  talks.began = async (...x) => { await new Promise<void>((r) => { write = r }); return began(...x) }
+  const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
+  await asks(w, 'cc.send', { draft: d.id, press, text: null })
+  await until(() => mail.all().length === 1)
+  const { conversation } = mail.all()[0]
+  const seen = async () => {
+    const { projects } = await asks<View>(w, 'cc.view', {})
+    const talk = await asks<Talk>(w, 'cc.conversation', { id: conversation, count: 50, older: 0 })
+    return [projects?.other, projects?.projects.map((p) => [p.name, p.talks]), talk.project, (await asks<{ rows: TalkRow[] }>(w, 'cc.talks', { project: project.id })).rows.length]
+  }
+  assert.equal(talks.project(conversation), null)
+  assert.deepEqual(await seen(), [0, [['acme-shop', 1]], 'acme-shop', 1])
+  await until(() => { write(); return talks.project(conversation) !== null && !w.plugin.store.table('outbox').all().length })
+  assert.deepEqual(await seen(), [0, [['acme-shop', 1]], 'acme-shop', 1])
+})
+
 test('Delete for both: the message that was shown, once', async () => {
   const a = await acme()
   const w = await member(a)

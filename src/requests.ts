@@ -350,7 +350,7 @@ export class Requests {
     // One that begins a conversation is read by its own id
     const drafts = draftsOf(this.p).filter((d) => (conversationOf(this.p, d) ?? d.id) === id)
     const leaving = outbox.waiting().filter((l) => l.conversation === id)
-    const project = talks.project(id) ?? drafts.find((d) => d.id === id)?.origin.workspace?.project ?? null
+    const project = this.p.projectOf(id) ?? drafts.find((d) => d.id === id)?.origin.workspace?.project ?? null
     const open = new Set(mail.toHand().map((i) => i.id))
     const other = last ? (last.mine ? last.to : last.from) : (drafts[0] ?? leaving[0])?.to
     return {

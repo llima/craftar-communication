@@ -175,7 +175,7 @@ export const FRAMES: Record<string, Frame> = {
   'history': shows(past(), 'Search'),
   'history no title, names alike': shows(past([], { history: { ...FOUND, items: [...FOUND.items, found('c4', { person: P('Ben', '7kq2'), title: null, state: 'sent', at: day(11, 2) })] } }), 'Ben · 7kq2'),
   'history, not delivered': shows(past([], { history: { ...FOUND, items: [found('c2', { title: 'Colours of the new shop', state: 'not delivered', at: day(12, 24) }), ...FOUND.items] } }), 'not delivered'),
-  'history empty': shows(past([], { history: { items: [], before: null, say: null } }), 'No conversations yet.'),
+  'history empty': shows(past([], { history: { items: [], before: null, say: null } }), 'No conversations yet.', 'Search'),
   'history nothing found': shows(past([], { history: { items: [], before: null, say: null }, type: ['refund'] }), 'Nothing found.'),
   'history searched offline': shows(past([], { history: { ...FOUND, here: true }, type: ['invoice'], view: { online: false, notices: [notice('offline', 'Offline. Trying again on its own.')] } }), 'Only the messages kept on this computer were searched.'),
   'history, deleted here only': shows(past([], { view: { notices: [notice('missed', 'This message was deleted here. The service had gone back to an earlier moment and no longer had it, so Ben may still have it until it expires.', { act: 'dismiss' })] } }), 'may still have it until it expires.', 'Search'),

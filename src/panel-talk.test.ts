@@ -376,10 +376,10 @@ test('older messages that did not come: said once, the page holds still, and the
 test('one reading that fails is not the last one', async (t) => {
   w.rows.m2 = listed([])
   await open(talkOf([waits()]))
-  const go = await later(t)
   const was = w.answer
   w.answer = (name, i) => { if (name === 'cc.conversation') throw new Error('no'); return was(name, i) }
-  void w.read()
+  // Also the one that would plan the next
+  const go = await later(t)
   await go(5)
   w.answer = was
   w.rows.m2 = listed([agent()])

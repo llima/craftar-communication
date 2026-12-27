@@ -9,7 +9,7 @@ import { checkText, checkTitle, isCurrent, randomBytes, readMessage, Refused, se
 import type { ErrorCode, LogState, Signed } from '../protocol/index'
 import type { TeamClock } from './clock'
 import { ServiceError, type Connection } from './connection'
-import type { Origin, Table } from './deliveries'
+import type { Origin, Project, Table } from './deliveries'
 import type { Draft, Drafts } from './drafts'
 import { Queue } from './host'
 import type { Mail } from './mail'
@@ -272,6 +272,11 @@ export class Outbox {
   /** Of the last one sent in it from this computer */
   origin(conversation: string): Origin | null {
     return this.origins.get(conversation)?.origin ?? null
+  }
+
+  /** Of one that begins a conversation, whose message is here and whose project is still being written */
+  project(conversation: string): Project | null {
+    return this.table.all().find((l) => l.inReplyTo === null && l.conversation === conversation && this.came(l))?.origin.workspace?.project ?? null
   }
 
   private now(): number {
