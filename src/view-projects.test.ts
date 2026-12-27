@@ -4,6 +4,7 @@ import { nonJsonPath } from '../test-support/orca-json'
 import { acme, chooses, endWorlds, hands, member, sends, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
 import type { Origin } from './deliveries'
 import type { Talk } from './requests'
+import { NOTICE } from './sentences'
 import type { View } from './view'
 import type { Projects, TalkRow } from './view-projects'
 
@@ -89,6 +90,7 @@ test('each conversation says what it waits for, the first that applies', async (
   // A question that left, its answer, and the answer set aside
   const mine = await asked(a, w, 'mine')
   assert.deepEqual(lines((await rowsIn(w, 'p:a')).rows)[0], ['mine', 'asked', null, 'waiting'])
+  assert.equal((await talk(w, mine.conversation)).person?.name, 'Ana')
   const m = await answers(a, w, mine)
   assert.deepEqual(lines((await view(w)).projects[0].rows)[0], ['mine', 'answered you', null, 'hand over'])
   // Both of a message to hand over and a draft: counted as two
@@ -124,7 +126,10 @@ test('a draft that begins a conversation is in its agent’s project, by the nam
   const v = await view(w)
   assert.deepEqual(v.projects.map((x) => [x.id, x.name, x.waits, x.talks, x.rows.map((r) => r.id)]).sort(), [['p:a', 'acme-shop', 1, 1, [d.id]], ['p:z', 'acme-old', 1, 1, [gone.id]]])
   assert.deepEqual([v.none.map((r) => [r.id, ...line(r)]), v.waitsNone], [[[old.id, 'wrote', null, 'send']], 1])
-  const page = await talk(w, d.id)
+  // Only this computer knows a draft: the service is not asked about it
+  const asked = a.s.count('history')
+  const page = await asks<Talk>(w, 'cc.conversation', { id: d.id, count: 50, older: 1 })
+  assert.deepEqual([page.say, a.s.count('history')], [null, asked])
   assert.deepEqual([page.items, page.leaving, page.title, page.person?.name, page.project], [[], [], 'of the shop', 'Ana', 'acme-shop'])
   assert.deepEqual(page.drafts.map((x) => [x.id, x.agent, x.place]), [[d.id, 'COORDINATOR', 'main']])
   // One whose project nobody knows says all that it knows
@@ -144,6 +149,40 @@ test('a draft of a conversation that left the disk still has its line', async ()
   const [its] = (await view(w)).projects
   assert.deepEqual([its.waits, its.rows.map((r) => [r.id, r.title, r.person.name, ...line(r)])], [1, [[m.conversation, null, 'Ana', 'wrote', null, 'send']]])
   assert.deepEqual((await talk(w, m.conversation)).drafts.map((x) => x.id), [d.id])
+})
+
+test('two drafts of one conversation: the newest gives its line, and none of them gives it a project', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await shop(a)
+  const m = await came(a, w)
+  await w.plugin.mail.aside(m.id)
+  const table = w.plugin.store.table<object>('drafts')
+  for (const [id, to, at] of [['1', a.ana.person, 2_000], ['2', a.others[0].person, 1_000]] as const) await table.put(id, { id, to, conversation: m.conversation, inReplyTo: m.id, title: null, text: 'x', origin: inShop, at })
+  const v = await view(w)
+  assert.deepEqual([v.projects, v.waitsNone, v.none.map((r) => [r.person.name, r.at])], [[], 2, [['Ana', new Date(2_000).toISOString()]]])
+  assert.equal((await talk(w, m.conversation)).project, null)
+})
+
+test('a draft that has the id of another person’s message is not in that conversation', async () => {
+  const a = await acme()
+  const w = await shop(a)
+  const m = await came(a, w)
+  await w.plugin.store.table<object>('drafts').put(m.id, { id: m.id, to: a.ana.person, conversation: null, inReplyTo: null, title: 'mine', text: 'x', origin: NOWHERE, at: 1 })
+  assert.deepEqual((await view(w)).none.map((r) => [r.id, r.what]).sort(), [[m.conversation, 'new'], [m.id, 'wrote']].sort())
+  assert.deepEqual((await talk(w, m.conversation)).drafts, [])
+})
+
+test('a message whose key is not here waits like the others, with no title, and says why', async () => {
+  const a = await acme()
+  const w = await shop(a)
+  const m = await came(a, w)
+  const { mail } = w.plugin
+  const all = [mail.item, mail.all, mail.toHand, mail.conversation].map((f) => f.bind(mail) as (x?: any) => any)
+  const closed = (x: any): any => (Array.isArray(x) ? x.map(closed) : x && { ...x, key: 'no_key' })
+  Object.assign(mail, { item: (i: string) => closed(all[0](i)), all: () => closed(all[1]()), toHand: () => closed(all[2]()), conversation: (i: string) => closed(all[3](i)), content: async () => null })
+  assert.deepEqual(lines((await view(w)).none), [[null, 'new', null, 'choose a project']])
+  const [i] = (await talk(w, m.conversation)).items
+  assert.deepEqual([i.closed, i.hand?.closed, i.counts, i.canHand], [NOTICE.no_key, NOTICE.no_key, null, false])
 })
 
 test('the numbers of the list are what waits for a press, with more than are drawn', async () => {
@@ -195,14 +234,42 @@ test('two projects of one name have their folders, and no other has', async () =
   const w = await shop(a, [...SPACES, { id: 'w3', projectId: 'c', project: 'acme-shop' }])
   for (const p of ['p:a', 'p:b', 'p:c']) await chooses(w, (await came(a, w)).conversation, p)
   assert.deepEqual((await view(w)).projects.map((x) => [x.id, x.name, x.folder]).sort(), [['p:a', 'acme-shop', '/acme/w1'], ['p:b', 'acme-billing', null], ['p:c', 'acme-shop', '/acme/w3']])
+  // One that only a draft names: it left Orca, and its folder is not known
+  await draft(a, w, 'from there', origin('p:z', 'acme-billing'))
+  assert.deepEqual((await view(w)).projects.map((x) => [x.id, x.folder]).sort(), [['p:a', '/acme/w1'], ['p:b', '/acme/w2'], ['p:c', '/acme/w3'], ['p:z', null]])
+})
+
+test('a very long name reads the same in the list and on the page, and two that read the same have their folders', async () => {
+  const a = await acme()
+  const long = 'n'.repeat(70)
+  const w = await shop(a, [{ id: 'w1', projectId: 'a', project: long + '1' }, { id: 'w2', projectId: 'b', project: long + '2' }])
+  const all = [await came(a, w), await came(a, w)]
+  for (const [n, p] of ['p:a', 'p:b'].entries()) await chooses(w, all[n].conversation, p)
+  assert.deepEqual((await view(w)).projects.map((x) => [x.name, x.folder]).sort(), [['n'.repeat(60), '/acme/w1'], ['n'.repeat(60), '/acme/w2']])
+  assert.equal((await talk(w, all[0].conversation)).project, 'n'.repeat(60))
+})
+
+test('a project that Orca does not name now has the last name that was kept, in the list and on the page of a draft', async () => {
+  const a = await acme()
+  const w = await shop(a)
+  const m = await came(a, w)
+  await chooses(w, m.conversation, 'p:a')
+  await w.plugin.mail.aside(m.id)
+  const d = await draft(a, w, 'one', origin('p:a', 'its name of before'))
+  w.plugin.listed().splice(0)
+  assert.deepEqual((await view(w)).projects.map((x) => x.name), ['acme-shop'])
+  assert.deepEqual([(await talk(w, d.id)).project, (await talk(w, m.conversation)).project], ['acme-shop', 'acme-shop'])
 })
 
 test('a folded project opens no title, and an open one opens three', async () => {
   const a = await acme()
   const w = await shop(a)
   const { mail, talks, store } = w.plugin
-  for (let n = 0; n < 300; n++) await sends(a, w, { title: 'n' + n })
-  await until(() => mail.toHand().length === 300)
+  // In parts: each wait is short, also on a slow computer
+  for (let n = 1; n <= 300; n++) {
+    await sends(a, w, { title: 'n' + n })
+    if (n % 25 === 0) await until(() => mail.toHand().length === n)
+  }
   const [none, folded, open] = [mail.toHand().slice(0, 100), mail.toHand().slice(100, 200), mail.toHand().slice(200)]
   for (const i of folded) await store.table<string>('aside').put(i.id, i.id)
   for (const i of folded) await talks.choose(i.conversation, { id: 'p:b', name: 'acme-billing' }, [i])
@@ -259,6 +326,12 @@ test('what waits for a connection is in its conversation too, and in no list of 
   await w.plugin.outbox.press(d, 'x')
   const v = await view(w)
   assert.deepEqual([v.leaving.map((l) => l.id), v.projects.map((x) => x.waits), v.moreLeaving], [[d.id], [0], 0])
+  const row = w.plugin.outbox.waiting()[0]
+  const real = w.plugin.outbox.waiting.bind(w.plugin.outbox)
+  w.plugin.outbox.waiting = () => Array.from({ length: 52 }, (_, n) => ({ ...row, id: 'l' + n, title: 't' }))
+  const many = await view(w)
+  assert.deepEqual([many.leaving.length, many.leaving[0].id, many.moreLeaving], [50, 'l51', 2], 'the newest first')
+  w.plugin.outbox.waiting = real
   assert.deepEqual((await talk(w, m.conversation)).leaving.map((l) => [l.id, l.title, l.to.name]), [[d.id, 'q', 'Ana']])
   assert.deepEqual((await talk(w, 'nothing')).leaving, [])
 })
@@ -288,11 +361,15 @@ test('hidden characters in a name, a title or a place are shown', async () => {
   const bad = 'x\u202ey'
   const w = await shop(a, [{ id: 'w1', projectId: 'a', project: bad }])
   const mine = await asked(a, w, bad, origin('p:a', bad, { tab: bad }))
+  const d = await draft(a, w, bad, origin('p:a', bad, { tab: bad, workspace: { id: 'w1', name: bad, alone: bad } }))
+  const elsewhere = await asked(a, w, bad, origin('p:q', bad, { tab: bad }))
+  await chooses(w, elsewhere.conversation, 'p:a')
+  assert.ok((await talk(w, elsewhere.conversation)).items[0].by?.place?.includes('[U+202E]'))
   const m = await came(a, w, { title: bad })
   await chooses(w, m.conversation, 'p:a')
   await w.plugin.store.table<object>('deliveries').put('d1', { id: 'd1', message: m.id, terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', tab: bad, where: bad, sent: 'sent', reason: bad, at: 1, readAt: null, cancelled: null })
-  assert.deepEqual((await rowsIn(w, 'p:a')).rows.map((r) => r.what).sort(), ['asked', 'handed'])
-  const text = JSON.stringify([await view(w), await rowsIn(w, 'p:a'), await talk(w, mine.conversation), await talk(w, m.conversation)])
+  assert.deepEqual((await rowsIn(w, 'p:a')).rows.map((r) => r.what).sort(), ['asked', 'asked', 'handed'])
+  const text = JSON.stringify([await view(w), await rowsIn(w, 'p:a'), await talk(w, mine.conversation), await talk(w, m.conversation), await talk(w, d.id)])
   assert.ok(!text.includes('\u202e') && text.includes('x'), text)
 })
 
@@ -315,5 +392,16 @@ test('what the version before kept is listed, opened and said', async () => {
   assert.equal((await talk(w, read.conversation)).items[0].read?.place, 'acme-shop \u00b7 main')
   // The project chosen later does not say where that agent was
   await chooses(w, read.conversation, 'p:a')
-  assert.equal((await talk(w, read.conversation)).project, 'acme-shop')
+  const later = await talk(w, read.conversation)
+  assert.deepEqual([later.project, later.items[0].read?.place], ['acme-shop', 'acme-shop \u00b7 main'])
+})
+
+test('two messages of one conversation at two agents: the line names the one that has the newest', async () => {
+  const a = await acme()
+  const w = await shop(a)
+  const m = await came(a, w)
+  const n = await came(a, w, { conversation: m.conversation, inReplyTo: m.id, title: null })
+  const row = { terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', where: 'main', sent: 'sent', reason: null, at: 1, readAt: null, cancelled: null }
+  for (const [id, message, tab] of [['d1', m.id, 'first'], ['d2', n.id, 'second']]) await w.plugin.store.table<object>('deliveries').put(id, { ...row, id, message, tab })
+  assert.deepEqual((await rowsIn(w, null)).rows.map(line), [['handed', 'second', 'waiting']])
 })

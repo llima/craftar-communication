@@ -41,13 +41,13 @@ function conversations(p: Plugin): Conversation[] {
     if (open.has(i.id)) c.toHand.push(i)
     else if (!i.mine) c.handed ??= p.deliveries.waiting(i.id)
   }
-  // One that begins a conversation has its agent's project, by the name of now
+  // One that begins a conversation has its agent's project
   const begun = new Map<string, Project>()
   for (const d of draftsOf(p)) {
     const its = conversationOf(p, d)
     of(its ?? d.id).drafts.push(d)
     const project = d.origin.workspace?.project
-    if (its === null && project) begun.set(d.id, { id: project.id, name: p.listed().find((x) => x.id === project.id)?.name ?? project.name })
+    if (its === null && project) begun.set(d.id, project)
   }
   return [...all.values()].filter((c) => c.items.length + c.drafts.length > 0).map((c) => {
     const waits = [...c.toHand.map((i) => time(i.receivedAt)), ...c.drafts.map((d) => d.at)]
@@ -83,11 +83,12 @@ export async function projectsView(p: Plugin, state: LogState | null): Promise<P
   for (const c of all) if (c.project) by.set(c.project.id, [...(by.get(c.project.id) ?? []), c])
   const rows = (cs: Conversation[], most: number) => Promise.all(cs.slice(0, most).map((c) => rowOf(p, who, c)))
   const waits = (cs: Conversation[]) => cs.reduce((n, c) => n + c.waits, 0)
-  const views = [...by.values()].map((cs) => ({ cs, waits: waits(cs), project: cs[0].project!, folder: p.folderOf(cs[0].project!) }))
+  const its = [...by.values()].map((cs) => cs[0].project!)
+  const views = [...by.values()].map((cs, n) => ({ cs, waits: waits(cs), id: its[n].id, name: p.nameOf(its[n]), folder: p.folderOf(its[n], its) }))
   return {
     none: await rows(none, LIST), waitsNone: waits(none), moreNone: Math.max(0, none.length - LIST),
-    projects: await Promise.all(views.map(async ({ cs, waits, project, folder }) => (
-      { id: project.id, name: shown(project.name), folder, waits, talks: cs.length, rows: await rows(cs, waits ? OPEN : 0) }))),
+    projects: await Promise.all(views.map(async ({ cs, waits, id, name, folder }) => (
+      { id, name, folder, waits, talks: cs.length, rows: await rows(cs, waits ? OPEN : 0) }))),
     other: all.filter((c) => c.project === null && c.waits === 0).length,
     leaving: await Promise.all(sending.slice(0, LIST).map((l) => leavingView(p, who, l))), moreLeaving: Math.max(0, sending.length - LIST),
   }

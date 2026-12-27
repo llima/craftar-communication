@@ -333,7 +333,10 @@ export function draftsOf(p: Plugin): Draft[] {
 }
 
 /** `null` for one that begins a conversation. One that the service lost is in its own already. */
-export const conversationOf = (p: Plugin, d: Draft): string | null => d.conversation ?? p.mail.item(d.id)?.conversation ?? null
+export function conversationOf(p: Plugin, d: Draft): string | null {
+  const sent = p.mail.item(d.id)
+  return d.conversation ?? (sent?.mine ? sent.conversation : null)
+}
 
 /** The workspace alone in the conversation's own project, and else with its project: one that nobody can name is never taken for the same */
 export const placeIn = (project: string | null | undefined, its: { project?: string | null; alone?: string; whole: string }): string =>

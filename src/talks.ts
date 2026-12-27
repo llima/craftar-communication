@@ -18,6 +18,8 @@ const MESSAGES = 50
 /** Of JSON, in bytes: what the messages that may not leave let it take (`DRAFTS` in store.ts) */
 const ALL = 256 * 1024
 const NAME = 60
+/** As it is kept: two that are the same here read the same */
+export const projectName = (name: string): string => cut(name)
 const cut = (s: string, most = NAME) => Array.from(s).slice(0, most).join('')
 /** A row of the disk may lack what a later version reads */
 const said = (k: Kept | null) => Object.entries(k?.messages ?? {})
@@ -126,7 +128,8 @@ export class Talks {
     return this.queue.run(async () => {
       const failed: unknown[] = []
       const each = async <T>(list: T[], work: (x: T) => Promise<void>) => { for (const x of list) await work(x).catch((e) => failed.push(e)) }
-      await each(this.table.all(), (k) => this.keeps(k, over, held))
+      // Each as it is at its turn: one before it may have taken its room
+      await each(this.table.all().map((k) => k.conversation), async (c) => { const k = this.table.get(c); if (k) await this.keeps(k, over, held) })
       await each(this.projects.all(), ({ id }) => this.unnamed(id))
       const waits = new Set(this.leaving.all().map((l) => l.conversation))
       await each(this.origins.all(), async ({ conversation: c }) => { if (!waits.has(c) && !this.table.get(c) && !held(c).length) await this.origins.remove(c) })

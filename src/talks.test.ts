@@ -184,6 +184,22 @@ test('all of it takes 256 KiB at most', async () => {
   assert.deepEqual([s.talks.project('last'), s.talks.project('c39'), s.talks.project('c0')], [SHOP, SHOP, null])
 })
 
+test('a sweep that needs room takes the oldest, and does not bring it back', async () => {
+  const s = await setup()
+  const talks = s.store.table<object>('talks')
+  const size = () => Buffer.byteLength(JSON.stringify([...talks.all(), ...s.store.table('projects').all()]))
+  await s.talks.choose('c0', SHOP, [{ id: 'm0', receivedAt: day(1_000) }])
+  // The oldest is the last of the table
+  let c = 1
+  for (; size() < 256 * 1024 - 700; c++) await talks.put('c' + c, { conversation: 'c' + c, project: 'p:1', messages: { ['m' + c]: { at: day(1_000 - c), by: { tab: 't'.repeat(200), where: 'w', alone: 'w', project: 'p:1' } } } })
+  for (let n = 0; n < 5; n++) s.here['c' + n] = Array.from({ length: 9 }, (_, i) => ({ id: `n${n}-${i}`, receivedAt: day(1_001) }))
+  await s.sweep()
+  const left = Array.from({ length: c }, (_, n) => 'c' + n).filter((id) => !talks.get(id))
+  assert.ok(left.length > 0 && left.length < 10, String(left.length))
+  assert.deepEqual(left, Array.from({ length: left.length }, (_, n) => 'c' + (c - left.length + n)), 'the oldest ones, and no other')
+  assert.ok(size() <= 256 * 1024 + 1_000, String(size()))
+})
+
 test('a row that lacks a part is no failure', async () => {
   const s = await setup()
   const talks = s.store.table<object>('talks')

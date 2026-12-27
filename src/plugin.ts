@@ -27,7 +27,7 @@ import { Restorer } from './restore'
 import { Setup, type Parts as SetupParts } from './setup'
 import { item, Notices } from './status'
 import { addresses, shown } from './shown-text'
-import { Talks } from './talks'
+import { Talks, projectName } from './talks'
 import { Store } from './store'
 import { Team, type Gone } from './team'
 import { Vault } from './vault'
@@ -527,11 +527,17 @@ export class Plugin {
     return this.projects
   }
 
-  /** Its folder on this computer, only when another project shows the same name. `null` too when Orca does not name it now. */
-  folderOf({ id, name }: Project): string | null {
-    const its = this.projects.find((x) => x.id === id)
-    const same = (x: Project) => x.id !== id && shown(x.name).trim() === shown(name).trim()
-    return its && [...this.projects, ...this.talks.all()].some(same) ? shown(this.setup.fromHome(its.folder)) : null
+  /** The name that is shown everywhere: that of now, or the last one that was kept, or else the one that it comes with */
+  nameOf({ id, name }: Project): string {
+    return shown(projectName((this.projects.find((x) => x.id === id) ?? this.talks.all().find((x) => x.id === id))?.name ?? name)).trim()
+  }
+
+  /** Its folder on this computer, only when another project shows the same name. `null` too when Orca does not name it now. `more`: those that only drafts name. */
+  folderOf(project: Project, more: Project[] = []): string | null {
+    const its = this.projects.find((x) => x.id === project.id)
+    const name = this.nameOf(project)
+    const same = (x: Project) => x.id !== project.id && this.nameOf(x) === name
+    return its && [...this.projects, ...this.talks.all(), ...more].some(same) ? shown(this.setup.fromHome(its.folder)) : null
   }
 
   /** Their names and folders as they are now, asked with nobody waiting: what changes is drawn after */

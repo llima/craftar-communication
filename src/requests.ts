@@ -213,7 +213,7 @@ export class Requests {
     }))).filter((r) => r !== null)
     const asked = from && rows.find((r) => r.terminal === from.terminal && r.agent === from.agent && r.session === from.session)
     const chosen = asked && all.find((r) => r.terminal === asked.terminal && r.off === null)
-    return { project: project ? shown(project.name) : null, rows: all, chosen: chosen?.terminal ?? null, gone: from && !asked && from.workspace ? shown(from.workspace.name) : null, cut }
+    return { project: project ? this.p.nameOf(project) : null, rows: all, chosen: chosen?.terminal ?? null, gone: from && !asked && from.workspace ? shown(from.workspace.name) : null, cut }
   }
 
   /** The page asks for every message at once: Orca is asked one time */
@@ -265,9 +265,9 @@ export class Requests {
     const others = this.p.listed().filter((x) => x.id !== now?.id)
     return {
       projects: [...others.filter((x) => x.agents > 0), ...others.filter((x) => x.agents === 0)].map((x) => ({
-        id: x.id, name: shown(x.name), folder: this.p.folderOf(x), agents: x.agents, press: pressOf('project', conversation, now?.id ?? null, x.id),
+        id: x.id, name: this.p.nameOf(x), folder: this.p.folderOf(x), agents: x.agents, press: pressOf('project', conversation, now?.id ?? null, x.id),
       })),
-      now: now && { name: shown(now.name) }, held: deliveries.held(conversation, this.messagesOf(conversation)), cut,
+      now: now && { name: this.p.nameOf(now) }, held: deliveries.held(conversation, this.messagesOf(conversation)), cut,
     }
   }
 
@@ -328,7 +328,9 @@ export class Requests {
   async conversation({ id, count, older }: { id: string; count: number; older: number }): Promise<Talk> {
     let all = this.p.mail.conversation(id)
     let [more, say] = [all.length > 0, null as string | null]
-    if (older === 1 && all.length <= count) {
+    // The service knows nothing of a draft
+    const begins = draftsOf(this.p).some((d) => d.id === id && conversationOf(this.p, d) === null)
+    if (older === 1 && all.length <= count && !begins) {
       try {
         more = (await this.p.mail.older(id)).more
       } catch (e) {
@@ -344,11 +346,11 @@ export class Requests {
     // One that begins a conversation is read by its own id
     const drafts = draftsOf(this.p).filter((d) => (conversationOf(this.p, d) ?? d.id) === id)
     const leaving = outbox.waiting().filter((l) => l.conversation === id)
-    const project = talks.project(id) ?? (all.length ? null : drafts.find((d) => d.id === id)?.origin.workspace?.project ?? null)
+    const project = talks.project(id) ?? drafts.find((d) => d.id === id)?.origin.workspace?.project ?? null
     const open = new Set(mail.toHand().map((i) => i.id))
     const other = last ? (last.mine ? last.to : last.from) : (drafts[0] ?? leaving[0])?.to
     return {
-      title: shownOr((await mail.title(id)) ?? drafts.find((d) => d.title !== null)?.title ?? null), person: other === undefined ? null : who(other), project: project && shown(this.p.listed().find((x) => x.id === project.id)?.name ?? project.name),
+      title: shownOr((await mail.title(id)) ?? drafts.find((d) => d.title !== null)?.title ?? null), person: other === undefined ? null : who(other), project: project && this.p.nameOf(project),
       more: all.length > items.length || more, say,
       state: last ? this.stateIn(last) : 'received',
       drafts: await Promise.all(drafts.map((d) => draftView(this.p, state, who, d))), leaving: await Promise.all(leaving.map((l) => leavingView(this.p, who, l))),
