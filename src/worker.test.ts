@@ -124,6 +124,27 @@ test('from an invitation to an answer: each step at its press, and no text in cl
   }
 })
 
+test('an answer is read with the title of its conversation, and with none once its first message is gone', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  const d = await drafted(w.plugin, a.ana.person, 'An invoice paid twice', 'Which status?')
+  assert.equal(await w.plugin.outbox.press(d as any, 'Which status?'), true)
+  await until(() => w.plugin.mail.all().length === 1)
+  const [mine] = w.plugin.mail.all()
+  const titleOf = async (id: string) => {
+    await until(() => w.plugin.mail.toHand().some((i) => i.id === id))
+    assert.equal((await hands(w, id)).state, 'waiting')
+    const read = await program(w, ['read', deliveryOf(w)])
+    assert.equal(read.exit, 0, read.err)
+    return read.out.split('\n').find((l) => l.startsWith('title: '))
+  }
+  const answer = await sends(a, w, { conversation: mine.conversation, inReplyTo: mine.id, text: 'overdue' })
+  assert.equal(await titleOf(answer.id), 'title: "An invoice paid twice"')
+  const late = await sends(a, w, { inReplyTo: mine.id, text: 'late' })
+  assert.equal(await titleOf(late.id), 'title: not available')
+})
+
 test('no reconnection, timer, event or command of an agent sends, hands over, signs or deletes', async () => {
   const a = await acme()
   const w = await member(a)
