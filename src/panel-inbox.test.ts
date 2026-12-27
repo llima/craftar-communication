@@ -24,7 +24,7 @@ const incoming = (o: Partial<HandView> = {}): HandView => ({
 const agent = (o: Partial<RowView> = {}): RowView => ({
   terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p ' + (o.terminal ?? 't1') + (o.state ?? ''), ...o,
 })
-const listed = (...rows: RowView[]): Rows => ({ rows, chosen: null, gone: null, cut: false })
+const listed = (...rows: RowView[]): Rows => ({ project: 'acme-shop', rows, chosen: null, gone: null, cut: false })
 const sent = (o: Partial<Sent> = {}): Sent => ({ conversation: 'c1', person: person('Ben'), title: TITLE, state: 'delivered', at: today(10, 42), ...o })
 const notice = (o: Partial<Notice>): Notice => ({ id: String(o.kind), kind: 'offline', title: null, text: '', more: null, act: null, press: null, code: null, ...o })
 

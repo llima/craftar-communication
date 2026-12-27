@@ -28,7 +28,7 @@ function setup() {
     remove: async (id) => void data.delete(id),
   }
   const deliveries = new Deliveries(table, () => 0, async () => ({ answered: false }), async () => {})
-  const press = (send: (f: SendForm) => Promise<Ran>, row = ROW, there = () => true) => handOver({ message: 'MARKER message', title: null, row, deliveries, program: PROGRAM, there, send })
+  const press = (send: (f: SendForm) => Promise<Ran>, row = ROW, there = () => true) => handOver({ message: 'MARKER message', conversation: 'MARKER conversation', title: null, row, deliveries, program: PROGRAM, there, send })
   return { w, table, deliveries, press }
 }
 const by = (opts: StubOptions, wait?: number) => {
@@ -165,4 +165,14 @@ test('a message deleted while a second press is stored does not wait, though its
   const { stub, send } = by({})
   assert.equal((await press(send, ROW, () => false)).state, 'failed')
   assert.deepEqual(stub.calls(), [])
+})
+
+test('another project is chosen while Orca takes the notice: it is not said to be done, whatever is pressed after', async () => {
+  const { press, deliveries, table } = setup()
+  const { stub, send } = by({ delayMs: 60 })
+  const going = press(send)
+  while (table.all().length === 0 || stub.calls().length === 0) await new Promise((r) => setTimeout(r, 5))
+  await deliveries.move('MARKER conversation', [])
+  const next = press(by({}).send, { ...ROW, terminal: 'term_2' })
+  assert.deepEqual([(await going).state, (await going).reason, (await next).state], ['failed', null, 'waiting'])
 })

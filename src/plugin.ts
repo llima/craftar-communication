@@ -11,8 +11,8 @@ import { openChannel, type Channel } from './channel'
 import { TeamClock } from './clock'
 import { answer } from './commands'
 import { Connection, post, type Line, type Ready } from './connection'
-import { coordinatorNames, listRows, look, origin } from './coordinators'
-import { Deliveries, type Book, type Delivery } from './deliveries'
+import { coordinatorNames, listProjects, listRows, look, origin, type Listed } from './coordinators'
+import { Deliveries, type Book, type Delivery, type Project } from './deliveries'
 import { Drafts, type Draft } from './drafts'
 import { Ending } from './ending'
 import { Entering, type Entry } from './entering'
@@ -26,7 +26,7 @@ import { Recovery } from './recovery'
 import { Restorer } from './restore'
 import { Setup, type Parts as SetupParts } from './setup'
 import { item, Notices } from './status'
-import { addresses } from './shown-text'
+import { addresses, shown } from './shown-text'
 import { Talks } from './talks'
 import { Store } from './store'
 import { Team, type Gone } from './team'
@@ -50,6 +50,8 @@ const HOUR = 60 * MINUTE
 /** Until this computer dials again after an answer that the connection does not repeat by itself */
 const REDIAL = 5 * MINUTE
 /** Between two looks at the terminals that have a message nobody read */
+/** At most this often, with nobody asking */
+const LOOK = 10_000
 const SWEEP = 30_000
 /** The service's word that this computer is out, or that a restore is on its way. The log is read, and only what it says is believed. */
 const HINTS: readonly Line['why'][] = ['removed', 'team_deleted', 'not_found', 'unauthenticated', 'restoring']
@@ -101,6 +103,8 @@ export class Plugin {
   private told: 'connected' | 'offline' | null = null
   private due = false
   private bar = ''
+  private projects: Listed[] = []
+  private looked = -Infinity
   private readonly listeners: (() => void)[] = []
   /** Mine by name, so that each is set once, and those of the parts, which go with them */
   private readonly timers = new Map<string, Cancel>()
@@ -510,7 +514,43 @@ export class Plugin {
 
   async rows(): ReturnType<typeof listRows> {
     const names = (await this.settings()).coordinatorNames
-    return listRows(this.orca.host, coordinatorNames(typeof names === 'string' ? names : ''), existsSync)
+    const listed = await listRows(this.orca.host, coordinatorNames(typeof names === 'string' ? names : ''), existsSync)
+    await this.named(listed)
+    return listed
+  }
+
+  /** The projects as Orca last named them. A list that it cut short adds to it, and one that failed changes nothing. */
+  listed(): Listed[] {
+    return this.projects
+  }
+
+  /** Its folder on this computer, only when another project shows the same name. `null` too when Orca does not name it now. */
+  folderOf({ id, name }: Project): string | null {
+    const its = this.projects.find((x) => x.id === id)
+    const same = (x: Project) => x.id !== id && shown(x.name).trim() === shown(name).trim()
+    return its && [...this.projects, ...this.talks.all()].some(same) ? shown(this.setup.fromHome(its.folder)) : null
+  }
+
+  /** Their names and folders as they are now, asked with nobody waiting: what changes is drawn after */
+  lookAtProjects(): void {
+    if (this.world.count() - this.looked < LOOK) return
+    this.looked = this.world.count()
+    void this.quietly(async () => {
+      const found = await listProjects(this.orca.host, existsSync)
+      // How many agents each has is only known by the rows
+      const agents = (id: string) => this.projects.find((p) => p.id === id)?.agents ?? 0
+      if (found) await this.named({ ...found, projects: found.projects.map((p) => ({ ...p, agents: agents(p.id) })) })
+    })
+  }
+
+  private async named({ projects, cut }: { projects: Listed[]; cut: boolean }): Promise<void> {
+    if (this.stopped) return
+    const drawn = () => JSON.stringify(this.projects.flatMap((p) => { const folder = this.folderOf(p); return folder === null ? [] : [[p.id, folder]] }))
+    const [before, ids] = [drawn(), new Set(projects.map((p) => p.id))]
+    this.projects = cut ? [...this.projects.filter((p) => !ids.has(p.id)), ...projects] : projects
+    // A disk that refuses a name keeps the earlier one
+    const renamed = await this.talks.seen(projects).catch(() => false)
+    if (renamed || drawn() !== before) this.touch()
   }
 
   /** One of the two forms, by the person's press */

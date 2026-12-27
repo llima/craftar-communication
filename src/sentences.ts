@@ -6,6 +6,7 @@ import { Refused, type ErrorCode } from '../protocol/index'
 import type { Act } from './changes'
 import { Stopped } from './changes'
 import { ServiceError } from './connection'
+import type { Delivery } from './deliveries'
 import { StoreFailed } from './host'
 import type { Refusal } from './mail'
 import type { Back } from './outbox'
@@ -151,8 +152,8 @@ export function cameBack(b: Pick<Back, 'why' | 'code' | 'until'>, who: string): 
   }
 }
 
-/** Why a delivery that nobody read is again in *To hand over*. One whose terminal closed says nothing. */
-export function notRead(why: 'closed' | 'changed' | 'unread' | 'replaced' | null, tab: string, where: string): string | null {
+/** Why a delivery that nobody read is again in *To hand over*. One whose terminal closed, or whose project changed, says nothing. */
+export function notRead(why: Delivery['cancelled'], tab: string, where: string): string | null {
   if (why === 'unread') return `${tab} in ${where} did not read it in 24 hours. Choose again.`
   if (why === 'changed') return `${tab} in ${where} started a new conversation before it read this. Choose again.`
   return null

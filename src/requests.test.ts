@@ -5,9 +5,10 @@ import { join } from 'node:path'
 import { newMachine } from '../test-support/acme-team'
 import { invitation } from '../test-support/acme-computer'
 import { nonJsonPath } from '../test-support/orca-json'
-import { BASE, P, acme, deliveryOf, drafted, endWorlds, enter, member, orca, program, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
-import type { Did, Rows, Talk, Text } from './requests'
-import { sameName } from './requests'
+import { BASE, P, acme, chooses, deliveryOf, drafted, endWorlds, enter, member, orca, program, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
+import { StoreFailed } from './host'
+import type { Choices, Did, Rows, Talk, Text } from './requests'
+import { Requests, sameName } from './requests'
 import { NOTICE, SAY } from './sentences'
 import { ServiceError } from './connection'
 import { setServiceForTests } from './service'
@@ -190,6 +191,7 @@ test('Hand over: right after Set up, to the agent that was shown, and to no othe
   const hand = (press: string) => asks<Did>(w, 'cc.hand', { message: m.id, terminal: 'term_1', press })
   let v = await view(w)
   assert.equal(v.setup.card, 'setup')
+  await chooses(w, m.conversation)
   let r = await rows()
   assert.equal(r.rows[0].off, SAY.hand)
   assert.deepEqual(await hand(r.rows[0].press), { ok: false, say: SAY.hand, marked: null })
@@ -238,6 +240,7 @@ test('an agent reads the title that was on the screen at the press, and never on
   const first = { conversation: P.toB64(P.randomBytes(16)), id: P.toB64(P.randomBytes(16)) }
   const answer = await sends(a, w, { conversation: first.conversation, inReplyTo: first.id, text: 'overdue' })
   await until(() => w.plugin.mail.toHand().length === 1)
+  await chooses(w, answer.conversation)
   const before = await press(answer.id)
   assert.equal((await hand(answer.id, before)).ok, true)
   assert.equal(await title(), 'title: not available')
@@ -261,19 +264,21 @@ test('the project of an agent is said before and after it is handed over; what w
   const m = await sends(a, w)
   await until(() => w.plugin.mail.toHand().length === 1)
   const row = async () => (await asks<Rows>(w, 'cc.rows', { message: m.id })).rows[0]
-  assert.equal((await row()).where, 'acme-shop \u00b7 main')
+  await chooses(w, m.conversation)
+  assert.equal((await row()).where, 'main')
   await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: (await row()).press })
   assert.deepEqual((await view(w)).inbox!.withAgents.map((x) => x.where).sort(), ['COORDINATOR in acme-shop \u00b7 main', 'COORDINATOR in main'])
   // A name is text: a hidden character is seen, and the page draws the rest as it is (its markup frames)
-  space.project = '<b>acme</b>\u202e'
-  assert.equal((await row()).where, '<b>acme</b>[U+202E] \u00b7 main')
+  Object.assign(space, { project: '<b>acme</b>\u202e', name: '<i>\u202e' })
+  const { project, rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
+  assert.deepEqual([project, rows[0].where], ['<b>acme</b>[U+202E]', '<i>[U+202E]'])
 })
 
 test('an answer goes to the agent that asked, and says so when that one is gone', async () => {
   const a = await acme()
   const w = await member(a)
   await setUp(w)
-  const origin = { terminal: 'term_1', agent: 'claude', session: 's1', tab: 'COORDINATOR', workspace: { id: 'w1', name: 'acme-shop' } }
+  const origin = { terminal: 'term_1', agent: 'claude', session: 's1', tab: 'COORDINATOR', workspace: { id: 'w1', name: 'acme-shop', alone: 'acme-shop', project: { id: 'w:w1', name: 'acme-shop' } } }
   const d = (await w.plugin.drafts.add({ to: a.ana.person, conversation: null, inReplyTo: null, title: 'one', text: 'x', origin })) as any
   const { press } = await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id })
   assert.equal((await view(w)).inbox!.drafts[0].by, 'COORDINATOR in acme-shop')
@@ -610,6 +615,7 @@ test('the lists of many messages, asked at once, are read of Orca once', async (
   const w = await member(a)
   for (let i = 0; i < 5; i++) await sends(a, w, { title: 'n' + i })
   await until(() => w.plugin.mail.toHand().length === 5)
+  for (const i of w.plugin.mail.toHand()) await chooses(w, i.conversation)
   let lists = 0
   const { rows } = w.plugin
   w.plugin.rows = () => (lists++, rows.call(w.plugin))
@@ -628,6 +634,7 @@ test('a list of coordinators does not ask to be read again', async () => {
   await until(() => second.plugin.channel()?.state === 'other')
   const m = await sends(a, w)
   await until(() => second.plugin.mail.toHand().length === 1)
+  await chooses(second, m.conversation)
   await quiet()
   const n = second.worker.posts.length
   for (let i = 0; i < 3; i++) assert.equal((await asks<Rows>(second, 'cc.rows', { message: m.id })).rows[0].off, SAY.other)
@@ -873,6 +880,7 @@ test('nothing is sent or handed over for a team that is gone, on a page of befor
   await until(() => w.plugin.mail.toHand().length === 1)
   const d = await drafted(w.plugin, a.ana.person, 'title', 'text')
   const { press } = (await asks<Text>(w, 'cc.text', { kind: 'draft', id: d.id }))
+  await chooses(w, m.conversation)
   const [row] = (await asks<Rows>(w, 'cc.rows', { message: m.id })).rows
   await record(a, a.t.remove(a.ana, { persons: [w.plugin.team.me().person!] }))
   await until(async () => (await view(w)).screen === 'gone')
@@ -919,6 +927,7 @@ for (const how of ['first', 'after it was set aside', 'after it was read'] as co
     const m = await sends(a, w, { title: 'q', text: 'which?' })
     const toHand = async () => (await view(w)).inbox!.toHand.some((x) => x.id === m.id)
     await until(toHand)
+    await chooses(w, m.conversation)
     const hand = async () => {
       const { rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
       return asks<Did>(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press })
@@ -945,6 +954,7 @@ test('handed over again with no room for it: nothing goes to the agent, and it i
   const m = await sends(a, w, { title: 'q', text: 'which?' })
   await until(() => w.plugin.mail.toHand().some((x) => x.id === m.id))
   await asks(w, 'cc.aside', { id: m.id })
+  await chooses(w, m.conversation)
   const { rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
   w.plugin.store.messages.put = async () => false
   assert.deepEqual(await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press }), { ok: false, say: NOTICE.full, marked: null })
@@ -957,6 +967,7 @@ test('handed over as the retention ends it: it changed, and no disk is said to b
   await setUp(w)
   const m = await sends(a, w, { title: 'q', text: 'which?' })
   await until(() => w.plugin.mail.toHand().some((x) => x.id === m.id))
+  await chooses(w, m.conversation)
   const { rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
   // Its time ends between the look at the row and the hold
   const mail = w.plugin.mail as unknown as { hold(id: string): Promise<boolean>; expired(at: string): boolean }
@@ -1397,4 +1408,274 @@ test('what an event ended leaves the disk at once', async () => {
   outbox.leaves = () => true
   await tell()
   assert.equal(runs, 1)
+})
+
+// The project of a conversation
+
+/** `none`: no agent is open in it */
+type Space = { none?: true; id: string; projectId?: string; project: string; name?: string; path?: string }
+/** An Orca with an agent in each of these workspaces: `term_1` in the first, and so on */
+async function shops(a: Acme, spaces: Space[]) {
+  const w = { spaces, cut: false, fails: false }
+  const list = (of: string, make: (n: number) => object) => ({ workspaceId }: any = {}) => {
+    const n = w.spaces.findIndex((s) => s.id === workspaceId)
+    return { [of]: n < 0 || w.spaces[n].none ? [] : [make(n + 1)], truncated: false }
+  }
+  const o = await member(a, 'Ben', { results: {
+    'workspace.list': () => {
+      if (w.fails) throw new Error('MARKER')
+      return { workspaces: w.spaces.map((s) => ({ kind: 'worktree', name: 'main', path: '/acme/' + s.id, branch: null, hostId: 'local', ...s })), truncated: w.cut }
+    },
+    'terminal.list': list('terminals', (n) => ({ id: 'term_' + n, title: 'COORDINATOR' })),
+    'agents.list': list('agents', (n) => ({ terminalId: 'term_' + n, title: 'COORDINATOR', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's' + n })),
+  } })
+  await setUp(o)
+  return Object.assign(o, { orca: w, requests: () => new Requests(o.plugin) })
+}
+const SHOP: Space = { id: 'w1', projectId: 'a', project: 'acme-shop' }
+const BILLING: Space = { id: 'w2', projectId: 'b', project: 'acme-billing' }
+const came = async (a: Acme, w: Orca, over: object = {}) => {
+  const m = await sends(a, w, { title: 'q', text: 'which?', ...over })
+  await until(() => w.plugin.mail.toHand().some((i) => i.id === m.id))
+  return m
+}
+const rowsOf = (w: Orca, message: string) => asks<Rows>(w, 'cc.rows', { message })
+const choices = (w: Orca, conversation: string) => asks<Choices>(w, 'cc.projects', { conversation })
+const choose = (w: Orca, conversation: string, project: string, press: string) => asks<Did>(w, 'cc.project', { conversation, project, press })
+const handTo = (w: Orca, message: string, terminal: string, press: string) => asks<Did>(w, 'cc.hand', { message, terminal, press })
+
+test('a message goes only to an agent of its conversation\u2019s project, though another one has the same name', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, { ...SHOP, id: 'w2', projectId: 'b' }, { ...SHOP, id: 'w3', name: 'pay' }])
+  const m = await came(a, w)
+  assert.deepEqual(await rowsOf(w, m.id), { project: null, rows: [], chosen: null, gone: null, cut: false })
+  await chooses(w, m.conversation, 'p:b')
+  const other = (await rowsOf(w, m.id)).rows
+  assert.deepEqual(other.map((r) => [r.terminal, r.where]), [['term_2', 'main']])
+  await chooses(w, m.conversation, 'p:a')
+  const { project, rows } = await rowsOf(w, m.id)
+  assert.deepEqual([project, rows.map((r) => [r.terminal, r.where])], ['acme-shop', [['term_1', 'main'], ['term_3', 'pay']]])
+  // A page that asks by hand: with the press of then, with one of now, and with none
+  for (const press of [other[0].press, rows[0].press, '']) assert.deepEqual(await handTo(w, m.id, 'term_2', press), CHANGED)
+  assert.deepEqual([sentTo(w), w.plugin.deliveries.of(m.id)], [[], null])
+  // Refused before anything is stored: one that was set aside stays there
+  assert.deepEqual(await asks(w, 'cc.aside', { id: m.id }), { ok: true })
+  await chooses(w, m.conversation, 'p:b')
+  await handTo(w, m.id, 'term_2', '')
+  const third = (await w.plugin.rows()).rows.find((r) => r.terminal === 'term_3')!
+  const press = await (w.requests() as any).rowPress(m.id, 'q', third)
+  assert.ok(press)
+  assert.deepEqual(await handTo(w, m.id, 'term_3', press), CHANGED)
+  assert.deepEqual(w.plugin.mail.toHand(), [])
+  await chooses(w, m.conversation, 'p:a')
+  assert.deepEqual(await handTo(w, m.id, 'term_3', rows[1].press), { ok: true })
+  const d = w.plugin.deliveries.of(m.id)!
+  assert.deepEqual([d.place, d.project, d.conversation], ['pay', 'p:a', m.conversation])
+})
+
+test('a conversation with no project hands nothing over, and a press of before the change neither', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const m = await came(a, w)
+  assert.deepEqual(await handTo(w, m.id, 'term_1', ''), CHANGED)
+  await chooses(w, m.conversation, 'p:a')
+  const [{ press }] = (await rowsOf(w, m.id)).rows
+  await chooses(w, m.conversation, 'p:b')
+  assert.deepEqual(await handTo(w, m.id, 'term_1', press), CHANGED)
+  // The same agent, in a workspace that is of another project now
+  await chooses(w, m.conversation, 'p:a')
+  w.orca.spaces = [{ ...SHOP, projectId: 'c' }, BILLING]
+  assert.deepEqual(await handTo(w, m.id, 'term_1', press), CHANGED)
+  // And when both are of that other project
+  w.orca.spaces = [{ ...SHOP, projectId: 'b' }, BILLING]
+  await chooses(w, m.conversation, 'p:b')
+  assert.equal((await rowsOf(w, m.id)).rows.length, 2)
+  assert.deepEqual(await handTo(w, m.id, 'term_1', press), CHANGED)
+  assert.equal(sentTo(w).length, 0)
+})
+
+test('the projects to choose from: those with an agent first, the folder only of two that read the same, and the one it has is not there', async () => {
+  const a = await acme()
+  const w = await shops(a, [{ ...BILLING, none: true }, SHOP, { ...SHOP, id: 'w3', projectId: 'c', project: ' acme-shop ', path: '/acme/other' }])
+  const m = await came(a, w)
+  const c = await choices(w, m.conversation)
+  assert.deepEqual([c.now, c.held, c.cut], [null, false, false])
+  assert.deepEqual(c.projects.map((x) => [x.id, x.name, x.folder, x.agents]), [['p:a', 'acme-shop', '/acme/w1', 1], ['p:c', 'acme-shop', '/acme/other', 1], ['p:b', 'acme-billing', null, 0]])
+  assert.deepEqual(await choose(w, m.conversation, 'p:a', c.projects[1].press), CHANGED, 'the press is of one project')
+  assert.deepEqual(await choose(w, m.conversation, 'p:a', c.projects[0].press), { ok: true })
+  const now = await choices(w, m.conversation)
+  assert.deepEqual([now.now, now.projects.map((x) => [x.id, x.folder])], [{ name: 'acme-shop' }, [['p:c', '/acme/other'], ['p:b', null]]])
+  // The home of the person is said as in the card of Set up
+  w.orca.spaces = [SHOP, { ...SHOP, id: 'w3', projectId: 'c', path: join(w.home, 'shop\u202e') }]
+  assert.deepEqual((await choices(w, m.conversation)).projects.map((x) => x.folder), ['~/shop[U+202E]'])
+})
+
+test('a project is renamed, then leaves Orca: its conversations keep it, with its last name', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const m = await came(a, w)
+  await chooses(w, m.conversation, 'p:a')
+  w.orca.spaces = [{ ...SHOP, project: 'acme-store' }, BILLING]
+  await rowsOf(w, m.id)
+  assert.equal((await rowsOf(w, m.id)).project, 'acme-store')
+  w.orca.fails = true
+  assert.deepEqual(await rowsOf(w, m.id), { project: 'acme-store', rows: [], chosen: null, gone: null, cut: true })
+  assert.deepEqual((await choices(w, m.conversation)).projects.map((x) => x.id), ['p:b'], 'a list that failed takes none away')
+  Object.assign(w.orca, { fails: false, cut: true, spaces: [{ ...BILLING, id: 'w9', projectId: 'z', project: 'acme-docs' }] })
+  const short = await choices(w, m.conversation)
+  assert.deepEqual([short.projects.map((x) => x.id), short.cut], [['p:b', 'p:z'], true])
+  assert.deepEqual(await choose(w, m.conversation, 'p:b', short.projects[0].press), { ok: false, say: SAY.orca, marked: null })
+  Object.assign(w.orca, { cut: false, spaces: [BILLING] })
+  const [its] = (await choices(w, m.conversation)).projects
+  assert.deepEqual([(await rowsOf(w, m.id)).project, w.plugin.listed().map((x) => x.id)], ['acme-store', ['p:b']])
+  w.orca.spaces = [SHOP]
+  assert.deepEqual(await choose(w, m.conversation, 'p:b', its.press), CHANGED)
+  assert.equal((await rowsOf(w, m.id)).project, 'acme-shop')
+})
+
+test('a name that changed in Orca is drawn with nobody handing over, and Orca is asked at most every ten seconds', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const m = await came(a, w)
+  await chooses(w, m.conversation, 'p:a')
+  const lists = () => w.host.callsOf('workspace.list').length
+  w.count = 20_000
+  w.orca.spaces = [{ ...SHOP, project: 'acme-store' }, BILLING]
+  await quiet()
+  const [n, posts] = [lists(), w.worker.posts.length]
+  // Set up looks at the workspaces too: only what this asks is counted
+  const look = w.plugin.setup.look.bind(w.plugin.setup)
+  const done = await look()
+  w.plugin.setup.look = async () => done
+  const before = lists()
+  await view(w)
+  await until(() => w.plugin.talks.project(m.conversation)!.name === 'acme-store')
+  await until(() => w.worker.posts.length > posts)
+  await view(w)
+  await view(w)
+  await quiet()
+  assert.deepEqual([before >= n, lists() - before], [true, 1])
+  assert.deepEqual(w.plugin.listed().map((x) => x.agents), [1, 1], 'the count is of the rows')
+  const still = w.worker.posts.length
+  w.count = 40_000
+  await view(w)
+  await quiet()
+  assert.deepEqual([lists() - before, w.worker.posts.length], [2, still], 'nothing changed, so nothing is drawn')
+})
+
+test('another project: the agents that had the message can not read or answer it, and nothing else happens', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const [read, unread] = [await came(a, w), await came(a, w)]
+  const both = await came(a, w, { conversation: read.conversation, inReplyTo: read.id, title: undefined })
+  const deliver = async (m: { id: string; conversation: string }) => {
+    if (!w.plugin.talks.project(m.conversation)) await chooses(w, m.conversation, 'p:a')
+    assert.deepEqual(await handTo(w, m.id, 'term_1', (await rowsOf(w, m.id)).rows[0].press), { ok: true })
+    return deliveryOf(w)
+  }
+  const [one, two, three] = [await deliver(read), await deliver(unread), await deliver(both)]
+  assert.equal((await program(w, ['read', one])).exit, 0)
+  assert.equal((await choices(w, read.conversation)).held, true)
+  // It was read, so it may leave the disk to make room while its agent can still answer it
+  await w.plugin.store.messages.remove(read.id)
+  // As an earlier version kept it
+  const { conversation: _, project: __, place: ___, ...older } = w.plugin.deliveries.of(read.id)!
+  await w.plugin.store.table('deliveries').put(one, older)
+  await quiet()
+  const count = () => [sentTo(w).length, a.s.count('send'), a.s.count('delete'), a.s.count('append'), w.plugin.drafts.all().length, w.plugin.store.table('deliveries').all().length]
+  const before = count()
+  for (const m of [read, unread]) await chooses(w, m.conversation, 'p:b')
+  await quiet()
+  assert.deepEqual(count(), before)
+  const { deliveries, mail } = w.plugin
+  assert.deepEqual([read, unread, both].map((m) => deliveries.of(m.id)?.cancelled), ['moved', 'moved', 'moved'])
+  for (const [args, input] of [[['read', one], ''], [['reply', one, '--stdin'], 'x'], [['read', two], ''], [['read', three], '']] as const) {
+    const r = await program(w, [...args], input)
+    assert.equal(r.exit, 1)
+    assert.ok(!(r.out + r.err).includes('which?'), r.out)
+  }
+  assert.deepEqual(w.plugin.drafts.all().length, before[4])
+  // The unread ones wait again, and say no reason
+  assert.deepEqual(mail.toHand().map((i) => i.id).sort(), [unread.id, both.id].sort())
+  assert.deepEqual((await view(w)).inbox!.toHand.map((x) => x.failed), [null, null])
+  assert.equal((await choices(w, read.conversation)).held, false)
+  // Back to the first project: it is handed over by a press, and by nothing else
+  await chooses(w, unread.conversation, 'p:a')
+  assert.deepEqual([deliveries.waiting(unread.id), sentTo(w).length], [null, before[0]])
+})
+
+test('another project chosen while a hand over waits for the disk: no agent of the old one is told', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const m = await came(a, w)
+  await chooses(w, m.conversation, 'p:a')
+  const { mail, deliveries, talks } = w.plugin
+  const [{ press }] = (await rowsOf(w, m.id)).rows
+  // The whole change comes between the check of the press and its delivery
+  let [asked, go] = [false, () => {}]
+  const hold = mail.hold.bind(mail)
+  mail.hold = async (id) => {
+    asked = true
+    await new Promise<void>((r) => { go = r })
+    return hold(id)
+  }
+  const old = handTo(w, m.id, 'term_1', press)
+  await until(() => asked)
+  await chooses(w, m.conversation, 'p:b')
+  mail.hold = hold
+  const next = await handTo(w, m.id, 'term_2', (await rowsOf(w, m.id)).rows[0].press)
+  go()
+  assert.deepEqual([next, await old, sentTo(w).length], [{ ok: true }, CHANGED, 1])
+  assert.deepEqual([deliveries.waiting(m.id)?.terminal, deliveries.waiting(m.id)?.project], ['term_2', 'p:b'], 'the new one stays')
+
+  // And while the project is being written: it is the old one still, and nothing goes to it
+  const back = (await choices(w, m.conversation)).projects[0]
+  const choose0 = talks.choose.bind(talks)
+  let going = false
+  talks.choose = async (...x) => {
+    going = true
+    await new Promise<void>((r) => { go = r })
+    return choose0(...x)
+  }
+  const row = (await rowsOf(w, m.id)).rows[0]
+  const change = choose(w, m.conversation, 'p:a', back.press)
+  await until(() => going)
+  assert.deepEqual(await handTo(w, m.id, 'term_2', row.press), CHANGED)
+  assert.deepEqual(await choose(w, m.conversation, 'p:a', back.press), CHANGED, 'one change at a time')
+  go()
+  assert.deepEqual([await change, sentTo(w).length, deliveries.waiting(m.id)], [{ ok: true }, 1, null])
+
+  // A write that fails leaves the old project, with nobody that has the message, and it can be handed over again
+  talks.choose = async () => { throw new StoreFailed() }
+  const again = (await choices(w, m.conversation)).projects[0]
+  assert.equal((await choose(w, m.conversation, 'p:b', again.press)).ok, false)
+  talks.choose = choose0
+  assert.deepEqual(talks.project(m.conversation)?.id, 'p:a')
+  assert.deepEqual(await handTo(w, m.id, 'term_1', (await rowsOf(w, m.id)).rows[0].press), { ok: true })
+})
+
+test('a project for a conversation that is not here is refused', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP])
+  const [{ press }] = (await choices(w, 'none')).projects
+  assert.deepEqual(await choose(w, 'none', 'p:a', press), CHANGED)
+  assert.deepEqual(w.plugin.store.table('projects').all(), [])
+})
+
+test('an answer: its agent is chosen only among those of the project, and is gone only when it is nowhere', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const project = { id: 'p:a', name: 'acme-shop' }
+  const origin = { terminal: 'term_1', agent: 'claude', session: 's1', tab: 'COORDINATOR', workspace: { id: 'w1', name: 'acme-shop \u00b7 main', alone: 'main', project } }
+  const d = (await w.plugin.drafts.add({ to: a.ana.person, conversation: null, inReplyTo: null, title: 'one', text: 'x', origin })) as any
+  await w.plugin.outbox.press(d, 'x')
+  await until(() => w.plugin.talks.all().length === 1)
+  const [mine] = w.plugin.mail.all()
+  const m = await came(a, w, { conversation: mine.conversation, inReplyTo: mine.id, title: undefined })
+  const said = async () => { const r = await rowsOf(w, m.id); return [r.project, r.chosen, r.gone, r.rows.map((x) => x.terminal)] }
+  assert.deepEqual(await said(), ['acme-shop', 'term_1', null, ['term_1']], 'nobody chose it: the agent that asked did')
+  await chooses(w, mine.conversation, 'p:b')
+  assert.deepEqual(await said(), ['acme-billing', null, null, ['term_2']])
+  w.orca.spaces = []
+  assert.deepEqual((await said()).slice(1, 3), [null, 'acme-shop \u00b7 main'])
 })

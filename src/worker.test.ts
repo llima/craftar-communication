@@ -152,6 +152,8 @@ test('the names of a project, a workspace and a tab stay on this computer, seale
     await until(() => a.s.count('send') === 2 && p.outbox.waiting().length === 0)
     const all = p.mail.all()
     const own = all.filter((i) => i.mine)
+    // Its own event may show a message before the send is over
+    await until(() => own.every((i) => p.talks.writer(i.id, i.conversation)))
     assert.deepEqual([all.length, own.length], [3, 2])
     for (const i of own) assert.deepEqual([p.talks.project(i.conversation), p.talks.writer(i.id, i.conversation)?.tab], [{ id: 'p:' + id, name: project }, tab])
 
@@ -313,7 +315,7 @@ test('a hand over that a stop cut is a failed one, and says so', async () => {
   await setUp(w)
   const m = await sends(a, w)
   await until(() => w.plugin.mail.toHand().length === 1)
-  void hands(w, m.id)
+  void hands(w, m.id).catch(() => {})
   // Orca is asked only once it is stored
   await until(() => sentTo(w).length === 1)
   assert.equal(w.plugin.deliveries.of(m.id)?.sent, 'sending')

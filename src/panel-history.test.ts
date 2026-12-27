@@ -102,7 +102,7 @@ test('one conversation: who wrote what, who read it, and handing over again', as
   await w.click('one')
   assert.equal(w.words(), 'Back to HistoryoneansweredWith BenYou24 Jan, 10:42AskDelete for bothBen24 Jan, 10:44FineRead by COORDINATOR in acme-apiHand over again')
   assert.deepEqual(w.place().all.filter((e) => e.className.startsWith('card')).map((e) => e.className), ['card me', 'card'])
-  w.rows.m2 = { rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
+  w.rows.m2 = { project: 'acme-shop', rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
   await w.click('Hand over again')
   await w.click('Hand over to COORDINATOR in acme-api')
   assert.deepEqual(w.of('cc.hand'), [{ message: 'm2', terminal: 't1', press: 'p1' }])
@@ -291,7 +291,7 @@ test('a search that finds little walks the history with a pause, not all at once
 test('handing over again, once done, closes its list', async () => {
   list = { ...nothing, items: [sent()] }
   talks = () => talk([item({ id: 'm2', mine: false, canHand: true, press: null })])
-  w.rows.m2 = { rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
+  w.rows.m2 = { project: 'acme-shop', rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
   await w.tab('History')
   await w.click('one')
   await w.click('Hand over again')

@@ -132,6 +132,7 @@ export function screenOf(p: Plugin): Screen {
 }
 
 export async function makeView(p: Plugin, look: Look): Promise<View> {
+  p.lookAtProjects()
   const screen = screenOf(p)
   const state = p.team.state()
   const who = names(state)

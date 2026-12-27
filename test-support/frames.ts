@@ -48,7 +48,7 @@ const none = { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, toda
 const draft = (o: Partial<DraftView> = {}): DraftView => ({ id: 'd1', to: P('Ben'), reply: false, title: T, by: 'COORDINATOR in acme-shop \u00b7 main', counts: counts(), why: null, canSend: true, until: null, ...o })
 const hand = (o: Partial<HandView> = {}): HandView => ({ id: 'm1', from: P('Ana'), title: T, at: at(10, 42), counts: counts(), closed: null, orphan: null, alike: null, reply: false, failed: null, ...o })
 const agent = (where: string, o: Partial<RowView> = {}): RowView => ({ terminal: 't ' + where + (o.state ?? ''), name: 'COORDINATOR', where, state: 'idle', since: null, coordinator: true, off: null, press: 'p', ...o })
-const list = (...rows: RowView[]): Rows => ({ rows, chosen: null, gone: null, cut: false })
+const list = (...rows: RowView[]): Rows => ({ project: 'acme-shop', rows, chosen: null, gone: null, cut: false })
 const sent = (id: string, o: Partial<Sent> = {}): Sent => ({ conversation: id, person: P('Ben'), title: T, state: 'delivered', at: at(10, 42), ...o })
 const found = (id: string, o: Partial<Sent> = {}): FoundView => ({ ...sent(id, o), id, receivedAt: at(10, 42), event: 1 })
 const notice = (kind: NoticeKind, text: string, o: Partial<Notice> = {}): Notice => ({ id: kind, kind, title: null, text, more: null, act: null, press: null, code: null, ...o })

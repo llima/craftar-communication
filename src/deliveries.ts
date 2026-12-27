@@ -55,14 +55,21 @@ export type Delivery = {
   workspace: string
   tab: string
   where: string
+  /** The workspace alone, the id of its project, and the conversation of the message. Absent in what an earlier version kept. */
+  place?: string
+  project?: string
+  conversation?: string
   /** The mark of the title on the screen at the press: the agent reads that one or none. Never the title, which a deletion must reach. */
   title: string | null
   sent: 'sending' | 'sent' | 'failed'
   reason: string | null
   at: number
   readAt: number | null
-  cancelled: 'closed' | 'changed' | 'unread' | 'replaced' | null
+  /** `moved`: the person chose another project for its conversation */
+  cancelled: 'closed' | 'changed' | 'unread' | 'replaced' | 'moved' | null
 }
+
+type Asked = Omit<Delivery, 'id' | 'at' | 'readAt' | 'cancelled' | 'sent' | 'reason'>
 
 export const titleMark = (title: string | null): string | null => (title === null ? null : createHash('sha256').update(title, 'utf8').digest('base64url'))
 
@@ -105,14 +112,34 @@ export class Deliveries {
   /**
    * One press of Hand over. Pressed again for the same agent before it read, a failed send included,
    * it keeps its id: the notice that did arrive then still works. Any other earlier one is cancelled.
+   * `may`: asked in the press's own turn, with nothing awaited before its writes. When it says no, nothing is stored or cancelled.
    */
-  make(d: Omit<Delivery, 'id' | 'at' | 'readAt' | 'cancelled' | 'sent' | 'reason'>): Promise<Delivery> {
-    const made = this.pressing.then(() => this.press(d))
+  make(d: Asked): Promise<Delivery>
+  make(d: Asked, may: () => boolean): Promise<Delivery | null>
+  make(d: Asked, may = () => true): Promise<Delivery | null> {
+    const made = this.pressing.then(() => (may() ? this.press(d) : null))
     this.pressing = made.catch(() => {})
     return made
   }
 
-  private async press(d: Parameters<Deliveries['make']>[0]): Promise<Delivery> {
+  /** Its conversation has another project: no agent that has it can read or answer it from here on. `messages`: an older delivery names no conversation. */
+  move(conversation: string, messages: string[]): Promise<void> {
+    const moved = this.pressing.then(async () => {
+      const its = this.table.all().filter((d) => d.cancelled === null && (d.conversation === conversation || messages.includes(d.message)))
+      const failed = (await Promise.allSettled(its.map((d) => this.cancel(d, 'moved')))).find((w) => w.status === 'rejected')
+      if (failed) throw (failed as PromiseRejectedResult).reason
+    })
+    this.pressing = moved.catch(() => {})
+    return moved
+  }
+
+  /** Whether an agent has one of these messages, and can still read or answer it */
+  held(conversation: string, messages: string[]): boolean {
+    const [now, open] = [this.now(), (d: Delivery) => (d.readAt === null ? d.sent !== 'failed' && now - d.at <= HOURS_24 : now - d.readAt <= DAYS_7)]
+    return this.table.all().some((d) => d.cancelled === null && (d.conversation === conversation || messages.includes(d.message)) && open(d))
+  }
+
+  private async press(d: Asked): Promise<Delivery> {
     const its = this.table.all().filter((x) => x.message === d.message)
     const live = its.filter((x) => x.cancelled === null)
     const same = live.find(
@@ -160,6 +187,10 @@ export class Deliveries {
   /** Whether it still holds, asked right before something is stored for it */
   holds(id: string): boolean {
     return this.table.get(id)?.cancelled === null
+  }
+
+  moved(id: string): boolean {
+    return this.table.get(id)?.cancelled === 'moved'
   }
 
   waiting(message: string): Delivery | null {

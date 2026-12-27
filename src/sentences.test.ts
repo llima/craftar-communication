@@ -60,6 +60,7 @@ test('a text that came back, and a message that nobody read, say why', () => {
   assert.equal(notRead('unread', 'COORDINATOR', 'acme-shop'), 'COORDINATOR in acme-shop did not read it in 24 hours. Choose again.')
   assert.equal(notRead('changed', 'COORDINATOR', 'acme-shop'), 'COORDINATOR in acme-shop started a new conversation before it read this. Choose again.')
   assert.equal(notRead('closed', 'COORDINATOR', 'acme-shop'), null)
+  assert.equal(notRead('moved', 'COORDINATOR', 'acme-shop'), null)
 })
 
 test('each record of the log in the words of Changes', () => {

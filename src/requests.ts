@@ -22,7 +22,12 @@ export type Text = { body: string; edit: string; counts: Counts; runs: number; p
 export type RowView = {
   terminal: string; name: string; where: string; state: Row['state']; since: string | null; coordinator: boolean; off: string | null; press: Press
 }
-export type Rows = { rows: RowView[]; chosen: string | null; gone: string | null; cut: boolean }
+/** `folder`: only when another project shows the same name */
+export type Choice = { id: string; name: string; folder: string | null; agents: number; press: Press }
+/** `now`: the one it has. `held`: an agent has a message of it, and can still read or answer it. */
+export type Choices = { projects: Choice[]; now: { name: string } | null; held: boolean; cut: boolean }
+/** `project`: the name of the conversation's. With none there are no rows. */
+export type Rows = { project: string | null; rows: RowView[]; chosen: string | null; gone: string | null; cut: boolean }
 export type Talk = {
   title: string | null; person: Who | null; state: SentState; more: boolean; say: string | null
   items: { id: string; mine: boolean; from: Who; at: string; counts: Counts | null; closed: string | null; read: string | null; canHand: boolean; press: Press | null }[]
@@ -69,11 +74,13 @@ const whoOf = (people: { id: string; name: string }[]): Who[] => {
 }
 
 /** What only reads waits for the storage to open: a press made before it is refused, and made again by the person */
-const READS = new Set(['cc.text', 'cc.rows', 'cc.gone', 'cc.history', 'cc.conversation', 'cc.preview', 'cc.changes'])
+const READS = new Set(['cc.text', 'cc.rows', 'cc.gone', 'cc.history', 'cc.conversation', 'cc.preview', 'cc.changes', 'cc.projects'])
 
 export class Requests {
   private readonly p: Plugin
   private listing: ReturnType<Requests['list']> | null = null
+  /** Conversations whose project is being changed: nothing of them is handed over meanwhile */
+  private readonly changing = new Set<string>()
 
   constructor(p: Plugin) {
     this.p = p
@@ -92,6 +99,8 @@ export class Requests {
       'cc.aside': (i) => this.does('send', async ({ id }) => { await this.p.mail.aside(id) }, i),
       'cc.dismiss': (i) => this.does('send', ({ id }) => this.dismiss(id), i),
       'cc.hand': (i) => this.hand(read(i, { message: 'string', terminal: 'string', press: 'string' })),
+      'cc.projects': (i) => this.projects(read(i, { conversation: 'string' })),
+      'cc.project': (i) => this.project(read(i, { conversation: 'string', project: 'string', press: 'string' })),
       'cc.gone': (i) => this.gone(read(i, { rows: 'string' })),
       'cc.history': (i) => this.history(read(i, { words: 'string', before: 'number?' })),
       'cc.conversation': (i) => this.conversation(read(i, { id: 'string', count: 'number', older: 'number' })),
@@ -170,7 +179,7 @@ export class Requests {
 
   private async rowPress(message: string, title: string | null, r: Row): Promise<Press | null> {
     const [i, c] = [this.p.mail.item(message), await this.p.mail.content(message)]
-    return i && !i.mine && c ? pressOf('hand', message, title, c.text, r.terminal, r.agent, r.session, r.workspace.id) : null
+    return i && !i.mine && c ? pressOf('hand', message, title, c.text, r.terminal, r.agent, r.session, r.workspace.id, r.workspace.project.id) : null
   }
 
   async rows({ message }: { message: string }): Promise<Rows> {
@@ -179,16 +188,18 @@ export class Requests {
     // Only of a question that left from here: who answers chooses what they answer
     const from = i?.inReplyTo ? this.p.outbox.origin(i.conversation) : null
     const title = await this.p.mail.titleOf(message)
-    const all = (await Promise.all(rows.map(async (r): Promise<RowView | null> => {
+    const project = i && this.p.talks.project(i.conversation)
+    const its = rows.filter((r) => r.workspace.project.id === project?.id)
+    const all = (await Promise.all(its.map(async (r): Promise<RowView | null> => {
       const press = await this.rowPress(message, title, r)
       return press === null ? null : {
-        terminal: r.terminal, name: shown(r.title), where: shown(r.workspace.name), state: r.state,
+        terminal: r.terminal, name: shown(r.title), where: shown(r.workspace.alone), state: r.state,
         since: r.showSince && r.since !== null ? new Date(r.since).toISOString() : null, coordinator: r.coordinator, off: offReason(r, on), press,
       }
     }))).filter((r) => r !== null)
     const asked = from && rows.find((r) => r.terminal === from.terminal && r.agent === from.agent && r.session === from.session)
     const chosen = asked && all.find((r) => r.terminal === asked.terminal && r.off === null)
-    return { rows: all, chosen: chosen?.terminal ?? null, gone: from && !asked && from.workspace ? shown(from.workspace.name) : null, cut }
+    return { project: project ? shown(project.name) : null, rows: all, chosen: chosen?.terminal ?? null, gone: from && !asked && from.workspace ? shown(from.workspace.name) : null, cut }
   }
 
   /** The page asks for every message at once: Orca is asked one time */
@@ -215,16 +226,60 @@ export class Requests {
       if (!row) return no(cut ? SAY.orca : SAY.changed)
       const title = await this.p.mail.titleOf(message)
       if (this.p.team.gone() || (await this.rowPress(message, title, row)) !== press || offReason(row, on) !== null) throw new Stopped('changed')
-      const { deliveries, mail } = this.p
+      const { deliveries, mail, talks } = this.p
+      const conversation = mail.item(message)?.conversation ?? ''
+      // The person may choose another project at any moment until an agent is told
+      const there = () => mail.item(message) !== null && !this.changing.has(conversation) && talks.project(conversation)?.id === row.workspace.project.id
+      if (!there()) throw new Stopped('changed')
       // One that was set aside or read once is again one that waits, until an agent reads it
       if (!(await mail.hold(message))) {
         const i = mail.item(message)
         return no(i && !mail.over(i.id, i.receivedAt) ? NOTICE.full : SAY.changed)
       }
       const handed = await handOver({
-        message, title, row, deliveries, program: this.p.setup.program(), there: () => mail.item(message) !== null, send: (f) => this.p.run(f),
+        message, conversation, title, row, deliveries, program: this.p.setup.program(), there, send: (f) => this.p.run(f),
       })
       return handed.state === 'waiting' ? DONE : no(handed.reason === null ? SAY.changed : shown(handed.reason))
+    })
+  }
+
+  /** Those that the conversation can go to: every other one of this computer, the ones with an agent first */
+  async projects({ conversation }: { conversation: string }): Promise<Choices> {
+    const { cut } = await this.p.rows()
+    const { talks, deliveries } = this.p
+    const now = talks.project(conversation)
+    const others = this.p.listed().filter((x) => x.id !== now?.id)
+    return {
+      projects: [...others.filter((x) => x.agents > 0), ...others.filter((x) => x.agents === 0)].map((x) => ({
+        id: x.id, name: shown(x.name), folder: this.p.folderOf(x), agents: x.agents, press: pressOf('project', conversation, now?.id ?? null, x.id),
+      })),
+      now: now && { name: shown(now.name) }, held: deliveries.held(conversation, this.messagesOf(conversation)), cut,
+    }
+  }
+
+  /** Those that are here, and those that left the disk while an agent may still answer them */
+  private messagesOf(conversation: string): string[] {
+    return [...new Set([...this.p.mail.conversation(conversation).map((i) => i.id), ...this.p.talks.known(conversation)])]
+  }
+
+  async project({ conversation, project, press }: { conversation: string; project: string; press: string }): Promise<Did> {
+    return this.did('send', async () => {
+      const { projects, cut } = await this.p.rows()
+      const { talks, deliveries, mail } = this.p
+      const to = projects.find((x) => x.id === project)
+      if (!to) return no(cut ? SAY.orca : SAY.changed)
+      const now = talks.project(conversation)
+      const here = mail.conversation(conversation)
+      if (this.p.team.gone() || !here.length || this.changing.has(conversation) || to.id === now?.id || pressOf('project', conversation, now?.id ?? null, to.id) !== press) throw new Stopped('changed')
+      this.changing.add(conversation)
+      try {
+        // Its old agents first: a stop in between leaves the message with nobody, never with one of another project
+        await deliveries.move(conversation, this.messagesOf(conversation))
+        await talks.choose(conversation, { id: to.id, name: to.name }, here)
+      } finally {
+        this.changing.delete(conversation)
+      }
+      return DONE
     })
   }
 

@@ -167,9 +167,22 @@ export async function setUp(w: Orca) {
   await w.plugin.openChannel()
   assert.equal(w.plugin.channel()?.state, 'ours')
 }
+/** The person's *Choose a project*, as the page asks for it */
+export async function chooses(w: Orca, conversation: string, project = 'w:w1') {
+  const ask = w.worker.request as (name: string, input: object) => Promise<any>
+  const { projects } = await ask('cc.projects', { conversation })
+  const its = projects.find((x: { id: string }) => x.id === project)
+  assert.ok(its, JSON.stringify(projects))
+  assert.deepEqual(await ask('cc.project', { conversation, project, press: its.press }), { ok: true })
+}
 export async function hands(w: Orca, message: string, row?: Row) {
   const p = w.plugin
-  return handOver({ message, title: await p.mail.titleOf(message), row: row ?? (await p.rows()).rows[0], deliveries: p.deliveries, program: p.setup.program(), there: () => p.mail.item(message) !== null, send: (f) => p.run(f) })
+  const { conversation } = p.mail.item(message)!
+  if (!p.talks.project(conversation)) await chooses(w, conversation, row?.workspace.project.id)
+  return handOver({
+    message, conversation, title: await p.mail.titleOf(message), row: row ?? (await p.rows()).rows[0], deliveries: p.deliveries, program: p.setup.program(),
+    there: () => p.mail.item(message) !== null, send: (f) => p.run(f),
+  })
 }
 /** The program as an agent runs it */
 export function program(w: Orca, args: string[], input = '', terminal = COORDINATOR.terminal): Promise<{ exit: number | null; out: string; err: string }> {

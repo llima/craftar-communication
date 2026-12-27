@@ -485,3 +485,74 @@ test('after a restart, a send nobody saw end is a failed one, and the next press
   assert.equal(table.get(sent.id)!.sent, 'sent')
   assert.equal((await after.make(press)).id, stopped.id)
 })
+
+test('its conversation has another project: every delivery of it ends, read or not, and no other', async () => {
+  const { s, on, table } = setup()
+  const its = { conversation: 'c1' }
+  const unread = await on.make({ ...row, ...its })
+  const read = await on.make({ ...row, ...its, message: 'm2' })
+  await on.opened(read.id)
+  const failed = await on.make({ ...row, ...its, message: 'm3' })
+  await on.outcome(failed.id, failed.at, false, 'busy')
+  // What an earlier version kept names no conversation
+  const old = await on.make({ ...row, message: 'm4' })
+  const other = await on.make({ ...row, message: 'm5', conversation: 'c2' })
+  const closed = await on.make({ ...row, ...its, message: 'm6' })
+  s.live = { ...HERE, open: false } as Live
+  await on.use(closed.id, 't1', 'read')
+  s.live = HERE
+  s.looks = 0
+  await on.move('c1', ['m1', 'm4'])
+  assert.deepEqual([unread, read, failed, old, other, closed].map((d) => table.get(d.id)!.cancelled), ['moved', 'moved', 'moved', 'moved', null, 'closed'])
+  assert.ok(on.moved(read.id) && !on.moved(other.id) && !on.moved('none'))
+  assert.deepEqual([await on.use(unread.id, 't1', 'read'), await on.use(read.id, 't1', 'reply'), await on.use(read.id, 't1', 'read')], ['refused', 'refused', 'refused'])
+  assert.deepEqual([s.looks, on.waiting('m1'), on.of('m2')?.readAt], [0, null, 0], 'nobody is asked, and who read it is still known')
+  // Handed over again: a new id, which the old agent does not have
+  assert.notEqual((await on.make({ ...row, ...its })).id, unread.id)
+})
+
+test('a change of project and a press at once: the press that came first ends, and one that may not leaves all as it is', async () => {
+  const { on, table } = setup()
+  const [first] = await Promise.all([on.make({ ...row, conversation: 'c1' }), on.move('c1', [])])
+  assert.equal(table.get(first.id)!.cancelled, 'moved')
+  const held = await on.make({ ...row, terminal: 't2', conversation: 'c1' })
+  assert.equal(await on.make({ ...row, conversation: 'c1' }, () => false), null)
+  assert.deepEqual([on.holds(held.id), table.all().length], [true, 2])
+  // It is asked in its turn, and not when it was pressed
+  let may = true
+  const move = on.move('c1', []).then(() => { may = false })
+  assert.equal(await on.make({ ...row, terminal: 't3', conversation: 'c1' }, () => may), null)
+  await move
+})
+
+test('one write that fails stops no other from ending, and is told', async () => {
+  const { on, table } = setup()
+  const a = await on.make({ ...row, conversation: 'c1' })
+  const b = await on.make({ ...row, message: 'm2', conversation: 'c1' })
+  const { put } = table
+  table.put = (id, v) => (id === a.id ? Promise.reject(new Error('disk')) : put(id, v))
+  await assert.rejects(on.move('c1', []))
+  assert.equal(table.get(b.id)!.cancelled, 'moved')
+  table.put = put
+  await on.move('c1', [])
+  assert.equal(table.get(a.id)!.cancelled, 'moved')
+})
+
+test('whether an agent has a message of a conversation that it can still use', async () => {
+  const { s, on } = setup()
+  const held = () => [on.held('c1', []), on.held('c9', ['m1']), on.held('c9', [])]
+  assert.deepEqual(held(), [false, false, false])
+  const d = await on.make({ ...row, conversation: 'c1' })
+  assert.deepEqual(held(), [true, true, false])
+  await on.outcome(d.id, d.at, false, 'busy')
+  assert.deepEqual(held(), [false, false, false], 'no agent was told')
+  await on.outcome(d.id, d.at, true, null)
+  s.now = 24 * HOUR + 1
+  assert.deepEqual(held(), [false, false, false])
+  s.now = HOUR
+  await on.opened(d.id)
+  s.now = 7 * 24 * HOUR
+  assert.deepEqual(held(), [true, true, false])
+  s.now += HOUR + 1
+  assert.deepEqual(held(), [false, false, false])
+})

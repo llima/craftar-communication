@@ -66,7 +66,7 @@ export const w = {
 const request = async (name: string, input: any) => {
   if (name === 'cc.view') return structuredClone(w.view)
   if (name === 'cc.text') return input.id in w.texts ? ({ body: w.texts[input.id], edit: '', counts: { lines: 1, characters: 1, bytes: 1 }, runs: 0, press: 't' } satisfies Text) : null
-  if (name === 'cc.rows') return w.rows[input.message] ?? { rows: [], chosen: null, gone: null, cut: false }
+  if (name === 'cc.rows') return w.rows[input.message] ?? { project: null, rows: [], chosen: null, gone: null, cut: false }
   w.asked.push([name, input])
   // As JSON, never the test's own object
   return structuredClone(await w.answer(name, input))

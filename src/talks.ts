@@ -43,6 +43,11 @@ export class Talks {
     return (id && this.projects.get(id)) || null
   }
 
+  /** Every project that a conversation has */
+  all(): Project[] {
+    return this.projects.all()
+  }
+
   writer(message: string, conversation: string): Writer | null {
     return said(this.table.get(conversation)).find(([id]) => id === message)?.[1].by ?? null
   }
