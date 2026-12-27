@@ -2,12 +2,11 @@
 
 import { h, type Kid, type Node_ } from './dom'
 import { agentCard, asks, notices } from './panel-cards'
-import { AGAIN, agents, forget, hold, lines, long, textOf, texts } from './panel-hand'
-import { KINDS, line, note, oneAtATime, quiet, row, sec, state, time, turn, who, type Ui } from './ui'
+import { AGAIN, agents, hold, lines, long, textOf } from './panel-hand'
+import { draftCard, edits, sending } from './panel-talk'
+import { KINDS, note, oneAtATime, quiet, row, sec, state, time, turn, who, type Ui } from './ui'
 import type { DraftView, HandView, Inbox, Sent } from './view'
 
-/** A draft in *Edit*. `fresh` counts how often the worker put its own text in the field. */
-const edits = new Map<string, { text: string; fresh: number }>()
 let timers: ReturnType<typeof setTimeout>[] = []
 
 /** After each reading of the view: what it does not hold is asked for, and what it no longer names is forgotten */
@@ -23,7 +22,7 @@ export const inboxRead = oneAtATime(async (ui: Ui): Promise<void> => {
   for (const id of edits.keys()) if (!drafts.includes(id)) edits.delete(id)
   const here = new Set([...drafts.map((id) => 'draft ' + id), ...hand.map((id) => 'hand ' + id), ...(inbox?.leaving ?? []).map((l) => 'leaving ' + l.id)])
   ui.keep((at) => !/^(draft|hand|leaving) /.test(at) || here.has(at))
-  await hold(ui, 'inbox', { drafts: [...drafts, ...stuck], messages: hand, hand })
+  await hold(ui, 'Inbox', { drafts: [...drafts, ...stuck], messages: hand, hand })
 
   // Only while it is looked at
   const later = (ms: number) => timers.push(setTimeout(() => { if (document.visibilityState === 'visible') void ui.read() }, ms))
@@ -43,15 +42,12 @@ export function inbox(ui: Ui, i: Inbox): Kid[] {
     more > 0 && h('p', { class: 'm', key: 'more ' + title }, `and ${more} more`),
   ])
   const { more } = i
-  const going = i.leaving.filter((l) => l.stuck === null)
   return [
     ...notices(ui, ui.view.notices),
     agentCard(ui),
     ...list('To send', i.drafts.length + more.drafts, i.drafts.map((d) => draft(ui, d)), more.drafts),
-    ...list('Leaves when connected', 0, [
-      ...(going.length === 0 ? [] : [h('div', { class: 'card rows', key: 'going' }, ...going.map((l) => leaving(ui, l)))]),
-      ...i.leaving.filter((l) => l.stuck !== null).map((l) => stopping(ui, l)),
-    ], more.leaving),
+    ...sending(ui, i.leaving),
+    more.leaving > 0 && h('p', { class: 'm', key: 'more leaving' }, `and ${more.leaving} more`),
     ...list('To hand over', i.toHand.length + more.toHand, i.toHand.map((m) => incoming(ui, m)), more.toHand),
     nothing && h('p', { class: 'm', key: 'empty' }, 'Nothing waits for you. Ask a coordinator to write to someone in your team, and the message shows up here for you to send.'),
     ...list('With your coordinators', 0, i.withAgents.map((w) => row(w.id, w.title, `${who(w.from)} \u00b7 ${w.where}`, state('waiting', 'attn'))), more.withAgents, true),
@@ -64,60 +60,10 @@ export function inbox(ui: Ui, i: Inbox): Kid[] {
 
 // To send
 
-function draft(ui: Ui, d: DraftView): Node_ {
-  const at = 'draft ' + d.id
-  const t = texts.get(d.id)
-  const edit = edits.get(d.id)
-  const head = [
-    h('div', { class: 't' }, h('b', {}, `To ${who(d.to)}`), h('span', { class: 'chip attn' }, d.reply ? 'reply' : 'new')),
-    (d.title !== null || d.by !== null) && quiet(d.title, d.title !== null && d.by !== null && h('br'), d.by !== null && `Written by ${d.by}`),
-  ]
-  let sent: string | null = null
-  const why = d.why !== null && note(d.why, true, 'why')
-  const send = (text: () => string | null, seen: string, target: string) => asks(ui, 'Send', {
-    at, name: 'cc.send', input: () => ({ draft: d.id, press: t?.press ?? '', text: sent = text() }), target, seen, kind: 'b go', off: !d.canSend || !t?.press,
-    then: (did) => {
-      if (did.ok) edits.delete(d.id)
-      else if (edit && did.marked !== null) {
-        // What was typed since it left is not lost, and shows no codes: the next Send looks at it again
-        if (edit.text === sent) edits.set(d.id, { text: did.marked, fresh: edit.fresh + 1 })
-        else ui.say(at, null)
-      }
-      forget(ui, d.id)(did)
-      ui.redraw()
-    },
-  })
-  if (edit) {
-    const field = 'field ' + d.id
-    return h('div', { class: 'card', key: at }, ...head, why,
-      h('label', {}, 'Message', h('textarea', { key: 'field', value: edit.text, fresh: String(edit.fresh), read: field, input: (v) => { edit.text = v } })),
-      t !== undefined && t.runs > 0 && h('p', { class: 'm', key: 'runs' }, `Long runs of spaces or empty lines: ${t.runs}. They are shown whole here.`),
-      ui.said(at),
-      h('div', { class: 'fr', key: 'edit' }, send(() => edit.text, field, `edit ${t?.press} ${edit.fresh}`), turn('Cancel', () => { edits.delete(d.id); ui.say(at, null) })))
-  }
-  return h('div', { class: 'card', key: at }, ...head, textOf(d.id),
-    long.has(d.id) && h('p', { class: 'm', key: 'long' }, `${lines(d.counts.lines)}. Scroll to the end to send.`),
-    why, ui.said(at),
-    line(send(() => null, 'text ' + d.id, `send ${t?.press}`),
-      t !== undefined && turn('Edit', () => { edits.set(d.id, { text: t.edit, fresh: 0 }); ui.say(at, null) }),
-      asks(ui, 'Discard', { at, name: 'cc.discard', input: { id: d.id }, target: d.id })))
-}
-
-function leaving(ui: Ui, l: Inbox['leaving'][number]): Node_ {
-  const at = 'leaving ' + l.id
-  return h('div', { class: 'row', key: at },
-    h('div', {}, l.title, h('small', {}, `${who(l.to)} \u00b7 you pressed Send at ${time(l.pressedAt)}`), ui.said(at)),
-    l.canCancel && asks(ui, 'Cancel', { at, name: 'cc.cancel', input: { id: l.id }, target: l.id, label: `Cancel the message to ${who(l.to)}` }))
-}
-
-/** The service fails with it: the person may have its text back */
-function stopping(ui: Ui, l: Inbox['leaving'][number]): Node_ {
-  const at = 'leaving ' + l.id
-  return h('div', { class: 'card', key: at },
-    h('div', { class: 't' }, h('b', {}, `To ${who(l.to)}`)), l.title !== null && quiet(l.title), textOf(l.id),
-    l.stuck !== null && note(l.stuck, true, 'stuck'), ui.said(at),
-    line(asks(ui, 'Stop trying', { at, name: 'cc.stop', input: { id: l.id }, target: l.id })))
-}
+const draft = (ui: Ui, d: DraftView): Node_ => draftCard(ui, d, 'card', [
+  h('div', { class: 't' }, h('b', {}, `To ${who(d.to)}`), h('span', { class: 'chip attn' }, d.reply ? 'reply' : 'new')),
+  (d.title !== null || d.by !== null) && quiet(d.title, d.title !== null && d.by !== null && h('br'), d.by !== null && `Written by ${d.by}`),
+])
 
 // To hand over
 

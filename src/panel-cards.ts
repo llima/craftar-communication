@@ -12,7 +12,7 @@ export type Ask = { at: string; name: string; input: Input | (() => Input); targ
 export const asks = (ui: Ui, words: string, a: Ask): Node_ =>
   h('button', {
     // By what it does: a coordinator that changes its name keeps its button, and the end that was read
-    key: `${a.at} ${a.name} ${typeof a.input === 'function' ? '' : (a.input.act ?? a.input.terminal ?? '')}`, class: a.kind ?? 'b', label: a.label,
+    key: `${a.at} ${a.name} ${typeof a.input === 'function' ? '' : (a.input.act ?? a.input.terminal ?? a.input.project ?? '')}`, class: a.kind ?? 'b', label: a.label,
     press: { target: a.target, off: a.off, seen: a.seen, act: async () => { const did = await ui.act(a.at, a.name, typeof a.input === 'function' ? a.input() : a.input, a.whole); a.then?.(did) } },
   }, words)
 

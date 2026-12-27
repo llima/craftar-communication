@@ -134,7 +134,7 @@ function paint(): void {
   const made = screen === 'team' && firstCode(view as View)
   const inside = screen === 'team' && !made
   const words = online ? 'Connected' : 'Offline'
-  const key = inside ? `${tab} ${place()}` : made ? 'made' : screen === 'gone' && readsGone() ? `gone ${gonePlace()}` : screen
+  const key = inside ? `${tab} ${place()}` : made ? 'made' : screen === 'gone' && readsGone() ? `gone ${gonePlace(ui)}` : screen
   // Another page is drawn anew: nothing is selected there
   if (key !== drawn) for (const [at, said] of says) if (said === NOT_COPIED) says.delete(at)
   drawn = key
@@ -150,7 +150,7 @@ function paint(): void {
 }
 
 const firstCode = (v: View) => v.notices.some((n) => n.kind === 'recovery_code' && n.more !== null)
-const place = () => (tab === 'History' ? historyPlace() : tab === 'Team' ? teamPlace() : '')
+const place = () => (tab === 'History' ? historyPlace(ui) : tab === 'Team' ? teamPlace() : '')
 const scrolled = () => {
   if (tab === 'History') historyScroll(ui, true)
   else if (tab === 'Team') teamScroll(ui)

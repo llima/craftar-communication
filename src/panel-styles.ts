@@ -28,7 +28,7 @@ h1 span{color:var(--mut);font-weight:400;margin-left:6px}
 .n{display:flex;flex-direction:column;gap:10px;align-items:flex-start}.n>.note,.n>.code{align-self:stretch}
 .card.rows{gap:0;padding-block:4px}
 .t{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}.t b{font-size:14.5px;font-weight:650;min-width:0}
-.m{color:var(--mut);font-size:12.5px;margin:0}
+.m{color:var(--mut);font-size:12.5px;margin:0}.m strong{color:var(--fg)}
 .msg{white-space:pre-wrap;margin:0;font-size:13.5px;max-height:190px;overflow:auto;border-left:2px solid var(--bd);padding-left:10px;scrollbar-width:thin}
 .chip{flex:none;font-size:11.5px;font-weight:600;line-height:18px;padding:0 8px;border-radius:999px;color:var(--k,var(--mut));background:color-mix(in oklab,var(--k,var(--mut)) 15%,transparent)}
 .run{--k:var(--run)}.attn{--k:var(--attn)}.ok{--k:var(--ok)}

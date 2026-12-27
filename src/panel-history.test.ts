@@ -1,13 +1,13 @@
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { EMPTY, notice, person, sent, settle, today, w } from '../test-support/panel'
+import { notice, person, sent, settle, w } from '../test-support/panel'
 import type { Talk } from './requests'
 
 type Item = Talk['items'][number]
 const item = (o: Partial<Item> = {}): Item => ({
   id: 'm1', mine: true, from: person('Ana'), at: '2026-01-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'del m1', state: 'sent', by: null, waits: null, hand: null, ...o,
 })
-const talk = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: 'one', person: person('Ben'), project: null, drafts: [], leaving: [], state: 'answered', more: false, say: null, items, ...o })
+const talk = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: 'one', person: person('Ben'), project: 'acme-shop', drafts: [], leaving: [], state: 'answered', more: false, say: null, items, ...o })
 let list: { items: unknown[]; before: number | null; say: string | null; here: boolean }
 let talks: (i: any) => Talk
 const nothing = { items: [], before: null, say: null, here: false }
@@ -100,7 +100,7 @@ test('one conversation: who wrote what, who read it, and handing over again', as
   talks = () => talk([item(), item({ id: 'm2', mine: false, from: person('Ben'), at: '2026-01-24T10:44:00', read: { by: 'COORDINATOR', place: 'acme-api', at: '2026-01-24T10:45:00' }, canHand: true, press: null })])
   await w.tab('History')
   await w.click('one')
-  assert.equal(w.words(), 'Back to HistoryoneansweredWith BenYou24 Jan, 10:42AskDelete for bothBen24 Jan, 10:44FineRead by COORDINATOR in acme-apiHand over again')
+  assert.equal(w.words(), 'Back to Historyoneacme-shop \u00b7 with BenYou24 Jan, 10:42AskSent by you \u00b7 sentDelete for bothBen24 Jan, 10:44FineRead by your agent COORDINATOR, in acme-api \u00b7 24 Jan, 10:45Hand over againChange project')
   assert.deepEqual(w.place().all.filter((e) => e.className.startsWith('card')).map((e) => e.className), ['card me', 'card'])
   w.rows.m2 = { project: 'acme-shop', rows: [{ terminal: 't1', name: 'COORDINATOR', where: 'acme-api', state: 'idle', since: null, coordinator: true, off: null, press: 'p1' }], chosen: null, gone: null, cut: false }
   await w.click('Hand over again')
@@ -108,17 +108,6 @@ test('one conversation: who wrote what, who read it, and handing over again', as
   assert.deepEqual(w.of('cc.hand'), [{ message: 'm2', terminal: 't1', press: 'p1' }])
   await w.click('Back to History')
   w.says('Search', 'one')
-})
-
-test('a message that waits in the inbox is handed over there, and one with no key says so', async () => {
-  list = { ...nothing, items: [sent()] }
-  const closed = 'This computer does not hold the key of this message yet. It opens by itself when the key arrives.'
-  talks = () => talk([item({ id: 'm2', mine: false, canHand: true, press: null }), item({ id: 'm3', closed })])
-  await w.show({}, { inbox: { ...EMPTY, toHand: [{ id: 'm2', from: person('Ben'), title: 'one', at: today(10, 44), counts: null, closed: null, orphan: null, alike: null, reply: false, failed: null }] } })
-  await w.tab('History')
-  await w.click('one')
-  w.says(closed)
-  w.not('Hand over again', 'Old')
 })
 
 test('Delete for both: asked with the text, off while another change waits, and never told as done before', async () => {
@@ -252,7 +241,7 @@ test('an answer about one conversation is never drawn in another', async () => {
   w.not('Ask')
 })
 
-test('older messages are not asked for from another tab, and what is read stays where it was', async () => {
+test('older messages are not asked for from another tab', async () => {
   list = { ...nothing, items: [sent()] }
   let n = 0
   talks = (i) => talk(i.older === 0 ? [item()] : Array.from({ length: ++n + 1 }, (_, k) => item({ id: 'o' + k })), { more: true })
@@ -263,21 +252,6 @@ test('older messages are not asked for from another tab, and what is read stays 
   const asked = w.of('cc.conversation').length
   await settle(60)
   assert.equal(w.of('cc.conversation').length, asked)
-
-  await w.tab('Inbox')
-  await w.show({}, { screen: 'closed', team: null, inbox: null })
-  await w.show()
-  talks = (i) => (i.older === 0 ? talk([item({ id: 'm1' })], { more: true }) : talk([item({ id: 'm3' }), item({ id: 'm1' })]))
-  list = { ...nothing, items: [sent()] }
-  history(() => list)
-  await w.tab('History')
-  w.answer = (name, i) => (name === 'cc.conversation' ? (i.older === 1 ? settle(8).then(() => talks(i)) : talks(i)) : { ok: true })
-  await w.click('one')
-  const c = w.place()
-  Object.defineProperty(c, 'scrollHeight', { configurable: true, get: () => (c.textContent.includes('Old') || c.querySelectorAll('p').length > 3 ? 900 : 500) })
-  c.scrollTop = 100
-  await settle(20)
-  assert.equal(c.scrollTop, 500)
 })
 
 test('a search that finds little walks the history with a pause, not all at once', async () => {
@@ -381,7 +355,7 @@ test('a text that comes after the team was left is not kept', async () => {
   const { hold, handLeft, texts } = await import('./panel-hand')
   let late: (v: unknown) => void = () => {}
   const ui = { view: w.view, ask: () => new Promise((r) => { late = r }), redraw() {} } as any
-  const held = hold(ui, 'history', { drafts: [], messages: ['late'], hand: [] })
+  const held = hold(ui, 'History', { drafts: [], messages: ['late'], hand: [] })
   handLeft()
   late({ body: 'x' })
   await held

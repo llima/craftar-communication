@@ -95,7 +95,7 @@ test('four clicks from the question to the answer', async () => {
   // Ben picks one of two, and that is the click
   rows.m1 = listed(agent(), agent({ terminal: 't2', where: 'acme-docs', state: 'working' }))
   await show({ toHand: [incoming()] })
-  assert.equal(words(), `To hand over1Ana10:42${TITLE}${Q}COORDINATORacme-api \u00b7 idleHand overCOORDINATORacme-docs \u00b7 workingIt reads after this turn.Hand overSet aside, without handing over`)
+  assert.equal(words(), `To hand over1Ana10:42${TITLE}${Q}Hand over to an agent of acme-shopCOORDINATORacme-api \u00b7 idleHand overCOORDINATORacme-docs \u00b7 workingIt reads after this turn.Hand overSet aside, without handing over`)
   await click('Hand over to COORDINATOR in acme-docs')
   assert.deepEqual(asked.at(-1), ['cc.hand', { message: 'm1', terminal: 't2', press: 'p t2working' }])
   // Ben answers
@@ -106,7 +106,7 @@ test('four clicks from the question to the answer', async () => {
   texts.m1 = A
   rows.m1 = { ...listed(agent({ where: 'acme-shop' }), agent({ terminal: 't2' })), chosen: 't1' }
   await show({ toHand: [incoming({ from: person('Ben'), reply: true })] })
-  says(`Hand over to COORDINATORIt asked the question, in acme-shop \u00b7 idleChoose another coordinatorSet aside`)
+  says(`Hand over to COORDINATORIt asked the question, in acme-shop \u00b7 idleChoose another agent of acme-shopSet aside`)
   await click('Hand over to COORDINATOR')
   assert.deepEqual(asked.at(-1), ['cc.hand', { message: 'm1', terminal: 't1', press: 'p t1' }])
   await show({ today: [sent({ state: 'answered', at: today(10, 44) })] })
@@ -116,7 +116,7 @@ test('four clicks from the question to the answer', async () => {
 test('another coordinator than the one that asked', async () => {
   rows.m1 = { ...listed(agent({ where: 'acme-shop' }), agent({ terminal: 't2' })), chosen: 't1' }
   await show({ toHand: [incoming()] })
-  await click('Choose another coordinator')
+  await click('Choose another agent of acme-shop')
   assert.deepEqual(buttons(), ['Hand over', 'Hand over', 'Set aside, without handing over'])
   rows.m1 = { ...listed(agent()), gone: 'acme-shop' }
   await show({ toHand: [incoming()] })
@@ -437,7 +437,7 @@ test('one that the service never takes: its text, what may happen, and Stop tryi
 })
 
 test('no agent is open, said alone, and never when the list may be short', async () => {
-  const none = 'No agent is open on this computer. Open one and it shows up here.'
+  const none = 'No agent of acme-shop is open. Open one and it shows up here.'
   rows.m1 = listed()
   await show({ toHand: [incoming()] })
   says(none)

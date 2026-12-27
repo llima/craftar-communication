@@ -34,7 +34,7 @@ export type Kid = Node_ | string | null | false
 export const h = (tag: string, props: Props = {}, ...kids: Kid[]): Node_ => ({ tag, props, kids: kids.filter((k): k is Node_ | string => k !== null && k !== false && k !== '') })
 
 const SVG = 'http://www.w3.org/2000/svg'
-const TAGS = new Set(['div', 'header', 'nav', 'h1', 'h2', 'p', 'b', 'i', 'span', 'small', 'br', 'button', 'label', 'input', 'textarea', 'svg', 'rect', 'path'])
+const TAGS = new Set(['div', 'header', 'nav', 'h1', 'h2', 'p', 'b', 'strong', 'i', 'span', 'small', 'br', 'button', 'label', 'input', 'textarea', 'svg', 'rect', 'path'])
 
 type Its = { id: string; props: Props; now: Props }
 const its = new WeakMap<Node, Its>()
@@ -57,12 +57,14 @@ export const placeIn = (name: string): { top: number; end: number } | null => {
   const e = textOf(name)
   return e && e.clientHeight > 0 ? { top: e.scrollTop, end: e.scrollHeight - e.scrollTop - e.clientHeight } : null
 }
-/** More comes in above what is on the screen, which stays where it is */
-export function above(name: string, work: () => void): void {
+/** More comes in above what is on the screen: the first of `among` that is on it stays where it is */
+export function above(name: string, among: string[], work: () => void): void {
   const e = textOf(name)
-  const end = e ? e.scrollHeight - e.scrollTop : 0
+  const from = e?.getBoundingClientRect().top ?? 0
+  const held = e && among.map(textOf).find((x) => x !== null && x.getBoundingClientRect().bottom > from)
+  const was = held?.getBoundingClientRect().top ?? 0
   work()
-  if (e && textOf(name) === e) e.scrollTop = e.scrollHeight - end
+  if (e && held?.isConnected && textOf(name) === e) e.scrollTop += held.getBoundingClientRect().top - was
 }
 export const select = (name: string): void => {
   const e = textOf(name)

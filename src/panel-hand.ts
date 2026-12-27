@@ -1,9 +1,9 @@
-// The texts on the page, and the agents that a message may be handed over to: what the inbox and the history share.
+// The texts on the page, and the agents that a message may be handed over to: what the inbox and a conversation share.
 
 import { h, scrolls, type Kid, type Node_ } from './dom'
 import { WINDOWS, asks, repairCard } from './panel-cards'
 import type { Did, RowView, Rows, Text } from './requests'
-import { note, quiet, state, time, turn, type Ui } from './ui'
+import { note, quiet, state, time, turn, type Tab, type Ui } from './ui'
 
 const CHANGED = 'This changed while you were looking. Read it again.'
 /** An agent starts to work, or stops, and nobody tells the panel */
@@ -22,12 +22,12 @@ let stay = {}
 /** `hand`: the messages whose agents are listed */
 type Wants = { drafts: string[]; messages: string[]; hand: string[] }
 const NONE: Wants = { drafts: [], messages: [], hand: [] }
-const wants: Record<'inbox' | 'history', Wants> = { inbox: NONE, history: NONE }
+const wants = new Map<Tab, Wants>()
 
 /** What a tab no longer names is forgotten, unless the other one does, and what is not here is asked for */
-export async function hold(ui: Ui, place: keyof typeof wants, w: Wants = NONE): Promise<void> {
-  wants[place] = w
-  const both = Object.values(wants)
+export async function hold(ui: Ui, tab: Tab, w: Wants = NONE): Promise<void> {
+  wants.set(tab, w)
+  const both = [...wants.values()]
   const [shown, hand] = [new Set(both.flatMap((x) => [...x.drafts, ...x.messages])), new Set(both.flatMap((x) => x.hand))]
   for (const held of [texts, long]) for (const id of held.keys()) if (!shown.has(id)) held.delete(id)
   for (const held of [rows, choosing]) for (const id of held.keys()) if (!hand.has(id)) held.delete(id)
@@ -73,13 +73,20 @@ export const forget = (ui: Ui, id: string) => (did: Did): void => {
 
 /** Out of the team: nothing of it stays */
 export function handLeft(): void {
-  Object.assign(wants, { inbox: NONE, history: NONE })
-  for (const held of [texts, rows, choosing, long]) held.clear()
+  for (const held of [wants, texts, rows, choosing, long]) held.clear()
   settingUp = null
   stay = {}
 }
 
-/** The agents that message `id` may go to. `at`: where a press says what failed. `done`: it was handed over. */
+/** Whether a list of agents is under message `id`, and not only the one that asked */
+export const choosesAgent = (id: string): boolean => {
+  const r = rows.get(id)
+  return r !== undefined && (choosing.has(id) || !r.rows.some((x) => x.terminal === r.chosen))
+}
+/** Its conversation is about another project now */
+export const forgetAgents = (ids: string[]): void => { for (const id of ids) for (const held of [rows, choosing]) held.delete(id) }
+
+/** The agents that message `id` may go to, of its conversation's project. `at`: where a press says what failed. `done`: it was handed over. */
 export function agents(ui: Ui, id: string, at: string, done = () => {}): Kid[] {
   const { setup, notices: said } = ui.view
   const other = said.some((n) => n.kind === 'other_orca')
@@ -95,14 +102,15 @@ export function agents(ui: Ui, id: string, at: string, done = () => {}): Kid[] {
   if (!r) return out
 
   const chosen = r.rows.find((x) => x.terminal === r.chosen)
-  if (chosen && !choosing.has(id)) {
+  if (chosen && !choosesAgent(id)) {
     return [...out, hand(ui, id, chosen, at, done, `Hand over to ${chosen.name}`, 'b go w'),
       quiet(`It asked the question, in ${chosen.where} \u00b7 `, state(...STATES[chosen.state])),
-      turn('Choose another coordinator', () => { choosing.add(id); ui.redraw() }, 'lk')]
+      turn(`Choose another agent of ${r.project}`, () => { choosing.add(id); ui.redraw() }, 'lk')]
   }
   if (r.gone !== null) out.push(note(`The coordinator that asked, in ${r.gone}, is closed. Choose another one, or open a new one and it shows up here.`, true, 'gone'))
   // Said alone, and only when nobody could be missing
-  if (r.rows.length === 0 && r.gone === null && !r.cut && !off && !windows && !other) out.push(note('No agent is open on this computer. Open one and it shows up here.', false, 'none'))
+  if (r.rows.length === 0 && r.project !== null && r.gone === null && !r.cut && !off && !windows && !other) out.push(h('p', { class: 'm', key: 'none' }, `No agent of ${r.project} is open. Open one and it shows up here.`))
+  out.push(r.rows.length > 0 && h('b', { key: 'to' }, `Hand over to an agent of ${r.project}`))
   out.push(r.rows.length > 0 && h('div', { key: 'agents' }, ...r.rows.map((x) => agent(ui, id, x, at, done, off || other || windows))))
   out.push(r.cut && h('p', { class: 'm', key: 'cut' }, 'Some agents are not in this list.'))
   return out

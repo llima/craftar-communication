@@ -32,7 +32,7 @@ beforeEach(async () => {
     if (name === 'cc.code') { await slow[i.code]; return { kind: known[i.code] ?? null, label: 'Computer 1' } satisfies Known }
     if (name === 'cc.enter') return did(i)
     if (name === 'cc.changes') return { items: [], before: null }
-    if (name === 'cc.conversation') return { title: 'one', person: null, state: 'answered', more: false, say: null, items: [{ id: 'm1', mine: true, from: { id: 'Ana', name: 'Ana', short: null }, at: '2020-12-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'd' }] }
+    if (name === 'cc.conversation') return { title: 'one', person: null, project: 'acme-shop', drafts: [], leaving: [], state: 'answered', more: false, say: null, items: [{ id: 'm1', mine: true, from: { id: 'Ana', name: 'Ana', short: null }, at: '2020-12-24T10:42:00', counts: null, closed: null, read: null, canHand: false, state: 'sent', by: null, waits: null, hand: null, press: 'd' }] }
     if (name === 'cc.setup') return { did: { ok: true }, ruleToDelete: null, kept: [] }
     return name === 'cc.history' ? { items: [sent()], before: null, say: null } : { ok: true }
   }
@@ -379,10 +379,10 @@ test('a recovery code that was not saved is over the copy that goes, and over it
 test('nothing of a history that is left can be changed or handed over, or asked of the service', async () => {
   await gone()
   const asks = w.answer
-  const item = { id: 'm1', mine: true, from: { id: 'Ana', name: 'Ana', short: null }, at: '2020-12-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'd' }
+  const item = { id: 'm1', mine: true, from: { id: 'Ana', name: 'Ana', short: null }, at: '2020-12-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'd', state: 'sent', by: null, waits: null, hand: null }
   w.texts = { m1: 'Hi', m2: 'Fine' }
   w.answer = (name, i) => (name === 'cc.conversation'
-    ? { title: 'one', person: null, state: 'answered', more: true, say: null, items: [item, { ...item, id: 'm2', mine: false, canHand: true, press: null }] } : asks(name, i))
+    ? { title: 'one', person: null, project: 'acme-shop', drafts: [], leaving: [], state: 'answered', more: true, say: null, items: [item, { ...item, id: 'm2', mine: false, canHand: true, press: null }] } : asks(name, i))
   await w.click('Read the history')
   await settle()
   await w.click('one')
@@ -392,7 +392,7 @@ test('nothing of a history that is left can be changed or handed over, or asked 
   assert.deepEqual(w.of('cc.conversation').filter((i) => i.older === 1), [])
   // Nor when nothing of it is held
   await w.click('Back to History')
-  w.answer = (name, i) => (name === 'cc.conversation' ? { title: 'one', person: null, state: 'answered', more: true, say: null, items: [] } : asks(name, i))
+  w.answer = (name, i) => (name === 'cc.conversation' ? { title: 'one', person: null, project: 'acme-shop', drafts: [], leaving: [], state: 'answered', more: true, say: null, items: [] } : asks(name, i))
   await w.click('one')
   await settle(20)
   assert.deepEqual(w.of('cc.conversation').filter((i) => i.older === 1), [])

@@ -60,7 +60,7 @@ export class FakeElement extends FakeNode {
   addEventListener(name: string, f: Listener) { this.listeners.set(name, [...(this.listeners.get(name) ?? []), f]) }
   /** The page's own script sends events too, and those are never trusted */
   dispatch(name: string, trusted = false) { for (const f of this.listeners.get(name) ?? []) f({ isTrusted: trusted, target: this, preventDefault() {} }) }
-  getBoundingClientRect() { return { left: 0, top: this.top } }
+  getBoundingClientRect() { return { left: 0, top: this.top, bottom: this.top + this.clientHeight } }
   select() { this.selected = true }
   focus() {}
   get all(): FakeElement[] { return this.childNodes.flatMap((c) => (c instanceof FakeElement ? [c, ...c.all] : [])) }

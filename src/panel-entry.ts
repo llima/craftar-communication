@@ -27,7 +27,7 @@ let chosen = false
 let [reading, deleting] = [false, false]
 
 export const readsGone = (): boolean => reading
-export const gonePlace = (): string => (deleting ? 'erase' : historyPlace())
+export const gonePlace = (ui: Ui): string => (deleting ? 'erase' : historyPlace(ui))
 
 /** In a team, or in none that is left: nothing of the screen before stays */
 export function entryLeft(screen: View['screen']): void {

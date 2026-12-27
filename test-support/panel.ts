@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { button, fakePage, press, type, type FakeElement } from './dom'
 import { WAIT, setClockForTests } from '../src/press'
-import type { Rows, Text } from '../src/requests'
+import type { Choices, Rows, Text } from '../src/requests'
 import type { Inbox, Notice, Sent, SetupView, TeamView, View, Who } from '../src/view'
 
 export const person = (name: string, short: string | null = null): Who => ({ id: name, name, short })
@@ -34,7 +34,9 @@ const posted = new Map<string, () => void>()
 export const settle = (ms = 4) => new Promise((r) => setTimeout(r, ms))
 
 export const w = {
-  page, asked: [] as [string, any][], copied: [] as string[], texts: {} as Record<string, string>, rows: {} as Record<string, Rows>,
+  page, asked: [] as [string, any][], copied: [] as string[], texts: {} as Record<string, string>, rows: {} as Record<string, Rows>, choices: null as Choices | null,
+  /** Long runs of spaces in every text */
+  runs: 0,
   answer: (_: string, _input: any): unknown => ({ ok: true }),
   view: null as View | null,
   /** What was asked under this name */
@@ -65,8 +67,9 @@ export const w = {
 
 const request = async (name: string, input: any) => {
   if (name === 'cc.view') return structuredClone(w.view)
-  if (name === 'cc.text') return input.id in w.texts ? ({ body: w.texts[input.id], edit: '', counts: { lines: 1, characters: 1, bytes: 1 }, runs: 0, press: 't' } satisfies Text) : null
+  if (name === 'cc.text') return input.id in w.texts ? ({ body: w.texts[input.id], edit: w.texts[input.id], counts: { lines: 1, characters: 1, bytes: 1 }, runs: w.runs, press: 't ' + w.texts[input.id] } satisfies Text) : null
   if (name === 'cc.rows') return w.rows[input.message] ?? { project: null, rows: [], chosen: null, gone: null, cut: false }
+  if (name === 'cc.projects') return structuredClone(w.choices ?? { projects: [], now: null, held: false, cut: false })
   w.asked.push([name, input])
   // As JSON, never the test's own object
   return structuredClone(await w.answer(name, input))

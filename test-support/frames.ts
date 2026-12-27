@@ -1,7 +1,7 @@
 // What the worker answers in each frame of the panel, `acme` data only, and what the person presses to reach it.
 // `layout.mjs` draws them in a real Chrome. Loaded by a page: it imports types only.
 
-import type { Rows, RowView, Talk } from '../src/requests'
+import type { Choice, Choices, Rows, RowView, Talk } from '../src/requests'
 import type { Counts, DraftView, FoundView, GoneView, HandView, Inbox, Notice, NoticeKind, Sent, SetupView, TeamView, View, Who } from '../src/view'
 
 export type Frame = {
@@ -86,7 +86,17 @@ const OWNED = [{ seq: 9, at: day(12, 24, 9), type: 'x', text: 'Ben is now an own
 const inbox = (i: Partial<Inbox>, o: Partial<Frame> = {}): Frame => ({ ...o, view: { inbox: { ...EMPTY, ...i }, count: (i.drafts?.length ?? 0) + (i.toHand?.length ?? 0), ...o.view } })
 const told = (n: Notice, view: Partial<View> = {}): Frame => ({ view: { notices: [n], ...view } })
 const setup = (s: Partial<SetupView>): Frame => ({ view: { setup: { ...READY, ...s } } })
+const choice = (name: string, agents: number, o: Partial<Choice> = {}): Choice => ({ id: name, name, folder: null, agents, press: 'c', ...o })
+const choices = (projects: Choice[], o: Partial<Choices> = {}) => ({ 'cc.projects': { projects, now: null, held: false, cut: false, ...o } satisfies Choices })
 const past = (press: string[] = [], o: Partial<Frame> = {}): Frame => ({ view: {}, history: FOUND, talk: TALK, ...o, press: ['History', ...press] })
+/** One conversation, opened from its list */
+const conversation = (items: Talk['items'], t: Partial<Talk> = {}, o: Partial<Frame> = {}): Frame => past([T, ...(o.press ?? [])], { ...o, talk: { ...TALK, items, ...t } })
+const mine = (o: Partial<Talk['items'][number]> = {}) => item({ at: at(10, 20), by: { agent: 'COORDINATOR', place: null }, ...o })
+const theirs = (o: Partial<Talk['items'][number]> = {}) => item({ id: 'm2', mine: false, from: P('Ben'), at: at(10, 42), press: null, canHand: true, ...o })
+const waits = (o: Partial<Talk['items'][number]> = {}) => theirs({ hand: hand({ id: 'm2', from: P('Ben'), reply: true }), ...o })
+const was = (place = 'main') => theirs({ canHand: false, read: { by: 'COORDINATOR', place, at: at(10, 43) } })
+const LEAVES = { id: 'l1', to: P('Ben'), title: T, pressedAt: at(10, 51), canCancel: true, stuck: null }
+const SHOP = [choice('acme-shop', 2), choice('acme-billing', 1), choice('acme-docs', 1), choice('acme-mobile', 0)]
 const team = (t: Partial<TeamView> = {}, press: string[] = [], o: Partial<Frame> = {}): Frame => ({ changes: CHANGES, ...o, press: ['Team', ...press], view: { team: { ...TEAM, ...t }, ...o.view } })
 const out = (screen: View['screen'], o: Partial<View> = {}): Partial<View> => ({ screen, teamName: null, online: false, inbox: null, team: null, ...o })
 const enter = (o: Partial<NonNullable<View['enter']>> = {}) => out('enter', { enter: { waiting: null, text: null, stopped: null, ...o } })
@@ -141,7 +151,24 @@ export const FRAMES: Record<string, Frame> = {
   'history, deleted here only': shows(past([], { view: { notices: [notice('missed', 'This message was deleted here. The service had gone back to an earlier moment and no longer had it, so Ben may still have it until it expires.', { act: 'dismiss' })] } }), 'may still have it until it expires.', 'Search'),
   'history too many requests': shows(past([], { history: { items: [], before: null, say: 'Too many requests. Try again at 11:20.' } }), 'Too many requests'),
   'conversation': shows(past([T]), 'Back to History'),
-  'conversation hand over again': shows(past([T, 'Hand over again'], { rows: list(agent('acme-api'), agent('acme-docs', { state: 'working' })) }), 'It reads after this turn.'),
+  'conversation hand over again': shows(past([T, 'Hand over again'], { rows: list(agent('main'), agent('docs', { state: 'working' })) }), 'It reads after this turn.'),
+  // The approved figures, by their numbers
+  '74 the one that asked': shows(conversation([mine(), waits()], {}, { rows: { ...list(agent('main')), chosen: 't main' } }), 'It asked the question, in main', 'Change project'),
+  '75 which project': shows(conversation([waits()], { project: null, title: 'Colours of the new shop' }, { answers: choices(SHOP) }), 'Only you see it. Nothing is handed over yet.', 'no agent open'),
+  '76 another agent': shows(conversation([mine(), waits()], {}, { rows: list(agent('main', { state: 'working' }), agent('main', { terminal: 't2', name: 'Buttons and colours' })) }), 'Hand over to an agent of acme-shop', 'Is it about another project?'),
+  '77 a draft': shows(conversation([mine(), was()], { drafts: [draft()] }), 'Not sent yet', 'Read by your agent COORDINATOR, in main'),
+  '80 not read yet': shows(conversation([mine(), theirs({ waits: { by: 'COORDINATOR', place: 'main', note: 'It reads after this turn.' } })]), 'has not read it yet.', 'Hand over again'),
+  '82 of another project': shows(conversation([mine({ by: { agent: 'COORDINATOR', place: 'acme-billing \u00b7 main' } }), was('acme-billing \u00b7 main')]), 'in acme-billing \u00b7 main, sent by you'),
+  '83 nobody knows which': shows(conversation([mine({ by: null }), was()]), 'Sent by you \u00b7 answered'),
+  '85 a draft that begins one': shows(conversation([], { title: 'Dates in the invoice file', project: 'acme-billing', drafts: [draft({ reply: false })] }), 'acme-billing \u00b7 with Ben', 'Not sent yet'),
+  '86 no agent open': shows(conversation([mine(), waits()], {}, { rows: list() }), 'No agent of acme-shop is open.'),
+  '87 no other project': shows(conversation([mine(), waits()], {}, { rows: list(), answers: choices([]), press: ['Change project'] }), 'No other project is in Orca.', 'Keep acme-shop'),
+  '87 cut short': shows(conversation([mine(), waits()], {}, { rows: list(), answers: choices([choice('acme-billing', 1), choice('acme-docs', 1)], { cut: true }), press: ['Change project'] }), 'Some projects are not in this list.'),
+  '88 leaves when connected': shows(conversation([mine(), was()], { leaving: [LEAVES] }, { view: { online: false } }), 'you pressed Send at 10:51'),
+  '90 an agent has it': shows(conversation([was('acme-shop \u00b7 main')], { project: null, title: 'Colours of the new shop' }, { answers: choices(SHOP, { held: true }) }), 'can no longer read or answer it.'),
+  'conversation, two of one name': shows(conversation([waits()], { project: null }, { answers: choices([choice('acme-shop', 1, { folder: '~/work/first/acme-shop' }), choice('acme-shop', 0, { id: 'b', folder: '~/work/second/acme-shop' })]) }), '~/work/second/acme-shop'),
+  'conversation, everything at once': shows(conversation([mine({ press: 'd' }), waits({ hand: hand({ id: 'm2', from: P('Ben'), orphan: 'The message it answers is no longer kept.', failed: 'COORDINATOR in acme-shop \u00b7 main did not read it in 24 hours. Choose again.' }) })],
+    { leaving: [{ ...LEAVES, canCancel: false, stuck: 'The service does not take this message. If you stop and send it again, Ben may get it twice.' }], drafts: [draft({ why: 'Not sent. You reached 60 messages in one hour. You can send it again at 11:20.', canSend: false })] }, { rows: list(agent('main')) }), 'Stop trying', 'did not read it in 24 hours'),
   'conversation delete': shows(past([T, 'Delete for both']), 'Delete this message for both?'),
   'conversation delete, long': shows(past([T, 'Delete for both'], { text: LONG }), 'Scroll to the end to delete.', 'Delete this message for both?'),
   'conversation delete, not done': shows(past([T, 'Delete for both'], { view: { team: { ...TEAM, busy: true }, notices: [notice('pending', 'This message is not deleted yet. Ben still has it.' + KEEPS)] } }), 'This message is not deleted yet.', 'Delete this message for both?'),
@@ -219,7 +246,7 @@ export const FRAMES: Record<string, Frame> = {
   'inbox recipient left': inbox({ drafts: [draft({ canSend: false, why: 'Ben is no longer in the team, so this was not sent. Copy what you need, then discard it.' })] }),
   'inbox no room': inbox({ drafts: [draft({ why: 'Not sent. The service has no more room for your messages. Delete old ones that you wrote, then send it again.' })] }),
   'inbox edit, long runs': shows(inbox({ drafts: [draft()] }, { runs: 1, text: 'The total is' + ' '.repeat(30) + '12.', press: ['Edit'] }), 'They are shown whole here.'),
-  'inbox no agent open': shows(inbox({ toHand: [hand()] }, { rows: list() }), 'No agent is open on this computer.'),
+  'inbox no agent open': shows(inbox({ toHand: [hand()] }, { rows: list() }), 'No agent of acme-shop is open.'),
   'inbox long to hand over': shows(inbox({ toHand: [hand({ counts: counts(LONG) })] }, { text: LONG, rows: list(agent('acme-api')) }), 'Scroll to the end to hand over.'),
   'left out': { view: gone(LEFT_OUT) },
   'left out, invitations': { view: gone(LOST_INVITES) },
@@ -246,7 +273,7 @@ export const FRAMES: Record<string, Frame> = {
   'inbox hidden characters': shows(inbox({ drafts: [draft()] }, { press: ['Edit', 'Send'], answers: { 'cc.send': { ok: false, say: 'This text has hidden characters. They are now shown as codes. Read it again, then send.', marked: Q + ' [U+200B]' } } }), 'This text has hidden characters.'),
   'inbox full lists': inbox({ leaving: [{ id: 'l', to: P('Ben'), title: null, pressedAt: at(10, 42), canCancel: false, stuck: null }], waiting: [sent('1')], more: { drafts: 3, leaving: 12, toHand: 4, withAgents: 0, waiting: 60, today: 0 } }),
   'inbox orphan': inbox({ toHand: [hand({ orphan: 'The message it answers is no longer kept.' })] }, { rows: list(agent('acme-api')) }),
-  'inbox another coordinator': shows(inbox({ toHand: [hand()] }, { rows: { ...list(agent('acme-shop'), agent('acme-api')), chosen: 't acme-shop' }, press: ['Choose another coordinator'] }), 'acme-api'),
+  'inbox another coordinator': shows(inbox({ toHand: [hand()] }, { rows: { ...list(agent('acme-shop'), agent('acme-api')), chosen: 't acme-shop' }, press: ['Choose another agent of acme-shop'] }), 'acme-api'),
   'inbox set up inside': shows(inbox({ toHand: [hand()] }, { view: { setup: NOT_SET }, rows: list(agent('acme-api', { off: 'Your agents cannot read messages yet.' })), press: ['Set up'] }), 'Let your agents write to your team'),
   'inbox other Orca': inbox({ toHand: [hand()] }, { rows: list(agent('acme-api', { off: 'Another Orca on this computer already serves your agents.' })), view: { notices: [notice('other_orca', 'Another Orca on this computer already serves your agents. Hand messages over from there.')] } }),
   'inbox Windows': inbox({ toHand: [hand()] }, { view: { setup: { ...READY, state: 'unsupported', hand: false, ours: false, rule: null } }, rows: list(agent('acme-api', { off: 'Your agents cannot read messages yet.' })) }),
