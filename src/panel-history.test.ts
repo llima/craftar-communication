@@ -5,9 +5,9 @@ import type { Talk } from './requests'
 
 type Item = Talk['items'][number]
 const item = (o: Partial<Item> = {}): Item => ({
-  id: 'm1', mine: true, from: person('Ana'), at: '2026-01-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'del m1', ...o,
+  id: 'm1', mine: true, from: person('Ana'), at: '2026-01-24T10:42:00', counts: null, closed: null, read: null, canHand: false, press: 'del m1', state: 'sent', by: null, waits: null, hand: null, ...o,
 })
-const talk = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: 'one', person: person('Ben'), state: 'answered', more: false, say: null, items, ...o })
+const talk = (items: Item[], o: Partial<Talk> = {}): Talk => ({ title: 'one', person: person('Ben'), project: null, drafts: [], leaving: [], state: 'answered', more: false, say: null, items, ...o })
 let list: { items: unknown[]; before: number | null; say: string | null; here: boolean }
 let talks: (i: any) => Talk
 const nothing = { items: [], before: null, say: null, here: false }
@@ -97,7 +97,7 @@ test('a full page asks for more only near its end', async () => {
 
 test('one conversation: who wrote what, who read it, and handing over again', async () => {
   list = { ...nothing, items: [sent()] }
-  talks = () => talk([item(), item({ id: 'm2', mine: false, from: person('Ben'), at: '2026-01-24T10:44:00', read: 'COORDINATOR in acme-api', canHand: true, press: null })])
+  talks = () => talk([item(), item({ id: 'm2', mine: false, from: person('Ben'), at: '2026-01-24T10:44:00', read: { by: 'COORDINATOR', place: 'acme-api', at: '2026-01-24T10:45:00' }, canHand: true, press: null })])
   await w.tab('History')
   await w.click('one')
   assert.equal(w.words(), 'Back to HistoryoneansweredWith BenYou24 Jan, 10:42AskDelete for bothBen24 Jan, 10:44FineRead by COORDINATOR in acme-apiHand over again')

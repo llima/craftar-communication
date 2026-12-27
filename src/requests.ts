@@ -5,6 +5,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { checkText } from '../protocol/index'
 import { Stopped, type Act } from './changes'
 import { offReason, type Row } from './coordinators'
+import type { Delivery } from './deliveries'
 import { WhichOwner } from './entering'
 import { handOver } from './hand-over'
 import type { Item } from './mail'
@@ -12,8 +13,9 @@ import type { Plugin } from './plugin'
 import { NOTICE, SAY, why, type During } from './sentences'
 import { addresses, markCharacters, shown } from './shown-text'
 import {
-  LIST, TOLD, called, changeView, countsOf, gonePress, limitOf, proofId, proofs, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type ChangeView, type Counts, type Press, type FoundView, type SentState, type View, type Who,
+  LIST, TOLD, called, changeView, conversationOf, countsOf, draftView, draftsOf, handView, leavingView, placeIn, gonePress, limitOf, proofId, proofs, makeView, names, needsName, noticesOf, pressOf, sendPress, setupPress, shownOr, stateOf, type ChangeView, type Counts, type DraftView, type HandView, type LeavingView, type Press, type FoundView, type SentState, type View, type Who,
 } from './view'
+import { talkRows } from './view-projects'
 
 /** `say`: `null` when nothing names what failed. `marked`: the field's text with its hidden characters as codes. `owners`: more than one could be who
  * comes back, and the person says which. */
@@ -28,9 +30,20 @@ export type Choice = { id: string; name: string; folder: string | null; agents: 
 export type Choices = { projects: Choice[]; now: { name: string } | null; held: boolean; cut: boolean }
 /** `project`: the name of the conversation's. With none there are no rows. */
 export type Rows = { project: string | null; rows: RowView[]; chosen: string | null; gone: string | null; cut: boolean }
+/** `project`: its name. */
 export type Talk = {
-  title: string | null; person: Who | null; state: SentState; more: boolean; say: string | null
-  items: { id: string; mine: boolean; from: Who; at: string; counts: Counts | null; closed: string | null; read: string | null; canHand: boolean; press: Press | null }[]
+  title: string | null; person: Who | null; project: string | null; state: SentState; more: boolean; say: string | null
+  items: {
+    id: string; mine: boolean; from: Who; at: string; counts: Counts | null; closed: string | null; canHand: boolean; press: Press | null; state: SentState
+    /** Who wrote one of this person's, and where: only in another project than the conversation's */
+    by: { agent: string; place: string | null } | null
+    read: { by: string; place: string; at: string } | null
+    /** An agent has it and did not read it yet. `note`: Orca's reason. */
+    waits: { by: string; place: string; note: string | null } | null
+    /** It waits to be handed over */
+    hand: HandView | null
+  }[]
+  drafts: DraftView[]; leaving: LeavingView[]
 }
 export type { ChangeView } from './view'
 
@@ -74,7 +87,7 @@ const whoOf = (people: { id: string; name: string }[]): Who[] => {
 }
 
 /** What only reads waits for the storage to open: a press made before it is refused, and made again by the person */
-const READS = new Set(['cc.text', 'cc.rows', 'cc.gone', 'cc.history', 'cc.conversation', 'cc.preview', 'cc.changes', 'cc.projects'])
+const READS = new Set(['cc.text', 'cc.rows', 'cc.gone', 'cc.history', 'cc.conversation', 'cc.preview', 'cc.changes', 'cc.projects', 'cc.talks'])
 
 export class Requests {
   private readonly p: Plugin
@@ -101,6 +114,7 @@ export class Requests {
       'cc.hand': (i) => this.hand(read(i, { message: 'string', terminal: 'string', press: 'string' })),
       'cc.projects': (i) => this.projects(read(i, { conversation: 'string' })),
       'cc.project': (i) => this.project(read(i, { conversation: 'string', project: 'string', press: 'string' })),
+      'cc.talks': (i) => talkRows(this.p, read(i, { project: 'string?' }).project),
       'cc.gone': (i) => this.gone(read(i, { rows: 'string' })),
       'cc.history': (i) => this.history(read(i, { words: 'string', before: 'number?' })),
       'cc.conversation': (i) => this.conversation(read(i, { id: 'string', count: 'number', older: 'number' })),
@@ -321,17 +335,33 @@ export class Requests {
       all = this.p.mail.conversation(id)
     }
     const items = all.slice(Math.max(0, all.length - count))
-    const who = names(this.p.team.state())
+    const { deliveries, mail, outbox, talks, team } = this.p
+    const state = team.state()
+    const who = names(state)
     const last = all.at(-1)
+    // One that begins a conversation is read by its own id
+    const drafts = draftsOf(this.p).filter((d) => (conversationOf(this.p, d) ?? d.id) === id)
+    const leaving = outbox.waiting().filter((l) => l.conversation === id)
+    const project = talks.project(id) ?? (all.length ? null : drafts.find((d) => d.id === id)?.origin.workspace?.project ?? null)
+    const open = new Set(mail.toHand().map((i) => i.id))
+    const other = last ? (last.mine ? last.to : last.from) : (drafts[0] ?? leaving[0])?.to
     return {
-      title: shownOr(await this.p.mail.title(id)), person: last ? who(last.mine ? last.to : last.from) : null, more: all.length > items.length || more, say,
+      title: shownOr((await mail.title(id)) ?? drafts.find((d) => d.title !== null)?.title ?? null), person: other === undefined ? null : who(other), project: project && shown(this.p.listed().find((x) => x.id === project.id)?.name ?? project.name),
+      more: all.length > items.length || more, say,
       state: last ? this.stateIn(last) : 'received',
+      drafts: await Promise.all(drafts.map((d) => draftView(this.p, state, who, d))), leaving: await Promise.all(leaving.map((l) => leavingView(this.p, who, l))),
       items: await Promise.all(items.map(async (i) => {
         const c = await this.p.mail.content(i.id)
-        const d = i.mine ? null : this.p.deliveries.of(i.id)
+        const d = i.mine ? null : deliveries.of(i.id)
+        const waits = i.mine ? null : deliveries.waiting(i.id)
+        const w = i.mine ? talks.writer(i.id, id) : null
+        const at = (d: Delivery) => ({ by: shown(d.tab), place: placeIn(project?.id, { project: d.project, alone: d.place, whole: d.where }) })
         return {
           id: i.id, mine: i.mine, from: who(i.from), at: i.at, counts: c && countsOf(c.text), canHand: !i.mine && c !== null, closed: c ? null : NOTICE.no_key,
-          read: d && d.readAt !== null ? `${shown(d.tab)} in ${shown(d.where)}` : null, press: i.mine ? this.deletePress(i) : null,
+          press: i.mine ? this.deletePress(i) : null, state: stateOf(i),
+          by: w && w.tab !== null ? { agent: shown(w.tab), place: project && w.project === project.id ? null : shownOr(w.where || null) } : null,
+          read: d && d.readAt !== null ? { ...at(d), at: new Date(d.readAt).toISOString() } : null,
+          waits: waits && { ...at(waits), note: shownOr(waits.reason) }, hand: open.has(i.id) ? await handView(this.p, state, who, i) : null,
         }
       })),
     }

@@ -283,11 +283,15 @@ test('after an id conflict nothing is sent again, also after a restart, and it i
   p.time.connected = true
   s.message(await write(t, ana, ben.person, { id: d.id }))
   await p.outbox.run()
+  // The time of its press, not of each reading
+  const { at } = p.outbox.back()[0].draft
+  p.time.ms += 60_000
   for (let i = 0, x = p; i < 2; i++, x = await p.again()) {
     await x.outbox.restart()
     await x.resume()
     await x.outbox.run()
     assert.equal(s.count('send'), 1)
+    assert.equal(x.outbox.back()[0].draft.at, at)
     assert.deepEqual(x.outbox.back().map((b) => [b.draft.id, b.draft.text, b.why]), [[d.id, 'Hi', 'unconfirmed']])
     assert.deepEqual([x.outbox.waiting(), x.drafts.all(), await x.outbox.cancel(d.id)], [[], [], false])
   }

@@ -250,7 +250,7 @@ function message(ui: Ui, o: Open, i: Talk['items'][number]): Node_ {
   return h('div', { class: i.mine ? 'card me' : 'card', key: i.id },
     h('div', { class: 't' }, h('b', {}, i.mine ? 'You' : who(i.from)), h('span', { class: 'm' }, `${day(i.at)}, ${hour(i.at)}`)),
     i.closed !== null ? note(i.closed) : textOf(i.id),
-    i.read !== null && quiet(`Read by ${i.read}`),
+    i.read !== null && quiet(`Read by ${i.read.by} in ${i.read.place}`),
     inTeam && i.press !== null && turn('Delete for both', () => { o.deleting = i.id; ui.redraw() }, 'lk'),
     ui.said(at),
     ...(o.handing === i.id ? agents(ui, i.id, at, () => { o.handing = null; ui.redraw() })

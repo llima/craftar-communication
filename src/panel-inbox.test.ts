@@ -16,7 +16,7 @@ const empty: Inbox = { drafts: [], leaving: [], toHand: [], withAgents: [], wait
 const RULE = 'Bash(/home/ana/.local/share/craftar/communication/craftar-message read *)'
 const ready: SetupView = { state: 'ready', hand: true, ours: true, node: '/usr/bin/node', folders: ['~/a', '~/b'], notes: [], rule: RULE, card: null, press: 'set' }
 const draft = (o: Partial<DraftView> = {}): DraftView => ({
-  id: 'd1', to: person('Ben'), reply: false, title: TITLE, by: 'COORDINATOR in acme-shop', counts: counts(), why: null, canSend: true, until: null, ...o,
+  id: 'd1', to: person('Ben'), reply: false, title: TITLE, by: 'COORDINATOR in acme-shop', counts: counts(), why: null, canSend: true, until: null, agent: 'COORDINATOR', place: 'main', at: today(10, 44), ...o,
 })
 const incoming = (o: Partial<HandView> = {}): HandView => ({
   id: 'm1', from: person('Ana'), title: TITLE, at: today(10, 42), counts: counts(), closed: null, orphan: null, alike: null, reply: false, failed: null, ...o,
@@ -32,7 +32,7 @@ let clock = 10_000
 setClockForTests(() => clock)
 const page = fakePage()
 const { body } = page
-let view: View = { screen: 'loading', teamName: null, count: 0, online: false, say: null, notices: [], enter: null, inbox: null, team: null, gone: null, setup: ready }
+let view: View = { screen: 'loading', teamName: null, count: 0, online: false, say: null, notices: [], enter: null, inbox: null, projects: null, team: null, gone: null, setup: ready }
 let texts: Record<string, string> = {}
 let rows: Record<string, Rows> = {}
 let asked: [string, any][] = []
@@ -56,7 +56,7 @@ const settle = () => new Promise((r) => setTimeout(r, 4))
 async function show(i: Partial<Inbox>, o: Partial<View> = {}) {
   const inbox = { ...empty, ...i }
   view = {
-    screen: 'team', teamName: 'acme', count: inbox.drafts.length + inbox.toHand.length, online: true, say: null, notices: [], enter: null, inbox, team: null, gone: null, setup: ready, ...o,
+    screen: 'team', teamName: 'acme', count: inbox.drafts.length + inbox.toHand.length, online: true, say: null, notices: [], enter: null, inbox, projects: null, team: null, gone: null, setup: ready, ...o,
   }
   posted.get('cc.changed')?.()
   await settle()

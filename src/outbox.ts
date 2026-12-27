@@ -260,7 +260,7 @@ export class Outbox {
       return draft && (!this.table.get(id) || this.over.has(id)) ? [{ draft, why, code, until }] : []
     })
     const rows = this.inOrder().filter((l) => (l.unconfirmed && !this.ended(l)) || this.isLost(l))
-    return [...drafts, ...rows.map((l) => ({ draft: { ...this.draftOf(l), id: l.id }, ...(l.lost ? this.said(l.id) : UNCONFIRMED) }))]
+    return [...drafts, ...rows.map((l) => ({ draft: { ...this.draftOf(l), id: l.id, at: l.pressedAt }, ...(l.lost ? this.said(l.id) : UNCONFIRMED) }))]
   }
 
   /** Why one that the service lost is still here: its last press may have been refused */

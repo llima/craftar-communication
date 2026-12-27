@@ -41,7 +41,7 @@ export const w = {
   of: (name: string) => w.asked.filter(([n]) => n === name).map(([, i]) => i),
   async show(team: Partial<TeamView> = {}, o: Partial<View> = {}) {
     w.view = {
-      screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, inbox: EMPTY, team: { ...TEAM, ...team }, gone: null, setup: READY, ...o,
+      screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, inbox: EMPTY, projects: null, team: { ...TEAM, ...team }, gone: null, setup: READY, ...o,
     }
     await w.read()
     clock += WAIT

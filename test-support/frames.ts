@@ -45,7 +45,7 @@ const P = (name: string, short: string | null = null): Who => ({ id: name, name,
 const counts = (text = Q): Counts => ({ lines: text.split('\n').length, characters: [...text].length, bytes: text.length })
 const none = { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 }
 
-const draft = (o: Partial<DraftView> = {}): DraftView => ({ id: 'd1', to: P('Ben'), reply: false, title: T, by: 'COORDINATOR in acme-shop \u00b7 main', counts: counts(), why: null, canSend: true, until: null, ...o })
+const draft = (o: Partial<DraftView> = {}): DraftView => ({ id: 'd1', to: P('Ben'), reply: false, title: T, by: 'COORDINATOR in acme-shop \u00b7 main', counts: counts(), why: null, canSend: true, until: null, agent: 'COORDINATOR', place: 'main', at: at(10, 44), ...o })
 const hand = (o: Partial<HandView> = {}): HandView => ({ id: 'm1', from: P('Ana'), title: T, at: at(10, 42), counts: counts(), closed: null, orphan: null, alike: null, reply: false, failed: null, ...o })
 const agent = (where: string, o: Partial<RowView> = {}): RowView => ({ terminal: 't ' + where + (o.state ?? ''), name: 'COORDINATOR', where, state: 'idle', since: null, coordinator: true, off: null, press: 'p', ...o })
 const list = (...rows: RowView[]): Rows => ({ project: 'acme-shop', rows, chosen: null, gone: null, cut: false })
@@ -75,8 +75,8 @@ const FOUND: NonNullable<Frame['history']> = {
   ],
   before: null, say: null,
 }
-const item = (o: Partial<Talk['items'][number]> = {}): Talk['items'][number] => ({ id: 'm1', mine: true, from: P('Ana'), at: day(12, 24), counts: counts(), closed: null, read: null, canHand: false, press: 'd', ...o })
-const TALK: Talk = { title: T, person: P('Ben'), state: 'answered', more: false, say: null, items: [item(), item({ id: 'm2', mine: false, from: P('Ben'), at: day(12, 24, 11), read: 'COORDINATOR in acme-shop \u00b7 main', canHand: true, press: null })] }
+const item = (o: Partial<Talk['items'][number]> = {}): Talk['items'][number] => ({ id: 'm1', mine: true, from: P('Ana'), at: day(12, 24), counts: counts(), closed: null, read: null, canHand: false, press: 'd', state: 'answered', by: null, waits: null, hand: null, ...o })
+const TALK: Talk = { title: T, person: P('Ben'), project: 'acme-shop', drafts: [], leaving: [], state: 'answered', more: false, say: null, items: [item(), item({ id: 'm2', mine: false, from: P('Ben'), at: day(12, 24, 11), read: { by: 'COORDINATOR', place: 'acme-shop \u00b7 main', at: day(12, 24, 11) }, canHand: true, press: null })] }
 
 /** With what only that frame has */
 const shows = (f: Frame, ...has: string[]): Frame => ({ ...f, has })
@@ -237,7 +237,7 @@ export const FRAMES: Record<string, Frame> = {
   }, { text: BAD, rows: { ...list(agent(BAD, { name: BAD, off: BAD })), gone: BAD }, view: { teamName: BAD, notices: [notice('refused', BAD, { title: BAD, more: BAD })], setup: { ...READY, card: 'setup', folders: [BAD], node: BAD, notes: [{ path: BAD, why: BAD, folder: true }] } } }),
   'markup history': shows(past([], { history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null } }), '<b>x</b>'),
   'markup which owner': shows({ view: enter(), type: ['EXAMPLE-RECOVER-0000', 'EXAMPLE-RECOVERY'], after: ['Recover'], answers: { 'cc.enter': { ok: false, say: null, marked: null, owners: { team: BAD, people: [bad, P('Ana')] } } } }, '<b>x</b>', 'This is me'),
-  'markup conversation': shows(past([BAD], { text: BAD, history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null }, talk: { ...TALK, title: BAD, person: bad, say: BAD, items: [item({ mine: false, from: bad, read: BAD, closed: BAD }), item({ id: 'm2' })] } }), '<b>x</b>', 'Back to History'),
+  'markup conversation': shows(past([BAD], { text: BAD, history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null }, talk: { ...TALK, title: BAD, person: bad, say: BAD, items: [item({ mine: false, from: bad, read: { by: BAD, place: BAD, at: day(12, 24, 11) }, closed: BAD }), item({ id: 'm2' })] } }), '<b>x</b>', 'Back to History'),
   'markup team': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)], pending: BAD })], computers: [{ ...computer('a1', BAD), here: true }], invites: [invite({ person: bad, kind: 'machine', code: BAD, until: hours(0.1) })] }, [], { changes: [{ seq: 1, at: day(12, 24), type: 'x', text: BAD, by: BAD }], view: { teamName: BAD } }), '<b>x</b>', 'Your agents'),
   'markup left': { view: { ...gone({ by: BAD }), teamName: BAD } },
 

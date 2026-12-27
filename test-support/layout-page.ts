@@ -18,7 +18,7 @@ document.addEventListener('securitypolicyviolation', (e) => fault(`refused by th
 
 root.className = q.get('theme') as string
 let view = {
-  screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, gone: null, setup: READY,
+  screen: 'team', teamName: 'acme', count: 0, online: true, say: null, notices: [], enter: null, gone: null, projects: null, setup: READY,
   inbox: { drafts: [], leaving: [], toHand: [], withAgents: [], waiting: [], today: [], more: { drafts: 0, leaving: 0, toHand: 0, withAgents: 0, waiting: 0, today: 0 } },
   team: null as unknown, ...f.view,
 }
