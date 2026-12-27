@@ -61,7 +61,8 @@ type File = { path: string; bytes: Buffer; sha256: string; mode: number }
 type Read = { look: Look; blocked: boolean; record: Recorded | null; missing: string[] }
 
 const BARE = /^[A-Za-z0-9/._-]+$/
-const QUOTED = /^(?:[A-Za-z0-9/._ -]|(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{M}])+$/u
+// No letter in the first set: one that both sides took doubled the time of a refusal with each letter
+const QUOTED = /^(?:[0-9/._ -]|(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{M}])+$/u
 const KEPT = 60_000
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')

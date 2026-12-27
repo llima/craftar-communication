@@ -194,6 +194,14 @@ test('each reason: nothing is written, nothing is recorded, and what was there s
   }
 })
 
+test('a long home with a letter that is not taken is told at once', async (t) => {
+  const w = place(t, `${'a'.repeat(24)}$b`)
+  const { user } = process.cpuUsage()
+  const { notes } = await w.make().look()
+  assert.ok(notes.some((n) => n.why === 'letters'))
+  assert.ok(process.cpuUsage().user - user < 500_000, 'the time does not double with each letter')
+})
+
 test('the longest path a socket can have', async (t) => {
   const w = place(t, 'x')
   const room = 107 - Buffer.byteLength(join(w.home, BASE, 'run/worker.sock'))
