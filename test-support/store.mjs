@@ -46,7 +46,7 @@ let bad = false
 /** Chrome may take it before all of it is painted: the same picture twice, and then it counts */
 async function same(path, size, file) {
   let last = null
-  for (let n = 0; n < 6; n++) {
+  for (let n = 0; n < 20; n++) {
     const found = await browser.shot(path, size, 2, file)
     if (found === null || Object.keys(found).length > 0) return found
     const now = readFileSync(file)
