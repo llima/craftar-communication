@@ -146,10 +146,11 @@ function slowDisk() {
 
 async function onSlowDisk(read: () => Promise<void> = async () => {}) {
   const disk = slowDisk()
-  const on = new Deliveries(disk.table, () => 0, async () => HERE, read)
+  const live = { now: HERE as Live }
+  const on = new Deliveries(disk.table, () => 0, async () => live.now, read)
   const made = on.make(row)
   await disk.end()
-  return { ...disk, on, d: await made }
+  return { ...disk, on, live, d: await made }
 }
 
 test('another project is chosen while a reading is written: not printed, and it is not read. Once the inbox was told, it is', async () => {
@@ -255,6 +256,51 @@ test('the inbox could not be told, so nothing was printed: a cancel leaves it un
     if (when === 'after') await move()
     assert.deepEqual([data.get(d.id)?.readAt, data.get(d.id)?.cancelled], [null, 'moved'], when)
   }
+})
+
+test('two readers, and another project is chosen while one of them fails: the other printed it, so it was read', async () => {
+  for (const when of ['before', 'after'] as const) {
+    const told: { ok(): void; fail(): void }[] = []
+    const { on, d, data, end } = await onSlowDisk(() => new Promise((ok, fail) => told.push({ ok, fail: () => fail(new Error('inbox')) })))
+    const both = [on.opened(d.id), on.opened(d.id)].map((p) => p.catch(() => 'failed'))
+    await end()
+    const move = async () => { const m = on.move('c1', ['m1']); await end(); await m }
+    if (when === 'before') await move()
+    told[0].fail()
+    await end()
+    if (when === 'after') await move()
+    told[1].ok()
+    await end()
+    assert.deepEqual([await Promise.all(both), data.get(d.id)?.readAt, data.get(d.id)?.cancelled], [['failed', true], 0, 'moved'], when)
+  }
+})
+
+test('closed, or handed to another agent, while the inbox is told: the reading came first, so it is printed', async () => {
+  for (const act of ['closed', 'replaced', 'forgotten'] as const) {
+    const told: { ok?: () => void } = {}
+    const { on, d, data, live, end } = await onSlowDisk(() => new Promise((ok) => { told.ok = ok }))
+    const opening = on.opened(d.id)
+    await end()
+    live.now = { answered: true, open: false, agent: null, session: null }
+    const other: Promise<unknown> = act === 'closed' ? on.sweep() : act === 'replaced' ? on.make({ ...row, terminal: 't2' }) : on.forget('m1')
+    await end()
+    await other
+    told.ok!()
+    assert.equal(await opening, act !== 'forgotten', act)
+    assert.deepEqual([data.get(d.id)?.readAt, data.get(d.id)?.cancelled], act === 'forgotten' ? [undefined, undefined] : [0, act])
+  }
+})
+
+test('one that was marked and not printed is not answered, and it says that a sweep is due', async () => {
+  let fail = true
+  const { on, d, end } = await onSlowDisk(async () => { if (fail) throw new Error('inbox') })
+  const first = on.opened(d.id).catch(() => 'failed')
+  await end()
+  assert.deepEqual([await first, on.marked(), await on.use(d.id, d.terminal, 'reply')], ['failed', true, 'read_first'])
+  fail = false
+  assert.equal(await on.opened(d.id), true)
+  assert.equal(on.marked(), false)
+  assert.notEqual(await on.use(d.id, d.terminal, 'reply'), 'read_first')
 })
 
 test('of two readers one is told and the other is not: it was read', async () => {

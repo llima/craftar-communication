@@ -492,9 +492,15 @@ export class Mail {
     await this.unpin(id)
   }
 
-  /** An agent read it. It may be told twice. */
-  handed(id: string): Promise<void> {
-    return this.unpin(id)
+  /** An agent read it. It may be told twice. One that was handed to another agent meanwhile waits for that one, and stays. */
+  async handed(id: string): Promise<void> {
+    if (this.deliveries.of(id)?.readAt !== null) await this.unpin(id)
+  }
+
+  /** It waits for an agent once more, so it does not leave to make room. With no room, it is as it was. */
+  async stay(id: string): Promise<void> {
+    const k = this.local(id)
+    if (k && !this.store.messages.pinned(id)) await this.store.messages.put(k, true)
   }
 
   /** Before it is handed over again: it stays until it is read. `false`: it is not held, or there is no room. */

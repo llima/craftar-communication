@@ -1772,3 +1772,43 @@ test('an answer: its agent is chosen only among those of the project, and is gon
   w.orca.spaces = []
   assert.deepEqual((await said()).slice(1, 3), [null, 'acme-shop \u00b7 main'])
 })
+
+test('handed to another agent while the first ends its reading: it still waits for the second, and does not leave the disk', async () => {
+  for (const when of ['before', 'after'] as const) {
+    const a = await acme()
+    const w = await shops(a, [SHOP, BILLING])
+    const m = await came(a, w)
+    await chooses(w, m.conversation, 'p:a')
+    assert.deepEqual(await handTo(w, m.id, 'term_1', (await rowsOf(w, m.id)).rows[0].press), { ok: true })
+    const { deliveries, mail, store } = w.plugin
+    const first = deliveries.of(m.id)!
+    await store.table<object>('deliveries').put(first.id, { ...first, readAt: w.plugin.now() })
+    // Its reading is told only now, at the start of the next hand over or once that one is stored
+    const make = deliveries.make.bind(deliveries) as any
+    deliveries.make = (async (...x: unknown[]) => {
+      if (when === 'before') await mail.handed(m.id)
+      const made = await make(...x)
+      if (when === 'after') await mail.handed(m.id)
+      return made
+    }) as any
+    const row = (await rowsOf(w, m.id)).rows[0]
+    assert.deepEqual(await handTo(w, m.id, row.terminal, row.press), { ok: true })
+    assert.deepEqual([deliveries.of(m.id)!.id === first.id, store.messages.pinned(m.id)], [false, true], when)
+    await mail.handed(m.id)
+    assert.equal(store.messages.pinned(m.id), true)
+  }
+})
+
+test('one that was marked and not printed plans the sweep that takes its mark off', async () => {
+  const a = await acme()
+  const w = await shops(a, [SHOP, BILLING])
+  const planned = async () => {
+    w.timers = w.timers.filter((t) => t.ms !== 30_000)
+    ;(w.plugin as any).touch()
+    await quiet()
+    return w.timers.some((t) => t.ms === 30_000)
+  }
+  assert.equal(await planned(), false)
+  w.plugin.deliveries.marked = () => true
+  assert.equal(await planned(), true)
+})

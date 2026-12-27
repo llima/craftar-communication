@@ -629,7 +629,7 @@ export class Plugin {
       })
     }
     const unread = this.store.table<Delivery>('deliveries').all().some((d) => d.readAt === null && d.cancelled === null)
-    if (unread) this.once('sweep', SWEEP, () => void this.quietly(() => this.deliveries.sweep()).then(() => this.touch()))
+    if (unread || this.deliveries.marked()) this.once('sweep', SWEEP, () => void this.quietly(() => this.deliveries.sweep()).then(() => this.touch()))
   }
 
   /** The storage tells of every change that lasts */
