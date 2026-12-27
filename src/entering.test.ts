@@ -1156,6 +1156,8 @@ test('a creation told to wait keeps its time through a restart', async () => {
   await c.run(1)
   for (let n = 0; n < 400 && !c.store.blob<any>('pending').get()?.wait; n++) await new Promise((r) => setTimeout(r, 2))
   assert.equal(posts, 2)
+  // It is seen before the disk has it: this one ends after every earlier write
+  await c.store.table('drafts').remove('none')
   const d = await c.again()
   await d.entering.resume()
   for (let n = 0; n < 400 && d.waits.length === 0; n++) await new Promise((r) => setTimeout(r, 2))
