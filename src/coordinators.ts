@@ -77,21 +77,19 @@ type Workspace = { id: string; name: string; alone: string; project: Project }
 export type Listed = Project & { folder: string; agents: number }
 type Named = { id: string; name: string; project?: string | null; projectId?: string | null; path: string }
 
-/** "acme-shop \u00b7 main": the project by its name in Orca's sidebar, or the folder when Orca names none. The same name is said once. */
-function placeName(w: Named): string {
-  const name = w.name.trim()
-  const project = w.project?.trim() || basename(w.path).trim()
-  return [...new Set([project, name])].filter((x) => x !== '').join(' \u00b7 ')
-}
+/** By its name in Orca's sidebar, or the folder when Orca names none */
+const projectName = (w: Named): string => cutName(w.project?.trim() || basename(w.path).trim())
+
+/** "acme-shop \u00b7 main". The same name is said once. */
+const placeName = (w: Named): string => [...new Set([projectName(w), w.name.trim()])].filter((x) => x !== '').join(' \u00b7 ')
 
 /** One with no id of a project is a project of its own: two projects may have one name, and an agent of another is never offered */
-const projectOf = (w: Named): Project =>
-  ({ id: w.projectId ? `p:${w.projectId}` : `w:${w.id}`, name: cutName(w.project?.trim() || basename(w.path).trim() || w.name.trim()) })
+const projectOf = (w: Named): Project => ({ id: w.projectId?.trim() ? `p:${w.projectId}` : `w:${w.id}`, name: projectName(w) || cutName(w.name.trim()) })
 
 async function localWorkspaces(host: Host, here: (path: string) => boolean): Promise<{ all: { workspace: Workspace; path: string }[]; cut: boolean }> {
   const { workspaces, truncated } = await patient(() => host.call('workspace.list'))
   const local = workspaces.filter((w) => w.hostId === 'local' || (w.hostId === null && here(w.path)))
-  return { all: local.map((w) => ({ workspace: { id: w.id, name: placeName(w), alone: w.name, project: projectOf(w) }, path: w.path })), cut: truncated }
+  return { all: local.map((w) => ({ workspace: { id: w.id, name: placeName(w), alone: w.name.trim() || projectName(w), project: projectOf(w) }, path: w.path })), cut: truncated }
 }
 
 function projectsIn(all: { workspace: Workspace; path: string }[], rows: Row[]): Listed[] {

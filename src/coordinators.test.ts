@@ -233,12 +233,14 @@ test('a project is known by the id that Orca gives it, never by its name', async
 })
 
 test('a workspace with no project id is a project of its own, and nothing is joined by a name or by an id of the other kind', async () => {
-  const spaces = [shop('1', undefined), shop('2', null), shop('3', ''), shop('4', '1'), shop('5', null, { kind: 'folder', name: 'whole', project: null })]
+  const spaces = [shop('1', undefined), shop('2', null), shop('3', ''), shop('4', '1'), shop('5', null, { kind: 'folder', name: 'whole', project: null }), shop('6', ' ')]
   const { rows, projects } = await listRows(orca(spaces).host, [], HERE)
   assert.deepEqual(rows.map((r) => r.workspace.project), [
-    { id: 'w:1', name: 'shop' }, { id: 'w:2', name: 'shop' }, { id: 'w:3', name: 'shop' }, { id: 'p:1', name: 'shop' }, { id: 'w:5', name: 'shop' },
+    { id: 'w:1', name: 'shop' }, { id: 'w:2', name: 'shop' }, { id: 'w:3', name: 'shop' }, { id: 'p:1', name: 'shop' }, { id: 'w:5', name: 'shop' }, { id: 'w:6', name: 'shop' },
   ])
-  assert.deepEqual(projects.map((p) => p.agents), [1, 1, 1, 1, 1])
+  assert.deepEqual(projects.map((p) => p.agents), [1, 1, 1, 1, 1, 1])
+  // A workspace with no name of its own is called as its project
+  assert.equal((await listRows(orca([shop('1', 'a', { name: ' ' })]).host, [], HERE)).rows[0].workspace.alone, 'shop')
   // By the folder where Orca names no project, by the workspace where there is neither, and never too long
   const named = [shop('1', 'a', { project: '  ' }), shop('2', 'b', { project: null, path: '/', name: 'main' }), shop('3', 'c', { project: '\u{1F600}'.repeat(300) })]
   assert.deepEqual((await listProjects(orca(named).host, HERE))!.projects.map((p) => p.name), ['shop', 'main', '\u{1F600}'.repeat(200)])
@@ -249,6 +251,8 @@ test('the projects alone: no terminal is asked about, none of another host, and 
   assert.deepEqual(await listProjects(o.host, HERE), { projects: [{ id: 'p:a', name: 'shop', folder: '/home/ana/1/shop', agents: 0 }], cut: false })
   assert.deepEqual(o.calls, ['workspace.list'])
   assert.equal(await listProjects(orca([], { fail: () => new Error('MARKER') }).host, HERE), null)
+  assert.equal(await listProjects(orca([], { fail: () => new Promise(() => {}) }).host, HERE, 50), null, 'nor when it says nothing')
+  assert.equal((await listProjects(orca([shop('1', 'a')], { cut: true }).host, HERE))!.cut, true)
   assert.deepEqual((await listRows(orca([shop('2', 'b', { hostId: 'ssh:acme' })]).host, [], HERE)).projects, [])
 })
 
