@@ -602,6 +602,11 @@ export class Mail {
       // Before they go, each record once and not once for each message
       await this.talks.sweep((id, at) => this.over(id, at), (c) => here.get(c) ?? []).catch((e) => failed.push(e))
       for (const { id } of old) await this.erase(id).catch((e) => failed.push(e))
+      // What the disk refused at a press or at a reading: it stays while its newest delivery is unread, and not after it was read
+      for (const k of this.store.messages.newest()) {
+        const d = k.from === this.team.me().person || this.isAside(k.id) ? null : this.deliveries.of(k.id)
+        if (d) await (d.readAt === null ? this.stay(k.id) : this.unpin(k.id)).catch((e) => failed.push(e))
+      }
       const aside = this.store.table<string>('aside')
       for (const id of aside.all()) if (!this.local(id)) await aside.remove(id).catch((e) => failed.push(e))
       const floor = day(now) - this.window()

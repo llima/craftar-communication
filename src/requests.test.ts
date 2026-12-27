@@ -951,6 +951,58 @@ for (const how of ['first', 'after it was set aside', 'after it was read'] as co
   })
 }
 
+test('the disk refuses to keep one that is being read by the agent before: it was handed over, and stays from the next sweep on', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  const m = await sends(a, w, { title: 'q', text: 'which?' })
+  await until(() => w.plugin.mail.toHand().some((x) => x.id === m.id))
+  await chooses(w, m.conversation)
+  const { rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
+  const { mail, deliveries, store: { messages } } = w.plugin
+  const { put } = messages
+  const { make } = deliveries
+  // The agent before ends its reading after the hold, and from there on the disk takes no message
+  deliveries.make = (async (...x: Parameters<typeof make>) => {
+    const d = await make.apply(deliveries, x)
+    await messages.unpin(m.id)
+    messages.put = async () => { throw new Error('no') }
+    return d
+  }) as typeof make
+  assert.deepEqual(await asks(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press }), { ok: true })
+  assert.deepEqual([sentTo(w).length, messages.pinned(m.id)], [1, false])
+  await assert.rejects(mail.sweep())
+  messages.put = put
+  await mail.sweep()
+  assert.equal(messages.pinned(m.id), true)
+  // Set aside, it is the person's word that holds
+  await mail.aside(m.id)
+  await mail.sweep()
+  assert.equal(messages.pinned(m.id), false)
+})
+
+test('one read by its agent, whose next hand over the disk refused, does not stay for good', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  const m = await sends(a, w, { title: 'q', text: 'which?' })
+  await until(() => w.plugin.mail.toHand().some((x) => x.id === m.id))
+  await chooses(w, m.conversation)
+  const { mail, deliveries, store: { messages } } = w.plugin
+  const hand = async () => {
+    const { rows } = await asks<Rows>(w, 'cc.rows', { message: m.id })
+    return asks<Did>(w, 'cc.hand', { message: m.id, terminal: 'term_1', press: rows[0].press })
+  }
+  assert.deepEqual(await hand(), { ok: true })
+  assert.equal(await deliveries.opened(deliveries.waiting(m.id)!.id), true)
+  const { make } = deliveries
+  deliveries.make = (async () => { throw new Error('no') }) as typeof make
+  assert.equal((await hand()).ok, false)
+  assert.equal(messages.pinned(m.id), true)
+  await mail.sweep()
+  assert.equal(messages.pinned(m.id), false)
+})
+
 test('handed over again with no room for it: nothing goes to the agent, and it is said', async () => {
   const a = await acme()
   const w = await member(a)

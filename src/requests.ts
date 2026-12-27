@@ -255,8 +255,8 @@ export class Requests {
       const handed = await handOver({
         message, conversation, title, row, deliveries, program: this.p.setup.program(), there, send: (f) => this.p.run(f),
       })
-      // The agent that had it may have ended its reading in between, and then it stayed no more
-      if (deliveries.of(message)?.readAt === null && mail.item(message) !== null) await mail.stay(message)
+      // The agent that had it may have ended its reading in between, and then it stayed no more. Orca was told: when the disk refuses, the sweep does it
+      if (deliveries.of(message)?.readAt === null && mail.item(message) !== null) await mail.stay(message).catch(() => {})
       return handed.state === 'waiting' ? DONE : no(handed.reason === null ? SAY.changed : shown(handed.reason))
     })
   }
