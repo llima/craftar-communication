@@ -397,6 +397,12 @@ export class Mail {
     return (first && (await this.content(first.id))?.title) ?? null
   }
 
+  /** The title that is shown with message `id`: an answer has its conversation's */
+  async titleOf(id: string): Promise<string | null> {
+    const k = this.local(id)
+    return k ? ((await this.content(id))?.title ?? (await this.title(k.conversation))) : null
+  }
+
   item(id: string): Item | null {
     const k = this.local(id)
     return k && this.items([k])[0]

@@ -168,9 +168,9 @@ export class Requests {
     return Promise.all((its ?? []).map((w) => team.dismiss(w))).then(() => {})
   }
 
-  private async rowPress(message: string, r: Row): Promise<Press | null> {
+  private async rowPress(message: string, title: string | null, r: Row): Promise<Press | null> {
     const [i, c] = [this.p.mail.item(message), await this.p.mail.content(message)]
-    return i && !i.mine && c ? pressOf('hand', message, c.title ?? null, c.text, r.terminal, r.agent, r.session, r.workspace.id) : null
+    return i && !i.mine && c ? pressOf('hand', message, title, c.text, r.terminal, r.agent, r.session, r.workspace.id) : null
   }
 
   async rows({ message }: { message: string }): Promise<Rows> {
@@ -178,8 +178,9 @@ export class Requests {
     const i = this.p.mail.item(message)
     // Only of a question that left from here: who answers chooses what they answer
     const from = i?.inReplyTo ? this.p.outbox.origin(i.conversation) : null
+    const title = await this.p.mail.titleOf(message)
     const all = (await Promise.all(rows.map(async (r): Promise<RowView | null> => {
-      const press = await this.rowPress(message, r)
+      const press = await this.rowPress(message, title, r)
       return press === null ? null : {
         terminal: r.terminal, name: shown(r.title), where: shown(r.workspace.name), state: r.state,
         since: r.showSince && r.since !== null ? new Date(r.since).toISOString() : null, coordinator: r.coordinator, off: offReason(r, on), press,
@@ -212,7 +213,8 @@ export class Requests {
       const { rows, cut } = await this.p.rows()
       const row = rows.find((r) => r.terminal === terminal)
       if (!row) return no(cut ? SAY.orca : SAY.changed)
-      if (this.p.team.gone() || (await this.rowPress(message, row)) !== press || offReason(row, on) !== null) throw new Stopped('changed')
+      const title = await this.p.mail.titleOf(message)
+      if (this.p.team.gone() || (await this.rowPress(message, title, row)) !== press || offReason(row, on) !== null) throw new Stopped('changed')
       const { deliveries, mail } = this.p
       // One that was set aside or read once is again one that waits, until an agent reads it
       if (!(await mail.hold(message))) {
@@ -220,7 +222,7 @@ export class Requests {
         return no(i && !mail.over(i.id, i.receivedAt) ? NOTICE.full : SAY.changed)
       }
       const handed = await handOver({
-        message, row, deliveries, program: this.p.setup.program(), there: () => mail.item(message) !== null, send: (f) => this.p.run(f),
+        message, title, row, deliveries, program: this.p.setup.program(), there: () => mail.item(message) !== null, send: (f) => this.p.run(f),
       })
       return handed.state === 'waiting' ? DONE : no(handed.reason === null ? SAY.changed : shown(handed.reason))
     })

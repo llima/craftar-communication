@@ -1,6 +1,6 @@
 // Delivery tracking (Spec 69 section 5.2)
 
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 
 export type Person = {
   id: string
@@ -51,12 +51,16 @@ export type Delivery = {
   workspace: string
   tab: string
   where: string
+  /** The mark of the title on the screen at the press: the agent reads that one or none. Never the title, which a deletion must reach. */
+  title: string | null
   sent: 'sending' | 'sent' | 'failed'
   reason: string | null
   at: number
   readAt: number | null
   cancelled: 'closed' | 'changed' | 'unread' | 'replaced' | null
 }
+
+export const titleMark = (title: string | null): string | null => (title === null ? null : createHash('sha256').update(title, 'utf8').digest('base64url'))
 
 export type Live =
   | { answered: false }

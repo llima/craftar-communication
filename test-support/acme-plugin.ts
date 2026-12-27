@@ -63,7 +63,7 @@ export async function plugin(m: Machine, s: Service, o: { data?: Map<string, str
     return (await restorer.ready(s.ready())) && restorer.open(s.ready(), () => mail.resume(s.ready()))
   }
   const again = (over: typeof o = {}) => plugin(m, s, { data, secrets, time, ...over })
-  const hand = (message: string, terminal = 't1') => deliveries.make({ message, terminal, agent: 'claude', session: 's', workspace: 'w', tab: 'COORDINATOR', where: 'acme' })
+  const hand = (message: string, terminal = 't1') => deliveries.make({ message, terminal, agent: 'claude', session: 's', workspace: 'w', tab: 'COORDINATOR', where: 'acme', title: null })
   const reply = (inReplyTo: string) => drafts.add({ to: newId(), conversation: newId(), inReplyTo, title: null, text: 'x', origin: { terminal: null, agent: null, session: null, tab: null, workspace: null } })
   return { restorer, connect, mail, changes, recovery, outbox, team, store, vault, deliveries, drafts, clock, time, timers, waits, news, said, data, disk: disk.w, secrets, hello, again, hand, reply, resume: () => mail.resume(s.ready()) }
 }

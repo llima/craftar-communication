@@ -500,7 +500,7 @@ export class Plugin {
       received: async (id) => {
         const i = mail.item(id)
         const c = i && !i.mine && i.key === 'open' ? await mail.content(id) : null
-        return i && c && { id, conversation: i.conversation, from: i.from, title: c.title ?? (await mail.title(i.conversation)) ?? null, text: c.text, at: i.at }
+        return i && c && { id, conversation: i.conversation, from: i.from, title: await mail.titleOf(id), text: c.text, at: i.at }
       },
     }
   }

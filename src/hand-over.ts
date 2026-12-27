@@ -1,7 +1,7 @@
 // One press of Hand over (Spec 69 section 5.2)
 
 import type { Row } from './coordinators'
-import type { Deliveries } from './deliveries'
+import { titleMark, type Deliveries } from './deliveries'
 import { NO_ANSWER, type Ran, type SendForm } from './orca-cli'
 
 const TYPED = 'That terminal has text you typed and did not send. The message goes in once you send or clear it.'
@@ -15,6 +15,8 @@ function warned(result: unknown): string | null {
 
 type Press = {
   message: string
+  /** As it was on the screen */
+  title: string | null
   row: Row
   deliveries: Deliveries
   program: string
@@ -44,7 +46,7 @@ export function handOver(p: Press): Promise<Handed> {
 async function press(p: Press): Promise<Handed> {
   const { terminal, agent, session, workspace, title } = p.row
   const before = p.deliveries.waiting(p.message)
-  const d = await p.deliveries.make({ message: p.message, terminal, agent, session, workspace: workspace.id, tab: title, where: workspace.name })
+  const d = await p.deliveries.make({ message: p.message, terminal, agent, session, workspace: workspace.id, tab: title, where: workspace.name, title: titleMark(p.title) })
   const end = async (ok: boolean, reason: string | null) => {
     // Orca already answered: a disk that refuses this does not change what happened
     await p.deliveries.outcome(d.id, d.at, ok, reason).catch(() => {})

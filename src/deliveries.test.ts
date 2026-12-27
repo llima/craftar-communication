@@ -4,7 +4,7 @@ import { Deliveries, type Delivery, type Live, type Table } from './deliveries'
 
 const HOUR = 3_600_000
 const HERE: Live = { answered: true, open: true, agent: 'claude', session: 's1' }
-const row = { message: 'm1', terminal: 't1', agent: 'claude', session: 's1' as string | null, workspace: 'w1', tab: 'COORDINATOR acme', where: 'acme' }
+const row = { message: 'm1', terminal: 't1', agent: 'claude', session: 's1' as string | null, workspace: 'w1', tab: 'COORDINATOR acme', where: 'acme', title: null }
 
 function memory<T>(): Table<T> {
   const data = new Map<string, T>()
@@ -473,7 +473,7 @@ test('after a restart, a send nobody saw end is a failed one, and the next press
   const data = new Map<string, Delivery>()
   const table: Table<Delivery> = { get: (id) => data.get(id) ?? null, all: () => [...data.values()], put: async (id, v) => void data.set(id, v), remove: async (id) => void data.delete(id) }
   const worker = () => new Deliveries(table, () => 1, async () => ({ answered: false }), async () => {})
-  const press = { message: 'm', terminal: 't', agent: 'claude', session: null, workspace: 'w', tab: '', where: '' }
+  const press = { message: 'm', terminal: 't', agent: 'claude', session: null, workspace: 'w', tab: '', where: '', title: null }
   const before = worker()
   const stopped = await before.make(press)
   const sent = await before.make({ ...press, message: 'm2' })

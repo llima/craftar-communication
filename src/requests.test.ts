@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { newMachine } from '../test-support/acme-team'
 import { invitation } from '../test-support/acme-computer'
 import { nonJsonPath } from '../test-support/orca-json'
-import { BASE, P, acme, drafted, endWorlds, enter, member, orca, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
+import { BASE, P, acme, deliveryOf, drafted, endWorlds, enter, member, orca, program, quiet, sends, sentTo, setUp, until, type Acme, type Orca } from '../test-support/acme-world'
 import type { Did, Rows, Talk, Text } from './requests'
 import { sameName } from './requests'
 import { NOTICE, SAY } from './sentences'
@@ -224,6 +224,32 @@ test('Hand over: right after Set up, to the agent that was shown, and to no othe
   assert.deepEqual(await hand((await rows()).rows[0].press), { ok: false, say: SAY.hand, marked: null })
 })
 
+test('an agent reads the title that was on the screen at the press, and never one that came after it', async () => {
+  const a = await acme()
+  const w = await member(a)
+  await setUp(w)
+  const press = async (id: string) => (await asks<Rows>(w, 'cc.rows', { message: id })).rows[0].press
+  const hand = (id: string, its: string) => asks<Did>(w, 'cc.hand', { message: id, terminal: 'term_1', press: its })
+  const title = async () => {
+    const read = await program(w, ['read', deliveryOf(w)])
+    assert.equal(read.exit, 0, read.err)
+    return read.out.split('\n').find((l) => l.startsWith('title: '))
+  }
+  const first = { conversation: P.toB64(P.randomBytes(16)), id: P.toB64(P.randomBytes(16)) }
+  const answer = await sends(a, w, { conversation: first.conversation, inReplyTo: first.id, text: 'overdue' })
+  await until(() => w.plugin.mail.toHand().length === 1)
+  const before = await press(answer.id)
+  assert.equal((await hand(answer.id, before)).ok, true)
+  assert.equal(await title(), 'title: not available')
+  await sends(a, w, { ...first, title: 'CAME LATER', text: 'Which status?' })
+  await until(async () => (await w.plugin.mail.title(first.conversation)) === 'CAME LATER')
+  assert.equal(await title(), 'title: not available')
+  // A press drawn without it is refused, and a new one carries it
+  assert.deepEqual(await hand(answer.id, before), CHANGED)
+  assert.equal((await hand(answer.id, await press(answer.id))).ok, true)
+  assert.equal(await title(), 'title: "CAME LATER"')
+})
+
 test('the project of an agent is said before and after it is handed over; what was kept before stays as it was', async () => {
   const a = await acme()
   const space = { id: 'w1', kind: 'folder', name: 'main', project: 'acme-shop', path: '/acme', branch: null, hostId: 'local' }
@@ -231,7 +257,7 @@ test('the project of an agent is said before and after it is handed over; what w
   await setUp(w)
   const old = await sends(a, w)
   await until(() => w.plugin.mail.toHand().length === 1)
-  await w.plugin.deliveries.make({ message: old.id, terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'COORDINATOR', where: 'main' })
+  await w.plugin.deliveries.make({ message: old.id, terminal: 'term_1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'COORDINATOR', where: 'main', title: null })
   const m = await sends(a, w)
   await until(() => w.plugin.mail.toHand().length === 1)
   const row = async () => (await asks<Rows>(w, 'cc.rows', { message: m.id })).rows[0]

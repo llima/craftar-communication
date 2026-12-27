@@ -169,7 +169,7 @@ export async function setUp(w: Orca) {
 }
 export async function hands(w: Orca, message: string, row?: Row) {
   const p = w.plugin
-  return handOver({ message, row: row ?? (await p.rows()).rows[0], deliveries: p.deliveries, program: p.setup.program(), there: () => p.mail.item(message) !== null, send: (f) => p.run(f) })
+  return handOver({ message, title: await p.mail.titleOf(message), row: row ?? (await p.rows()).rows[0], deliveries: p.deliveries, program: p.setup.program(), there: () => p.mail.item(message) !== null, send: (f) => p.run(f) })
 }
 /** The program as an agent runs it */
 export function program(w: Orca, args: string[], input = '', terminal = COORDINATOR.terminal): Promise<{ exit: number | null; out: string; err: string }> {

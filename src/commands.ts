@@ -4,7 +4,7 @@ import { fromB64 } from '../protocol/bytes'
 import { addresses, findPerson, quoted } from './shown-text'
 import { endWord, frame } from './frame'
 import { readInput, type Drafts } from './drafts'
-import type { Book, Deliveries, Origin, Person, Received } from './deliveries'
+import { titleMark, type Book, type Deliveries, type Origin, type Person, type Received } from './deliveries'
 
 export type { Book, Origin, Person, Received }
 
@@ -175,7 +175,9 @@ async function read(asked: Extract<Asked, { command: 'read' }>, team: string, on
   const message = await on.book.received(d.message)
   const from = message && addresses(on.book.people()).get(message.from)
   if (!message || !from) return say('not_yours')
-  const text = frame(message, from, team, asked.part, d.id, on.program, on.random)
+  // Another title than the one on the screen at the press is not read
+  const title = message.title !== null && titleMark(message.title) === d.title ? message.title : null
+  const text = frame({ ...message, title }, from, team, asked.part, d.id, on.program, on.random)
   if (text === null) return say('no_part')
   if (!open()) return say('unsure')
   // Only now is it read: a part that does not exist or a message that is gone marks nothing

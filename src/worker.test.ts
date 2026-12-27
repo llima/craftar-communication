@@ -141,9 +141,10 @@ test('an answer is read with the title of its conversation, and with none once i
   }
   const answer = await sends(a, w, { conversation: mine.conversation, inReplyTo: mine.id, text: 'overdue' })
   assert.equal(await titleOf(answer.id), 'title: "An invoice paid twice"')
-  // The first message of that conversation was never on this computer
-  const late = await sends(a, w, { inReplyTo: P.toB64(P.randomBytes(16)), text: 'late' })
-  assert.equal(await titleOf(late.id), 'title: not available')
+  await w.plugin.mail.remove(mine.id)
+  const again = await program(w, ['read', deliveryOf(w)])
+  assert.equal(again.exit, 0, again.err)
+  assert.ok(again.out.split('\n').includes('title: not available'))
 })
 
 test('no reconnection, timer, event or command of an agent sends, hands over, signs or deletes', async () => {

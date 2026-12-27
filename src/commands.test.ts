@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toB64, utf8 } from '../protocol/bytes'
 import { answer, SAY, type Book, type Person, type Received, type Say } from './commands'
-import { Deliveries, type Delivery, type Live, type Origin, type Table } from './deliveries'
+import { Deliveries, titleMark, type Delivery, type Live, type Origin, type Table } from './deliveries'
 import { Drafts, type Draft } from './drafts'
 
 // Copied from the plan: the exit code and the sentence of each key
@@ -52,7 +52,7 @@ async function setup(everyone: Person[] = [ME, BEN], text = 'the question') {
   const book: Book = { teamName: () => s.team, people: () => everyone, received: async (id) => (id === 'm1' ? s.message : null) }
   const table = memory<Draft>()
   const deliveries = new Deliveries(memory<Delivery>(), () => 0, async () => s.live, async () => void s.read++)
-  const d = await deliveries.make({ message: 'm1', terminal: 't1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'acme', where: 'acme' })
+  const d = await deliveries.make({ message: 'm1', terminal: 't1', agent: 'claude', session: 's1', workspace: 'w1', tab: 'acme', where: 'acme', title: titleMark('a title') })
   const on = {
     book, deliveries, drafts: new Drafts(table, () => 0), program: '/acme/craftar-message',
     origin: async (): Promise<Origin> => ({ ...NOWHERE, agent: 'claude' }),
@@ -252,7 +252,7 @@ test('reply: a message deleted, or handed to another agent, while Orca is asked 
     await read()
     on.origin = async () => {
       if (act === 'forget') await on.deliveries.forget('m1')
-      else await on.deliveries.make({ message: 'm1', terminal: 't2', agent: 'claude', session: 's2', workspace: 'w1', tab: 'acme', where: 'acme' })
+      else await on.deliveries.make({ message: 'm1', terminal: 't2', agent: 'claude', session: 's2', workspace: 'w1', tab: 'acme', where: 'acme', title: null })
       return NOWHERE
     }
     told(await reply('x'), 'not_yours')

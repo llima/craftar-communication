@@ -28,7 +28,7 @@ function setup() {
     remove: async (id) => void data.delete(id),
   }
   const deliveries = new Deliveries(table, () => 0, async () => ({ answered: false }), async () => {})
-  const press = (send: (f: SendForm) => Promise<Ran>, row = ROW, there = () => true) => handOver({ message: 'MARKER message', row, deliveries, program: PROGRAM, there, send })
+  const press = (send: (f: SendForm) => Promise<Ran>, row = ROW, there = () => true) => handOver({ message: 'MARKER message', title: null, row, deliveries, program: PROGRAM, there, send })
   return { w, table, deliveries, press }
 }
 const by = (opts: StubOptions, wait?: number) => {
