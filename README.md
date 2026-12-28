@@ -50,7 +50,7 @@ The plugin never writes it for you. Orca's own `orchestration check`, which the 
 
 The service carries the messages encrypted. Whoever operates it sees the names of the team, the people and the computers, who writes to whom, when and how much, which messages belong to one conversation, when each computer connects, and its network address. It can also delay, hide or erase messages, and it cannot read or forge one.
 
-A team whose owners lost every computer needs two codes to come back: its recovery code, which nobody else has, the operator included, and an owner code from the operator. The panel of who created the team keeps a reminder to save the recovery code, and no longer shows the code once *I saved it* is pressed.
+A team whose owners lost every computer needs two codes to come back: its recovery code, which nobody else has, the operator included, and an owner code from the operator. The panel of who created the team keeps a reminder to save the recovery code, and no longer shows the code once *I saved it* is pressed. A code that replaces another is shown at once, until the same press.
 
 The algorithms are standard and their combination is ours. No outside audit was made.
 

@@ -1,6 +1,6 @@
 // Every sentence that the panel shows because of something the worker says, letter for letter as the user approved it
-// (Spec 69 section 4). A name that comes in is already `shown`. One that is still to be approved is `null`, and the panel
-// shows nothing in its place: `OPEN` names them, and `release.yml` releases nothing while it holds one.
+// (Spec 69 section 4). A name that comes in is already `shown`. `OPEN` names each one that is
+// still to be approved, and `release.yml` releases nothing while it holds one.
 
 import { Refused, type ErrorCode } from '../protocol/index'
 import type { Act } from './changes'
@@ -12,8 +12,8 @@ import type { Refusal } from './mail'
 import type { Back } from './outbox'
 import type { Change } from './team'
 
-/** Waiting for the user: none */
-export const OPEN = [] as const
+/** Waiting for the user: `SAY.no_teams`, which is the approved page's sentence without the limit that it named */
+export const OPEN = ['no_teams'] as const
 
 export const SAY = {
   changed: 'This changed while you were looking. Read it again.',
