@@ -32,6 +32,8 @@ let again = false
 /** Whether anything of a team may be in what the tabs hold */
 let held = false
 const says = new Map<string, string>()
+/** Where a press has no answer yet */
+const acting = new Set<string>()
 /** The page that is on the screen */
 let drawn = ''
 /** One stay in a team: what a press of the one before says is dropped */
@@ -90,8 +92,11 @@ const ui: Ui = {
   get view() { return view as View },
   get tab() { return tab },
   ask: (name, input = {}) => orca.plugin.request(name, input) as Promise<never>,
+  acting: (at) => acting.has(at),
   async act(at, name, input, whole) {
+    acting.add(at)
     says.delete(at)
+    show()
     const mine = stay
     let did: Did = { ok: false, say: 'The service did not answer. Try again when you are connected.', marked: null }
     try {
@@ -100,6 +105,7 @@ const ui: Ui = {
       did = 'did' in said ? said.did : said
     } finally {
       if (!did.ok && did.say !== null && stay === mine) says.set(at, did.say)
+      acting.delete(at)
       await read()
       show()
     }

@@ -21,6 +21,9 @@ const input = (words: string) => {
 }
 const labels = () => w.place().all.filter((e) => e.tagName === 'LABEL').map((e) => e.textContent)
 const write = async (words: string, value: string) => { type(input(words), value); await settle(); w.wait() }
+const joins = () => w.click('Join a team')
+/** With no team, as the panel opens */
+const opens = async (o: Partial<EnterView> = {}) => { await w.show(); await enter(o); w.asked = [] }
 const tabs = () => w.page.body.all.some((e) => e.className === 'tabs')
 const [CODE, NAME, HERE] = ['Your code', 'Your name, as the team sees it', 'Name of this computer']
 
@@ -39,6 +42,7 @@ beforeEach(async () => {
   await import('./panel')
   await w.show()
   await enter()
+  await joins()
   w.asked = []
 })
 test('left out after a restore: what the team lacks, what to do, and what is here can still be read', async () => {
@@ -86,14 +90,147 @@ test('a computer that the restored service does not know: its copy is deleted by
 
 after(() => out({ screen: 'closed', say: NOTICE.closed }))
 
+const FIRST = 'Start hereCreate a teamYou start it, and invite the others.Join a teamYou have a code from someone in the team.Your messages are encrypted on this computer before they leave it.'
+const TEAM = 'Name of the team'
+const HIDES = 'The service can read these two names. It cannot read your messages.'
+const NO_TEAMS = 'No new teams can be created now. You can still join a team with a code.'
+
+test('no team: to create one or to join one, and who each is for', async () => {
+  await opens()
+  assert.ok(!tabs())
+  assert.equal(w.words(), FIRST)
+  assert.deepEqual([labels(), w.buttons()], [[], ['Create a team', 'Join a team']])
+  assert.deepEqual(w.place().all.filter((e) => e.className.includes('go')).map((e) => e.textContent), ['Create a team'])
+  assert.deepEqual(w.asked, [])
+  await joins()
+  assert.deepEqual(labels(), [CODE, NAME])
+  await w.click('Back')
+  assert.equal(w.words(), FIRST)
+})
+
+test('a team is created with two names, and no code is asked for or sent', async () => {
+  await opens()
+  await w.click('Create a team')
+  assert.equal(w.words(), `BackCreate your team${TEAM}${NAME}Create${HIDES}`)
+  assert.deepEqual([labels(), w.buttons()], [[TEAM, NAME], ['Back', '-Create']])
+  await write(TEAM, 'acme')
+  await write(NAME, ' ')
+  assert.deepEqual(w.buttons(), ['Back', '-Create'])
+  await write(NAME, 'Ana')
+  assert.deepEqual(w.buttons(), ['Back', 'Create'])
+  await w.click('Create')
+  assert.deepEqual(w.asked.filter(([n]) => n === 'cc.enter' || n === 'cc.code'), [['cc.enter', { code: null, teamName: 'acme', name: 'Ana', label: null, recovery: null, person: null }]])
+})
+
+test('Back keeps the names, and forgets the code and what was said', async () => {
+  await opens()
+  await w.click('Create a team')
+  await write(TEAM, 'acme')
+  await write(NAME, 'Ana')
+  did = () => ({ ok: false, say: NO_TEAMS, marked: null })
+  await w.click('Create')
+  w.says(NO_TEAMS)
+  assert.deepEqual([input(TEAM).value, input(NAME).value], ['acme', 'Ana'])
+  await w.click('Back')
+  assert.equal(w.words(), FIRST)
+  await joins()
+  w.not(NO_TEAMS)
+  assert.deepEqual([input(CODE).value, input(NAME).value], ['', 'Ana'])
+  await write(CODE, 'c2')
+  await w.click('Back')
+  await joins()
+  assert.deepEqual([labels(), input(CODE).value], [[CODE, NAME], ''])
+  await w.click('Back')
+  await w.click('Create a team')
+  w.not(NO_TEAMS)
+  assert.equal(input(TEAM).value, 'acme')
+})
+
+test('Back waits for the answer of a press, and for no longer when there is none', async () => {
+  await opens()
+  await w.click('Create a team')
+  await write(TEAM, 'acme')
+  await write(NAME, 'Ana')
+  let fail: (e: Error) => void = () => {}
+  did = () => new Promise((_, no) => { fail = no })
+  await w.click('Create')
+  assert.deepEqual(w.buttons(), ['-Back', '-Create'])
+  await enter()
+  assert.deepEqual(w.buttons(), ['-Back', '-Create'], 'another view meanwhile')
+  fail(new Error('gone'))
+  await settle()
+  w.says('The service did not answer.')
+  assert.deepEqual(w.buttons(), ['Back', 'Create'])
+})
+
+test('a creation that waits is on its page, with no way back, a restart of the page included', async () => {
+  const text = notDone('create')
+  await opens({ waiting: 'create', text })
+  assert.equal(w.words(), `Create your team${text}Create`)
+  assert.deepEqual([labels(), w.buttons()], [[], ['-Create']])
+  // It stopped by itself: the page that opens says why, until something else is done
+  await enter({ stopped: NO_TEAMS })
+  w.says('Start here', NO_TEAMS)
+  await w.click('Create a team')
+  w.says(NO_TEAMS)
+  await w.click('Back')
+  w.not(NO_TEAMS)
+  // With what was typed here
+  await w.click('Create a team')
+  await write(TEAM, 'acme')
+  await write(NAME, 'Ana')
+  await enter({ waiting: 'create', text })
+  assert.deepEqual([labels(), w.buttons()], [[TEAM, NAME], ['-Create']])
+  assert.ok(input(TEAM).disabled && input(NAME).disabled)
+  w.not(HIDES)
+  await enter({ stopped: NO_TEAMS })
+  w.says(NO_TEAMS, HIDES)
+  assert.deepEqual(w.buttons(), ['Back', 'Create'])
+  // The code of another way in waits, whatever page was open
+  await enter({ waiting: 'recover', text: 'Not yet.' })
+  assert.equal(w.words(), 'Recover your teamNot yet.Recover')
+})
+
+test('out of a team, the panel opens again on the two choices', async () => {
+  await gone()
+  await w.show()
+  await gone()
+  await enter()
+  assert.equal(w.words(), FIRST)
+})
+
+test('Paste a code leads to the field for it, also when an older view comes after', async () => {
+  const pastes = async (erased: () => unknown) => {
+    await w.show()
+    await gone({ how: 'deleted', copy: 'gone' })
+    const asks = w.answer
+    w.answer = (name, i) => (name === 'cc.erase' ? erased() : asks(name, i))
+    await w.click('Paste a code')
+    w.answer = asks
+  }
+  const none = { screen: 'enter', teamName: null, projects: null, team: null, gone: null, setup: NOT_SET, enter: { waiting: null, text: null, stopped: null } } as const
+  await pastes(() => { Object.assign(w.view!, none); return { ok: true } })
+  assert.deepEqual(labels(), [CODE, NAME])
+  // The view of before the erasure, still on its way
+  await pastes(() => ({ ok: true }))
+  await gone({ how: 'deleted', copy: 'gone' })
+  await enter()
+  assert.deepEqual(labels(), [CODE, NAME])
+  // Nothing was erased
+  await pastes(() => ({ ok: false, say: 'Not now.', marked: null }))
+  w.says('Not now.', 'Paste a code')
+  await enter()
+  w.says('Start here')
+})
+
 test('no team: one field for every code, and where one comes from', async () => {
   assert.ok(!tabs())
   assert.deepEqual(labels(), [CODE, NAME])
   assert.equal(input(CODE).getAttribute('placeholder'), 'Paste the code you received')
-  assert.equal(w.words(), `Join your team${CODE}${NAME}JoinNo code? Ask the owner of your team for an invitation. Your messages are encrypted on this computer before they leave it.`)
-  assert.deepEqual(w.buttons(), ['-Join'])
+  assert.equal(w.words(), `BackJoin a team${CODE}${NAME}JoinNo code? Ask the owner of your team for an invitation.`)
+  assert.deepEqual(w.buttons(), ['Back', '-Join'])
   await write(CODE, 'c1')
-  assert.deepEqual(w.buttons(), ['-Join'])
+  assert.deepEqual(w.buttons(), ['Back', '-Join'])
   await write(NAME, 'Ben')
   await w.click('Join')
   assert.deepEqual(w.of('cc.enter'), [{ code: 'c1', teamName: null, name: 'Ben', label: 'Computer 1', recovery: null, person: null }])
@@ -103,20 +240,20 @@ test('the fields follow the code, and the field of the code stays', async () => 
   const field = input(CODE)
   await write(CODE, 'c2')
   assert.equal(input(CODE), field)
-  assert.equal(w.words(), `Add this computer${CODE}${HERE}JoinThis computer joins as you, and reads your history.`)
+  assert.equal(w.words(), `BackAdd this computer${CODE}${HERE}JoinThis computer joins as you, and reads your history.`)
   assert.equal(input(HERE).value, 'Computer 1')
   await write(HERE, 'Laptop')
   await w.click('Join')
   assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c2', teamName: null, name: null, label: 'Laptop', recovery: null, person: null })
 
   await write(CODE, 'c3')
-  w.says('Create your team')
-  assert.deepEqual(labels(), [CODE, 'Name of the team', NAME, HERE])
+  assert.deepEqual(labels(), [CODE, 'Name of the team', NAME])
+  assert.equal(w.words(), `BackCreate your team${CODE}Name of the team${NAME}Create`)
   await write('Name of the team', 'acme')
-  assert.deepEqual(w.buttons(), ['-Create'])
+  assert.deepEqual(w.buttons(), ['Back', '-Create'])
   await write(NAME, 'Ana')
   await w.click('Create')
-  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c3', teamName: 'acme', name: 'Ana', label: 'Laptop', recovery: null, person: null })
+  assert.deepEqual(w.of('cc.enter').at(-1), { code: 'c3', teamName: 'acme', name: 'Ana', label: null, recovery: null, person: null })
 
   await write(CODE, 'c4')
   w.says('Recover your team', 'Your lost computers are turned off, and you get a new recovery code.')
@@ -143,11 +280,11 @@ test('a code that nobody answered about is asked about again at the next view', 
   await write(NAME, 'Ben')
   w.answer = (name, i) => (name === 'cc.code' ? Promise.reject(new Error('gone')) : asks(name, i))
   await write(CODE, 'c1')
-  assert.deepEqual(w.buttons(), ['-Join'])
+  assert.deepEqual(w.buttons(), ['Back', '-Join'])
   w.answer = asks
   await enter()
   await settle()
-  assert.deepEqual(w.buttons(), ['Join'])
+  assert.deepEqual(w.buttons(), ['Back', 'Join'])
   const n = w.of('cc.code').length
   await enter()
   assert.equal(w.of('cc.code').length, n, 'once it is known, no more')
@@ -168,12 +305,12 @@ test('nothing leaves while what the code is for is not known, and a late answer 
   await write(NAME, 'Ben')
   slow.c3 = new Promise((r) => { go = r })
   await write(CODE, 'c3')
-  assert.deepEqual(w.buttons(), ['-Join'])
+  assert.deepEqual(w.buttons(), ['Back', '-Join'])
   await write(CODE, 'c1')
-  assert.deepEqual(w.buttons(), ['Join'])
+  assert.deepEqual(w.buttons(), ['Back', 'Join'])
   go()
   await settle()
-  w.says('Join your team')
+  w.says('Join a team')
 })
 
 test('a code that is not right, or was refused, says so and what was typed stays', async () => {
@@ -209,9 +346,9 @@ test('a code that is not right, or was refused, says so and what was typed stays
 })
 
 test('while it waits, nothing is pressed or typed again, a restart of the page included', async () => {
-  for (const [code, waiting, title] of [['c1', 'join', 'Join your team'], ['c3', 'create', 'Create your team'], ['c4', 'recover', 'Recover your team']] as const) {
-    await w.show()
-    await enter()
+  for (const [code, waiting, title] of [['c1', 'join', 'Join a team'], ['c3', 'create', 'Create your team'], ['c4', 'recover', 'Recover your team']] as const) {
+    await opens()
+    await joins()
     await write(CODE, code)
     if (code !== 'c4') await write(NAME, 'Ben')
     else await write('Recovery code of your team', 'r1')
@@ -230,8 +367,8 @@ test('while it waits, nothing is pressed or typed again, a restart of the page i
 test('once in the team, no code typed here is kept', async () => {
   await write(CODE, 'c4')
   await write('Recovery code of your team', 'r1')
-  await w.show()
-  await enter()
+  await opens()
+  await joins()
   assert.deepEqual([labels(), input(CODE).value], [[CODE, NAME], ''])
   await write(CODE, 'c1')
   await gone()
@@ -312,7 +449,7 @@ test('this computer left: who did it, its history to read, and the copy deleted 
   assert.deepEqual(w.of('cc.erase'), [{ press: 'gone' }])
   // Another team can then be joined
   await enter()
-  w.says('Join your team')
+  w.says('Join a team')
   w.not('one')
 })
 
@@ -485,8 +622,10 @@ test('with no team, the agents\u2019 files can still be removed, on every such s
   const none = NOT_SET
   const lost: GoneView['lost'] = []
   const screens: [string, (s: SetupView) => Promise<unknown>][] = [
-    ['Join your team', (s) => enter({}, s)],
-    ['Join your team', (s) => enter({ waiting: 'join', text: 'Not yet.' }, s)],
+    ['BackJoin a team', (s) => enter({}, s)],
+    ['Start here', (s) => enter({}, s)],
+    ['Join a team', (s) => enter({ waiting: 'join', text: 'Not yet.' }, s)],
+    ['Create your team', (s) => enter({ waiting: 'create', text: 'Not yet.' }, s)],
     ['acme was deleted', (s) => gone({ how: 'deleted', copy: 'gone' }, 'acme', { setup: s })],
     ['acme no longer exists on the server', (s) => gone({ how: 'unknown', by: null, at: null }, 'acme', { setup: s })],
     ['This computer is out of step with acme', (s) => gone({ how: 'left_out', by: null, at: null, lost, owner: null }, 'acme', { setup: s })],
