@@ -185,7 +185,8 @@ export class Outbox {
     return this.moves.run(async () => {
       const [i, c, wire] = [this.mail.item(id), await this.mail.content(id), this.mail.wire(id)]
       if (!i || !c || !wire || this.table.get(id)?.lost) return
-      const received = i.inReplyTo === null ? null : (this.mail.item(i.inReplyTo)?.receivedAt ?? this.talks.at(i.inReplyTo))
+      // Of a question that is gone already nobody knows: it came before its answer did
+      const received = i.inReplyTo === null ? null : (this.mail.item(i.inReplyTo)?.receivedAt ?? this.talks.at(i.inReplyTo) ?? i.receivedAt)
       await this.table.put(id, {
         id, to: i.to, conversation: i.conversation, inReplyTo: i.inReplyTo, title: c.title ?? null, text: c.text, origin: this.asker(i.conversation, id) ?? this.wrote(i.conversation, id),
         pressedAt: Date.parse(i.at), tried: true, next: newId(), unconfirmed: false, lost: true, ...(received !== null && { received }),

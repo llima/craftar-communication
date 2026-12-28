@@ -997,13 +997,13 @@ async function lostOne(a: Acme) {
   return { id, r }
 }
 
-test('an answer that a restore lost keeps when its question came, on the disk or not, also once it is a draft again', async () => {
-  for (const onDisk of [true, false]) {
+test('an answer that a restore lost keeps when its question came, on the disk or not, or when it came itself, also once it is a draft again', async () => {
+  for (const known of ['on the disk', 'by its record', 'no more']) {
     const a = await acme()
     const { p, s, t, ana, ben } = a
     const q = await write(t, ben, ana.person)
     await p.mail.event(s.message(q) as never)
-    const { receivedAt } = p.mail.item(q.id)!
+    const [{ receivedAt }, own] = [p.mail.item(q.id)!, '2026-01-20T00:00:00.000Z']
     await p.talks.choose(q.conversation, { id: 'p:1', name: 'acme-shop' }, p.mail.conversation(q.conversation))
     const event = s.next() - 1
     const d = (await p.drafts.add({ to: ben.person, conversation: q.conversation, inReplyTo: q.id, title: null, text: 'lost', origin: NOWHERE })) as { id: string }
@@ -1011,15 +1011,18 @@ test('an answer that a restore lost keeps when its question came, on the disk or
     await p.outbox.run()
     // Its history would bring the question back: here there is no room for it
     const item = p.mail.item.bind(p.mail)
-    if (!onDisk) p.mail.item = (id) => (id === q.id ? null : item(id))
+    if (known !== 'on the disk') p.mail.item = (id) => (id === q.id ? null : item(id) && { ...item(id)!, receivedAt: own })
+    if (known === 'no more') p.talks.at = () => null
+    const kept = known === 'no more' ? own : receivedAt
+    assert.notEqual(own, receivedAt)
     const r = await restored(a, event)
     await p.connect(r.incarnation)
     await over(p)
-    assert.deepEqual(p.outbox.back().map((b) => [b.draft.id, b.why, b.draft.received]), [[d.id, 'not_delivered', receivedAt]], String(onDisk))
+    assert.deepEqual(p.outbox.back().map((b) => [b.draft.id, b.why, b.draft.received]), [[d.id, 'not_delivered', kept]], known)
     p.time.connected = false
     assert.equal(await p.outbox.press({ id: d.id }, 'changed'), true)
     await p.outbox.cancel(p.outbox.waiting()[0].id)
-    assert.deepEqual(p.drafts.all().map((x) => [x.text, x.received]), [['changed', receivedAt]])
+    assert.deepEqual(p.drafts.all().map((x) => [x.text, x.received]), [['changed', kept]])
   }
 })
 
