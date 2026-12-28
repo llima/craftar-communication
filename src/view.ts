@@ -136,8 +136,8 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   const gone = screen !== 'gone' ? null : last ? { how: last.how, mine: last.mine, by: last.by && called({ id: '', ...last.by }), at: last.at, copy: last.erased ? 'gone' as const : 'going' as const }
     : ((g) => g && { ...g, mine: g.by !== null && g.by === p.team.me().person, by: g.by === null ? null : called(who(g.by)), copy: 'here' as const })(p.team.gone())
   const says: Partial<Record<Screen, string>> = { closed: NOTICE.closed, locked: NOTICE.locked }
-  // The code that opens the team again if it comes back, before its copy goes. It is not said to be ready then.
-  const code = () => noticesOf(p).filter((n) => n.kind === 'recovery_code').map((n) => ({ ...n, title: null }))
+  // The code that opens the team again if it comes back, before its copy goes. Neither the title nor the text says that a team is there.
+  const code = () => noticesOf(p).filter((n) => n.kind === 'recovery_code').map((n) => ({ ...n, title: null, text: p.recovery.first() ? NOTICE.recovery : n.text }))
   const notices = screen === 'team' ? noticesOf(p) : gone?.how === 'unknown' ? code() : []
   const enter = screen === 'enter' ? enterView(p) : null
   const team = screen === 'team' && state ? teamView(p, state, who) : null
@@ -197,7 +197,7 @@ export function noticesOf(p: Plugin): Notice[] {
   const warned = p.team.warnings()
   const w = (kind: string) => warned.find((x) => x.kind === kind)
 
-  // Before every warning: it is shown only now
+  // Before every warning: once it is saved it is not shown again
   const code = p.recovery.pending()
   // Whom this person took out of the team, when that made the code and closed the invitations
   const outBy = (made: (c: Change) => boolean) => {

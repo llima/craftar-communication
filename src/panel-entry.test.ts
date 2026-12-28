@@ -2,7 +2,7 @@ import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { button, press, type } from '../test-support/dom'
 import { NOT_SET, READY } from '../test-support/frames'
-import { notice, person, sent, settle, w } from '../test-support/panel'
+import { computer, notice, person, sent, settle, someone, w } from '../test-support/panel'
 import { NOTICE, notDone } from './sentences'
 import type { EnterView, GoneView, SetupView, View } from './view'
 
@@ -407,22 +407,97 @@ test('no key store, one that is locked, and a service that is not open: no field
   assert.deepEqual([labels(), w.buttons()], [[], []])
 })
 
-test('the team that was just made: its recovery code alone, until it was saved, a restart included', async () => {
-  const code = notice({ kind: 'recovery_code', id: 'recovery_code', title: 'Team acme is ready', text: NOTICE.created, more: NOTICE.created_more, act: 'saved', code: 'R-1' })
-  for (let i = 0; i < 2; i++) {
-    await w.show({}, { notices: [code] })
-    assert.ok(!tabs())
-    assert.equal(w.words(), 'Team acme is readyYou are its owner. Keep this recovery code somewhere safe. It is shown only now.R-1Copy codeI saved itIf every computer of the team is lost, this code and one from the operator open the history again.')
+const FIRST_CODE = notice({ kind: 'recovery_code', id: 'recovery_code', title: 'Team acme is ready', text: NOTICE.created, more: NOTICE.created_more, act: 'saved', code: 'R-1' })
+const ALONE = { people: [someone('Ana', { me: true, role: 'owner', computers: [computer('a1')] })], computers: [{ ...computer('a1'), here: true }] }
+const INVITED = { ...ALONE, invites: [{ id: 'i1', kind: 'member' as const, person: null, until: '2030-12-24T10:00:00', code: 'EXAMPLE-0000', press: 'x' }] }
+const CARD = 'Save your recovery codeIf you lose this computer without it, you may not be able to come back as the owner.Show the code'
+const OPEN = 'Save your recovery codeKeep it somewhere safe. It stays here until you press I saved it.R-1Copy codeI saved itIf every computer of the team is lost, this code and one from the operator open the history again.'
+const LEADS = 'Team acme is readyInvite someoneYou are its owner. Invite the first person, or do it later.'
+const tab = () => w.page.body.all.find((e) => e.getAttribute('aria-pressed') === 'true')?.textContent
+const made = (team: object = ALONE, more: ReturnType<typeof notice>[] = []) => w.show(team, { notices: [FIRST_CODE, ...more] })
+
+test('the team that was just made opens on Team, and its recovery code is a reminder, a restart included', async () => {
+  await opens()
+  await made()
+  assert.ok(tabs())
+  assert.equal(tab(), 'Team')
+  assert.ok(w.words().startsWith(LEADS + CARD + 'PeopleAna (you)'), w.words())
+  w.not('R-1')
+  // Once: the person goes where they want, and a panel opened later starts where every one does
+  await w.tab('Projects')
+  await made()
+  assert.equal(tab(), 'Projects')
+  await out({ screen: 'closed', say: NOTICE.closed })
+  await made()
+  assert.equal(tab(), 'Projects')
+  // It goes only once it was saved
+  for (const name of ['Projects', 'History', 'Team'] as const) {
+    await w.tab(name)
+    w.says(CARD)
+    w.not('R-1')
   }
-  // A warning is never hidden by it
-  await w.show({}, { notices: [notice({ kind: 'hidden_change', text: NOTICE.hidden_change, act: 'check' }), code] })
-  w.says(NOTICE.hidden_change)
+  await w.show(ALONE)
+  for (const name of ['Projects', 'History', 'Team'] as const) {
+    await w.tab(name)
+    w.not('Save your recovery code', 'is ready', 'Invite the first person')
+  }
+})
+
+test('the recovery code is on the page from Show the code until it was saved', async () => {
+  await made()
+  await w.click('Show the code')
+  w.says(OPEN)
+  assert.deepEqual(w.of('cc.saved'), [])
+  await made()
+  await w.tab('History')
+  w.says(OPEN)
   await w.click('Copy code')
   assert.equal(w.copied.at(-1), 'R-1')
   await w.click('I saved it')
   assert.deepEqual(w.of('cc.saved'), [{ code: 'R-1' }])
+  // Of another team it is not open yet
   await w.show()
-  assert.ok(tabs())
+  await made()
+  w.says(CARD)
+  w.not('R-1')
+  await w.click('Show the code')
+  await enter()
+  await made()
+  w.says(CARD)
+  w.not('R-1')
+})
+
+test('on Team, what to do first comes first, and the reminder after the invitation', async () => {
+  await made()
+  await w.tab('Team')
+  const starts = (words: string) => assert.ok(w.words().startsWith(words), w.words())
+  starts(LEADS + CARD + 'People')
+  await made(INVITED)
+  starts('Invite someoneInvitationEXAMPLE-0000Copy codeCancel invitationSend it to one person. It works once, for 48 hours. They paste it in Craftar Communication, in their Orca.' + CARD + 'Open invitations')
+  await made({})
+  starts('Invite someone' + CARD + 'People')
+  // What the service asks to be seen is over it
+  const warning = notice({ kind: 'missed', id: 'missed', text: 'Something else.' })
+  await made(ALONE, [warning])
+  starts('Something else.' + LEADS + CARD)
+  // Beside a question it is with the notices
+  await w.click('Change the recovery code')
+  starts('Something else.')
+  w.says(CARD, 'Change the recovery code?')
+  w.not('is ready')
+})
+
+test('the reminder hides no warning, and a code that replaced another is shown at once', async () => {
+  await made(ALONE, [notice({ kind: 'hidden_change', text: NOTICE.hidden_change, act: 'check' })])
+  w.says(NOTICE.hidden_change, CARD)
+  const next = notice({ kind: 'recovery_code', id: 'recovery_code', text: NOTICE.recovery, act: 'saved', code: 'R-2' })
+  await w.show({}, { notices: [next] })
+  w.says(NOTICE.recovery, 'R-2', 'I saved it')
+  w.not('Show the code', 'Save your recovery code')
+  // The first one is, too, once its team is not there to be opened
+  await out({ screen: 'gone', teamName: 'acme', notices: [{ ...FIRST_CODE, title: null, text: NOTICE.recovery }], gone: { how: 'unknown', by: null, at: null, copy: 'here', stopped: null, press: 'gone' } })
+  w.says(NOTICE.recovery, 'R-1', 'I saved it')
+  w.not('Show the code')
 })
 
 test('this computer left: who did it, its history to read, and the copy deleted only after a question', async () => {
@@ -487,10 +562,10 @@ test('what is erased changed: its button is another one, and the press waits aga
 })
 
 test('a recovery code that was not saved is over the copy that goes, and over its question', async () => {
-  const code = notice({ kind: 'recovery_code', id: 'recovery_code', text: NOTICE.created, act: 'saved', code: 'R-1' })
+  const code = notice({ kind: 'recovery_code', id: 'recovery_code', text: NOTICE.recovery, act: 'saved', code: 'R-1' })
   const show = () => out({ screen: 'gone', teamName: 'acme', notices: [code], gone: { how: 'unknown', by: null, at: null, copy: 'here', stopped: null, press: 'gone' } })
   await show()
-  w.says('acme no longer exists on the server', NOTICE.created, 'R-1', 'I saved it')
+  w.says('acme no longer exists on the server', NOTICE.recovery, 'R-1', 'I saved it')
   // Until it was saved, nothing else stands out
   const strong = () => w.place().all.filter((e) => e.className === 'b go').map((e) => e.textContent)
   assert.deepEqual(strong(), ['Copy code'])

@@ -3,7 +3,7 @@
 import { copied, h, select, type Kid, type Node_ } from './dom'
 import type { Did } from './requests'
 import { line, note, quiet, sec, turn, type Ui } from './ui'
-import type { Notice, SetupView } from './view'
+import type { Notice, SetupView, View } from './view'
 
 /** A press that asks the worker: through `guard`, and what it said is drawn by `ui.said(at)` */
 type Input = Record<string, string | number | null>
@@ -41,6 +41,12 @@ const PLAIN: readonly Notice['kind'][] = ['other_orca', 'invites_cancelled']
 const OF_CHANGES: readonly Notice['kind'][] = ['recovery_code', 'invites_cancelled', 'pending', 'stopped', 'missed']
 export const changesOnly = (of: Notice[]): Notice[] => of.filter((n) => OF_CHANGES.includes(n.kind))
 
+/** The recovery code of a team that was just made, until it is saved. In the team it is a reminder. */
+export const firstCode = (v: View): Notice | undefined => (v.screen === 'team' ? v.notices.find((n) => n.kind === 'recovery_code' && n.more !== null) : undefined)
+/** Whether *Show the code* was pressed */
+let codeOpen = false
+export const codeRead = (v: View): void => { if (!firstCode(v)) codeOpen = false }
+
 /** Whether the copy of a team that the service does not know, or that has no key, is to be deleted */
 let asking = false
 
@@ -57,20 +63,29 @@ export function eraseCard(ui: Ui, at: string, press: string, keep: () => void, k
 
 export function notices(ui: Ui, of: Notice[]): Kid[] {
   if (!of.some((n) => n.act === 'erase')) asking = false
-  return of.map((n) => h('div', { class: 'n', key: 'notice ' + n.id }, ...one(ui, n)))
+  const first = firstCode(ui.view)
+  return of.map((n) => (n === first ? recoveryCard(ui, n) : h('div', { class: 'n', key: 'notice ' + n.id }, ...one(ui, n))))
+}
+
+const REMINDER = 'If you lose this computer without it, you may not be able to come back as the owner.'
+export const recoveryCard = (ui: Ui, n: Notice): Node_ => h('div', { class: 'card', key: 'notice ' + n.id },
+  h('b', {}, 'Save your recovery code'),
+  ...(codeOpen ? recoveryCode(ui, n) : [quiet(REMINDER), line(turn('Show the code', () => { codeOpen = true; ui.redraw() }))]))
+
+function recoveryCode(ui: Ui, n: Notice): Kid[] {
+  const at = 'notice ' + n.id
+  const code = n.code ?? ''
+  return [
+    quiet(n.text), toCopy(at, code, 'code'), ui.said(at),
+    line(turn('Copy code', () => void copy(ui, at, code), 'b go'), asks(ui, 'I saved it', { at, name: 'cc.saved', input: { code }, target: `${at} ${n.press ?? ''} ${code}` })),
+    n.more !== null && quiet(n.more),
+  ]
 }
 
 function one(ui: Ui, n: Notice): Kid[] {
   const at = 'notice ' + n.id
   const press = (words: string, name: string, input: Input, kind = 'b') => asks(ui, words, { at, name, input, target: `${at} ${n.press ?? ''} ${n.code ?? ''}`, kind })
-  if (n.kind === 'recovery_code') {
-    const code = n.code ?? ''
-    return [
-      n.title !== null && sec(n.title), quiet(n.text), toCopy(at, code, 'code'), ui.said(at),
-      line(turn('Copy code', () => void copy(ui, at, code), 'b go'), press('I saved it', 'cc.saved', { code })),
-      n.more !== null && quiet(n.more),
-    ]
-  }
+  if (n.kind === 'recovery_code') return [n.title !== null && sec(n.title), ...recoveryCode(ui, n)]
   if (n.act === 'erase' && asking) return [eraseCard(ui, at, n.press ?? '', () => { asking = false; ui.say(at, null) })]
   return [
     n.text !== '' && note(n.text, !PLAIN.includes(n.kind)),

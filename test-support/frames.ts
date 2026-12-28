@@ -114,8 +114,10 @@ const LEFT_OUT: Partial<GoneView> = { how: 'left_out', by: null, at: null, owner
   { seq: 13, at: at(14, 10), type: 'x', text: 'Cora was removed', by: 'by Ana' }, { seq: 14, at: at(14, 22), type: 'x', text: 'Dan joined', by: 'invited by Ana' }] }
 const LOST_INVITES: Partial<GoneView> = { ...LEFT_OUT, lost: [
   { seq: 13, at: at(14, 10), type: 'x', text: 'An invitation was made', by: 'by Ana' }, { seq: 14, at: at(14, 22), type: 'x', text: 'An invitation was cancelled', by: 'by Ana' }] }
-const CODE_FIRST = notice('recovery_code', 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })
-const CODE_LEFT = { ...CODE_FIRST, title: null }
+const CODE_FIRST = notice('recovery_code', 'Keep it somewhere safe. It stays here until you press I saved it.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })
+const CODE_LEFT = { ...CODE_FIRST, title: null, text: 'Keep this recovery code somewhere safe. It is shown only now.' }
+/** Ana, alone in the team that she just made */
+const ALONE = { people: [someone('Ana', { me: true, role: 'owner', computers: [computer('a1')] })], computers: [{ ...computer('a1'), here: true }] }
 const NO_KEYS = notice('no_keys', 'This computer is in the team, but the team key did not come with the code. It cannot read or send. Ask an owner to remove it and invite you again.', { act: 'erase', press: 'p' })
 const JOINING = { waiting: 'join' as const, text: 'You are not in the team yet. You do not need to paste the code again.' + KEEPS }
 
@@ -242,7 +244,10 @@ export const FRAMES: Record<string, Frame> = {
   'no key store': { view: out('no_store') },
   'key store locked': { view: out('locked', { say: 'Offline. The key store of your system does not answer, so your messages cannot be read. Unlock it, then try again.' }) },
   'service closed': { view: out('closed', { say: 'The service is not open yet. Update Craftar Communication when it is.' }) },
-  'team ready': told(CODE_FIRST),
+  'team ready': shows(team(ALONE, [], { view: { notices: [CODE_FIRST] } }), 'Invite the first person'),
+  'team ready, invited': shows(team({ ...ALONE, invites: [invite()] }, [], { view: { notices: [CODE_FIRST] } }), 'EXAMPLE-INVITE', 'Save your recovery code'),
+  'team ready, code open': shows(team({ ...ALONE, invites: [invite()] }, ['Show the code'], { view: { notices: [CODE_FIRST] } }), 'It stays here until you press I saved it.', 'EXAMPLE-0000'),
+  'team ready, on Projects': told(CODE_FIRST, { team: { ...TEAM, ...ALONE } }),
   'left': { view: gone() },
   'left, by the same person': { view: gone({ mine: true }) },
   'left, no files': { view: { ...gone(), setup: NOT_SET } },

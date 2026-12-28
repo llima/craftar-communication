@@ -2,11 +2,11 @@
 // changed. What only an owner may do is drawn for owners, and the worker refuses it too.
 
 import { h, placeIn, type Kid, type Node_ } from './dom'
-import { WINDOWS, asks, changesOnly, copy, notices, repairCard, setupAct, toCopy, type Ask } from './panel-cards'
+import { WINDOWS, asks, changesOnly, copy, firstCode, notices, recoveryCard, repairCard, setupAct, toCopy, type Ask } from './panel-cards'
 import { kept } from './panel-history'
 import type { ChangeView } from './requests'
 import { changeRows, line, note, oneAtATime, quiet, row, sec, turn, when, who, type Ui } from './ui'
-import type { TeamView } from './view'
+import type { Notice, TeamView } from './view'
 
 /** As `RETENTION_MIN` and `RETENTION_MAX` of the protocol, which a page does not load */
 export const DAYS = [30, 36_500] as const
@@ -125,12 +125,15 @@ function put(ui: Ui, q: Question | null, value = ''): void {
 
 export function team(ui: Ui, t: TeamView): Kid[] {
   drawn.clear()
-  const top = notices(ui, changesOnly(ui.view.notices))
+  const first = firstCode(ui.view)
+  // A team that was just made opens here, so all that Projects tells is told here too
+  const top = notices(ui, first ? ui.view.notices.filter((n) => n !== first) : changesOnly(ui.view.notices))
+  const over = first ? [...top, recoveryCard(ui, first)] : top
   const person = t.people.find((x) => x.who.id === page && !x.me)
   // What it was asked about may have changed since the last reading
-  if (question !== null && stands(t, question)) return [...top, ask(ui, t, question)]
-  if (person && t.owner) return [...top, ...personPage(ui, t, person)]
-  return [...top, ...whole(ui, t)]
+  if (question !== null && stands(t, question)) return [...over, ask(ui, t, question)]
+  if (person && t.owner) return [...over, ...personPage(ui, t, person)]
+  return [...top, ...whole(ui, t, first)]
 }
 
 // Presses
@@ -159,15 +162,19 @@ const codes = (ui: Ui, t: TeamView, of: TeamView['invites'], cancel: string): Ki
 
 // The tab
 
-function whole(ui: Ui, t: TeamView): Kid[] {
+function whole(ui: Ui, t: TeamView, first: Notice | undefined): Kid[] {
   const me = t.people.find((x) => x.me)
   const [invited, added] = [invites(t, null), me ? invites(t, me.who.id) : []]
   const rows = (key: string, ...all: Kid[]) => h('div', { class: 'card rows', key }, ...all)
+  const alone = first !== undefined && t.people.length === 1 && t.invites.length === 0
   return [
+    alone && first.title !== null && sec(first.title),
     t.owner && t.oneOwner && t.people.length > 1 && note('Your team has one owner. If you lose your computers and the recovery code, nobody can invite or remove people again. Make someone else an owner too.', false, 'one owner'),
     t.owner && change(ui, t, 'Invite someone', 'invite', null, t.press.invite, { kind: 'b go' }), saidOf(ui, 'invite'),
+    alone && quiet('You are its owner. Invite the first person, or do it later.'),
     ...(invited.length === 0 ? [] : [sec('Invitation'), ...codes(ui, t, invited, 'Cancel invitation'),
       h('p', { class: 'm', key: 'how invited' }, 'Send it to one person. It works once, for 48 hours. They paste it in Craftar Communication, in their Orca.')]),
+    first ? recoveryCard(ui, first) : null,
     ...(t.invites.length === 0 ? [] : [sec('Open invitations'), rows('invites', ...t.invites.map((i) => invitation(ui, t, i)))]),
     sec('People'), rows('people', ...t.people.map((x) => personRow(ui, t, x))),
     sec('Your computers'), rows('computers', ...t.computers.map((c) => row(c.id, c.label, c.pending ?? (c.here ? 'this computer' : lastSeen(c.id)),

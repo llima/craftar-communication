@@ -89,7 +89,7 @@ export const NOTICE = {
   lost_page: 'Some drafts kept on this computer could not be read, and were lost.',
   recovery: 'Keep this recovery code somewhere safe. It is shown only now.',
   ready: (team: string) => `Team ${team} is ready`,
-  created: 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.',
+  created: 'Keep it somewhere safe. It stays here until you press I saved it.',
   created_more: 'If every computer of the team is lost, this code and one from the operator open the history again.',
   recovery_removed: (who: string) =>
     `${who} was an owner and may have the recovery code, so your team has a new one. The old one no longer works. Keep this one somewhere safe. It is shown only now.`,

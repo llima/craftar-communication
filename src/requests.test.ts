@@ -856,9 +856,13 @@ test('a recovery code that was not saved stays on the page of a team that the se
   assert.deepEqual(await act(w, 'recovery', null, (await view(w)).team!.press.recovery), { ok: true })
   const code = (await view(w)).notices.find((n) => n.kind === 'recovery_code')!.code!
   assert.ok(code)
+  // As the first one of a team that this computer made
+  w.plugin.recovery.first = () => true
+  const first = (await view(w)).notices.find((n) => n.kind === 'recovery_code')!
+  assert.deepEqual([first.title, first.text, first.more], ['Team acme is ready', 'Keep it somewhere safe. It stays here until you press I saved it.', NOTICE.created_more])
   await unknownNow(a, w)
   const { notices } = await view(w)
-  assert.deepEqual(notices.map((n) => [n.kind, n.code, n.title]), [['recovery_code', code, null]])
+  assert.deepEqual(notices.map((n) => [n.kind, n.code, n.title, n.text]), [['recovery_code', code, null, NOTICE.recovery]])
   assert.deepEqual(await asks(w, 'cc.saved', { code }), { ok: true })
   assert.deepEqual((await view(w)).notices, [])
 })
