@@ -18,7 +18,7 @@ Orca asks you to approve it and lists the capabilities it asks for; the Warning 
 
 ## Set up
 
-To enter a team, paste the code that its owner, the service's operator, or your own other computer gave you. This computer makes its own keys and keeps them in the system's key store: with no key store there is no team.
+To create a team, press *Create a team* and type two names: the team's, and yours. The service can stop taking new teams, and the panel says so then. To join one, press *Join a team* and paste the code that its owner or your own other computer gave you. A code from the service's operator, to create a team or to recover one, is pasted there too. This computer makes its own keys and keeps them in the system's key store: with no key store there is no team.
 
 *Set up*, in the panel, lets your agents write drafts and read what you hand over. It writes a skill and a small program into the three folders above, for Claude Code on Linux. It needs Node 22 or later, or uses Orca's own. There is no Set up on Windows. Other agents that read `~/.agents/skills` may work and were not tested. It never writes over a file that you or another program changed, and never touches an agent's settings.
 
@@ -50,7 +50,7 @@ The plugin never writes it for you. Orca's own `orchestration check`, which the 
 
 The service carries the messages encrypted. Whoever operates it sees the names of the team, the people and the computers, who writes to whom, when and how much, which messages belong to one conversation, when each computer connects, and its network address. It can also delay, hide or erase messages, and it cannot read or forge one.
 
-A team whose owners lost every computer needs two codes to come back: its recovery code, which is shown once and which nobody else has, the operator included, and an owner code from the operator.
+A team whose owners lost every computer needs two codes to come back: its recovery code, which nobody else has, the operator included, and an owner code from the operator. The panel of who created the team keeps a reminder to save the recovery code, and no longer shows the code once *I saved it* is pressed.
 
 The algorithms are standard and their combination is ours. No outside audit was made.
 
@@ -79,7 +79,7 @@ Uninstalling does not take you out of the team, and does not delete the skill an
 
 ## The connection
 
-The worker reaches one fixed address, by one WebSocket and by two kinds of `POST` request: to create a team, and to use an owner code. The WebSocket client is that of the Node inside Orca, and it has limits that the plugin cannot change: it accepts compression when a server offers it, takes a message of up to 128 MiB before the plugin sees its size, and may keep a second TCP connection open for a moment while one closes. The plugin refuses what is larger than its own limit.
+The worker reaches one fixed address, by one WebSocket and by two kinds of `POST` request: to create a team, with a code or with none, and to use an owner code. The WebSocket client is that of the Node inside Orca, and it has limits that the plugin cannot change: it accepts compression when a server offers it, takes a message of up to 128 MiB before the plugin sees its size, and may keep a second TCP connection open for a moment while one closes. The plugin refuses what is larger than its own limit.
 
 ## Development
 
