@@ -12,8 +12,8 @@ import type { Refusal } from './mail'
 import type { Back } from './outbox'
 import type { Change } from './team'
 
-/** Waiting for the user: `SAY.no_teams`, which is the approved page's sentence without the limit that it named */
-export const OPEN = ['no_teams'] as const
+/** Waiting for the user: none */
+export const OPEN = [] as const
 
 export const SAY = {
   changed: 'This changed while you were looking. Read it again.',
