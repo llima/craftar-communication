@@ -1,5 +1,5 @@
-// No test reaches the service by the plugin's two ways out, WebSocket and fetch: src/hygiene.test.ts holds what ships to them.
-// Every test file that reaches src/connection.ts imports this one before anything else, and src/no-network.test.ts sees to it. While a test names no server of this computer there is no address. If one forgets, what would dial any other
+// No test reaches the service by the plugin's two ways out, WebSocket and fetch: src/hygiene.test.ts holds what ships to
+// them. Every test file that reaches src/connection.ts imports this one before anything else: src/no-network.test.ts sees to it. While a test names no server of this computer there is no address. If one forgets, what would dial any other
 // host throws here before a name is looked up, and the file fails at its end, since the plugin takes that error for a lost
 // connection and goes on.
 

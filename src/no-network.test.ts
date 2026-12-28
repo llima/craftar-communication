@@ -28,7 +28,9 @@ function broughtBy(file: string): Set<string> {
 const CONNECTION = join(ROOT, 'src/connection.ts')
 const reaches = (f: string) => broughtBy(f).has(CONNECTION)
 /** Its first import, for what it does and not for a name: that one is never left out when the file runs */
-const guarded = (text: string) => /^import\b.*/m.exec(text)?.[0] === "import '../test-support/no-network'"
+const guarded = (text: string) => /^import\b.*/m.exec(text.replace(/\/\*[^]*?\*\//g, ''))?.[0] === "import '../test-support/no-network'"
+/** An import() of anything but one whole text */
+const late = (text: string) => /\bimport\s*\((?!\s*(?:'[^'\n]*'|"[^"\n]*")?\s*\))/.test(text)
 /** The files that Orca's runner takes for tests, wherever they are */
 function tests(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -43,14 +45,19 @@ test('every test file that reaches the connection imports the guard, and before 
   const files = [...tests(ROOT), join(ROOT, 'test-support/two-sided.ts')]
   assert.ok(files.filter(reaches).length > 10)
   assert.deepEqual(files.filter((f) => reaches(f) && !guarded(readFileSync(f, 'utf8'))).map((f) => relative(ROOT, f)), [])
-  // A path made while it runs is not followed, so who has one brings the guard too
-  const made = files.filter((f) => /\bimport\s*\(\s*[^\s'")]/.test(readFileSync(f, 'utf8')))
+  // A path made while it runs is not followed, so who has one, itself or in what it brings, imports the guard too
+  const made = files.filter((f) => [...broughtBy(f)].some((b) => late(readFileSync(b, 'utf8'))))
   assert.deepEqual(made.filter((f) => !guarded(readFileSync(f, 'utf8'))).map((f) => relative(ROOT, f)), [])
+})
+
+test('a path made while it runs is told from one that is written', () => {
+  for (const text of ["import('./a')", 'import( "./a" )', 'import()']) assert.equal(late(text), false, text)
+  for (const text of ["import('./' + name)", 'import(`./${name}`)', 'import(name)']) assert.equal(late(text), true, text)
 })
 
 test('an import of its types, or one that is not the first, is not the guard', () => {
   assert.equal(guarded("// what it is\nimport '../test-support/no-network'\nimport { x } from './x'\n"), true)
-  for (const text of ["import type { x } from '../test-support/no-network'\n", "import { x } from './x'\nimport '../test-support/no-network'\n", "// import '../test-support/no-network'\n", '']) assert.equal(guarded(text), false, text)
+  for (const text of ["import type { x } from '../test-support/no-network'\n", "import { x } from './x'\nimport '../test-support/no-network'\n", "// import '../test-support/no-network'\n", "/*\nimport '../test-support/no-network'\n*/\n", '']) assert.equal(guarded(text), false, text)
 })
 
 test('with the guard alone there is no address', () => assert.equal(service(), null))
