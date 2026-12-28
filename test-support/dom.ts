@@ -59,10 +59,13 @@ export class FakeElement extends FakeNode {
   removeAttribute(k: string) { this.attributes.delete(k) }
   addEventListener(name: string, f: Listener) { this.listeners.set(name, [...(this.listeners.get(name) ?? []), f]) }
   /** The page's own script sends events too, and those are never trusted */
-  dispatch(name: string, trusted = false) { for (const f of this.listeners.get(name) ?? []) f({ isTrusted: trusted, target: this, preventDefault() {} }) }
+  dispatch(name: string, trusted = false, detail = 0) { for (const f of this.listeners.get(name) ?? []) f({ isTrusted: trusted, detail, target: this, preventDefault() {} }) }
   getBoundingClientRect() { return { left: 0, top: this.top, bottom: this.top + this.clientHeight } }
   select() { this.selected = true }
   focus() {}
+  /** How often the panel took the focus off it */
+  blurred = 0
+  blur() { this.blurred++ }
   get all(): FakeElement[] { return this.childNodes.flatMap((c) => (c instanceof FakeElement ? [c, ...c.all] : [])) }
   querySelectorAll(tag: string) { return this.all.filter((e) => e.tagName === tag.toUpperCase()) }
 }
@@ -82,9 +85,9 @@ export function fakePage() {
   return { document, body, window: { addEventListener: on, getSelection: () => ({ selectAllChildren: (e: FakeElement) => { selected.push(e) } }) }, selected, event: (name: string, e: object = {}) => { for (const f of listeners.get(name) ?? []) f(e) } }
 }
 
-/** As a person's hand does it: nothing for a button that is off */
-export function press(e: FakeElement, o: { trusted?: boolean } = {}): void {
-  if (!e.disabled) e.dispatch('click', o.trusted ?? true)
+/** As a person's hand does it: nothing for a button that is off. A page counts the clicks of a pointer, and gives 0 to a key. */
+export function press(e: FakeElement, o: { trusted?: boolean; key?: boolean } = {}): void {
+  if (!e.disabled) e.dispatch('click', o.trusted ?? true, o.key ? 0 : 1)
 }
 export function type(e: FakeElement, value: string): void {
   e.value = value

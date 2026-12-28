@@ -42,6 +42,17 @@ test('a drawing keeps the elements that stay, with their field and their place',
   assert.equal(b.value, 'marked')
 })
 
+test('a button that a pointer pressed keeps no focus, and one that a key pressed keeps it', () => {
+  // Else the next key, whatever it is, draws the ring around it
+  let clicks = 0
+  show(h('button', { key: 'fold', click: () => { clicks++ } }, 'acme-shop'))
+  const fold = button(body, 'acme-shop')
+  press(fold, { key: true })
+  assert.deepEqual([clicks, fold.blurred], [1, 0])
+  press(fold)
+  assert.deepEqual([clicks, fold.blurred], [2, 1])
+})
+
 test('a press waits 700 ms after its button shows up, gets another target or moves', async () => {
   const tries = async (words: string, ms: number) => { clock += ms; press(button(body, words)); await settle(); return pressed.splice(0) }
   show(row('one'), row('two'))

@@ -136,7 +136,11 @@ function make(k: Node_ | string, id: string): Node {
   const mine: Its = { id, props: {}, now: k.props }
   its.set(e, mine)
   for (const [name, value] of Object.entries(k.props.svg ?? {})) e.setAttribute(name, value)
-  if (k.props.click) e.addEventListener('click', () => mine.now.click?.())
+  if (k.props.click) e.addEventListener('click', (by) => {
+    // Pressed by a pointer it keeps no focus: the next key, whatever it is, would draw the ring around it
+    if ((by as MouseEvent).detail > 0) (e as HTMLElement).blur()
+    mine.now.click?.()
+  })
   if (k.props.scroll) e.addEventListener('scroll', () => mine.now.scroll?.())
   if (k.props.input) e.addEventListener('input', () => mine.now.input?.((e as HTMLInputElement).value))
   return e
