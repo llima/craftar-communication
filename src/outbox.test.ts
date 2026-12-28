@@ -419,6 +419,22 @@ test('the coordinators of the last 500 conversations are remembered', async () =
   assert.deepEqual([p.outbox.origin('c0'), p.outbox.origin('c1')?.tab, table.all().length], [null, 'X', 500])
 })
 
+test('a row that an earlier version kept offers nobody, and takes the next question', async () => {
+  const { ben, p } = await acme()
+  const first = await press(p, ben.person)
+  await p.outbox.run()
+  const table = p.store.table<{ conversation: string; origin: Origin; at: number; messages?: string[] }>('origins')
+  const { messages, ...old } = table.all()[0]
+  assert.deepEqual([messages, p.outbox.asker(old.conversation, first.id)?.tab], [[first.id], 'COORDINATOR'])
+  await table.put(old.conversation, old)
+  const again = await p.again()
+  await again.resume()
+  assert.deepEqual([again.outbox.origin(old.conversation)?.tab, again.outbox.asker(old.conversation, first.id)], ['COORDINATOR', null])
+  const next = await press(again, ben.person, 'next', { conversation: old.conversation, title: null, origin: old.origin })
+  await again.outbox.run()
+  assert.deepEqual([next, first].map((d) => again.outbox.asker(old.conversation, d.id)?.tab ?? null), ['COORDINATOR', null])
+})
+
 test('tried with no answer and not stored, then a new epoch: made again, not the old bytes for ever', async () => {
   const { t, ana, ben, s, p } = await acme()
   p.time.connected = false
