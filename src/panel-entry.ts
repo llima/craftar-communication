@@ -14,6 +14,8 @@ type Typed = { code: string; teamName: string; name: string; label: string; reco
 const NOTHING: Typed = { code: '', teamName: '', name: '', label: '', recovery: '' }
 
 let typed = { ...NOTHING }
+/** With no team: the two choices, or the page of one. An entry that waits has its own. */
+let page: 'first' | 'create' | 'join' = 'first'
 /** What the last code that was answered about is for. Until the next answer its fields stay, and nothing leaves. */
 let known: { code: string; kind: Kind | null; label: string } = { code: '', kind: null, label: '' }
 /** Why an entry stopped, as it stood when another code was typed: it is no answer to this one */
@@ -21,6 +23,8 @@ let old: string | null = null
 /** Of a team with more than one owner: who comes back is asked, for the code that was pressed */
 type Pressed = { code: string; label: string; recovery: string }
 let owners: { team: string; people: Who[]; sent: Pressed } | null = null
+/** One stay on a form: what a press of the one before Back asks is dropped */
+let stay = {}
 /** One of them was chosen: what comes of it is said over the form */
 let chosen = false
 /** The history of a team that is gone is read, and whether its copy is to be deleted is asked */
@@ -32,6 +36,8 @@ export const gonePlace = (ui: Ui): string => (deleting ? 'erase' : historyPlace(
 /** In a team, or in none that is left: nothing of the screen before stays */
 export function entryLeft(screen: View['screen']): void {
   if (screen !== 'gone') [reading, deleting] = [false, false]
+  // Not when one is gone: a view of before its erasure may come after the press that asked for a code
+  if (screen === 'team') page = 'first'
   if (screen !== 'team' && screen !== 'gone') return
   typed = { ...NOTHING }
   known = { code: '', kind: null, label: '' }
@@ -51,20 +57,24 @@ export const noStore = (ui: Ui): Kid[] => [
 
 // Entering
 
-type Words = { title: string; press: string; code: string; fields: Exclude<keyof Typed, 'code'>[]; more: string | null }
+type Words = { title: string; press: string; code: string | null; fields: Exclude<keyof Typed, 'code'>[]; more: string | null }
 const LABELS = { teamName: 'Name of the team', name: 'Your name, as the team sees it', label: 'Name of this computer', recovery: 'Recovery code of your team' } as const
 const JOIN: Words = {
-  title: 'Join your team', press: 'Join', code: 'Your code', fields: ['name'],
-  more: 'No code? Ask the owner of your team for an invitation. Your messages are encrypted on this computer before they leave it.',
+  title: 'Join a team', press: 'Join', code: 'Your code', fields: ['name'],
+  more: 'No code? Ask the owner of your team for an invitation.',
 }
 const WORDS: Record<Kind, Words> = {
   invite: JOIN,
   machine: { title: 'Add this computer', press: 'Join', code: 'Your code', fields: ['label'], more: 'This computer joins as you, and reads your history.' },
-  team: { title: 'Create your team', press: 'Create', code: 'Your code', fields: ['teamName', 'name', 'label'], more: null },
+  team: { title: 'Create your team', press: 'Create', code: 'Your code', fields: ['teamName', 'name'], more: null },
   owner: {
     title: 'Recover your team', press: 'Recover', code: 'Code from the operator', fields: ['recovery'],
     more: 'Your lost computers are turned off, and you get a new recovery code.',
   },
+}
+const NEW: Words = {
+  title: 'Create your team', press: 'Create', code: null, fields: ['teamName', 'name'],
+  more: 'The service can read these two names. It cannot read your messages.',
 }
 const WAITS = { create: 'team', join: 'invite', recover: 'owner' } as const
 
@@ -74,6 +84,16 @@ function write(ui: Ui, code: string): void {
   typed.code = code
   ui.say('enter', null)
   void look(ui)
+}
+
+/** The names stay */
+function back(ui: Ui): void {
+  page = 'first'
+  stay = {}
+  typed.code = ''
+  known = { code: '', kind: null, label: '' }
+  old = ui.view.enter?.stopped ?? null
+  ui.say('enter', null)
 }
 
 /** At each view, for a code that nobody answered about */
@@ -89,10 +109,13 @@ async function look(ui: Ui): Promise<void> {
 }
 
 /** Another press than the first answers it: whatever that says is over the form again */
-const asksWhich = (ui: Ui, sent: () => Pressed) => (did: Did): void => {
-  chosen = false
-  owners = did.ok || !did.owners ? null : { ...did.owners, sent: sent() }
-  ui.redraw()
+const asksWhich = (ui: Ui, sent: () => Pressed) => {
+  const mine = stay
+  return (did: Did): void => {
+    chosen = false
+    owners = did.ok || !did.owners || stay !== mine ? null : { ...did.owners, sent: sent() }
+    ui.redraw()
+  }
 }
 
 function which(ui: Ui, { team, people, sent }: NonNullable<typeof owners>): Kid[] {
@@ -110,32 +133,44 @@ export function entry(ui: Ui): Kid[] {
   const { waiting = null, text = null, stopped = null } = ui.view.enter ?? {}
   if (waiting !== null || stopped === null) old = null
   if (waiting !== null && chosen) owners = null
+  // The newest reason, and one
+  const why = waiting === null && (ui.said('enter') ?? (stopped !== null && stopped !== old && note(stopped, true, 'stopped')))
+  const to = (where: typeof page) => () => { page = where; ui.redraw() }
+  if (waiting === null && page === 'first') return [
+    sec('Start here'),
+    h('div', { class: 'pick' }, turn('Create a team', to('create'), 'b go big'), quiet('You start it, and invite the others.')),
+    h('div', { class: 'pick' }, turn('Join a team', to('join'), 'b big'), quiet('You have a code from someone in the team.')),
+    quiet('Your messages are encrypted on this computer before they leave it.'),
+    why,
+    ...agentFiles(ui),
+  ]
   // A view that was read before the answer may still wait
   if (owners !== null && waiting === null) return which(ui, owners)
   const kind = waiting === null || (waiting === 'join' && known.kind === 'machine') ? known.kind : WAITS[waiting]
-  const words = kind === null ? JOIN : WORDS[kind]
+  // One made with a code, typed here, keeps its form
+  const fresh = waiting === null ? page === 'create' : waiting === 'create' && typed.code === ''
+  const words = fresh ? NEW : kind === null ? JOIN : WORDS[kind]
   // One that waits goes on without what was typed, which is here only until the page closes
-  const shown = waiting === null || (typed.code !== '' && waiting !== 'recover')
+  const shown = waiting === null || (waiting !== 'recover' && (typed.code !== '' || (fresh && typed.teamName !== '')))
   const field = (name: keyof Typed, label: string, input: (v: string) => void, placeholder?: string) =>
     h('label', { key: name }, label, h('input', { value: typed[name], placeholder, disabled: waiting !== null, input }))
-  const told = ui.said('enter')
   // The fields may say something else by the time it is answered
   let pressed: Pressed = { code: '', label: '', recovery: '' }
-  const lacks = [typed.code, ...words.fields.map((f) => typed[f])].some((v) => v.trim() === '')
+  const lacks = [...(words.code === null ? [] : [typed.code]), ...words.fields.map((f) => typed[f])].some((v) => v.trim() === '')
   return [
+    waiting === null && h('button', { class: 'lk', key: 'back', disabled: ui.acting('enter'), click: () => back(ui) }, 'Back'),
     sec(words.title),
     text !== null && note(text, true, 'waits'),
-    shown && field('code', words.code, (v) => write(ui, v), kind === 'owner' ? undefined : 'Paste the code you received'),
+    shown && words.code !== null && field('code', words.code, (v) => write(ui, v), kind === 'owner' ? undefined : 'Paste the code you received'),
     ...(shown ? words.fields : []).map((f) => field(f, LABELS[f], (v) => { typed[f] = v; ui.redraw() }, f === 'recovery' ? 'The code you saved' : undefined)),
-    // The newest reason, and one
-    waiting === null && (told ?? (stopped !== null && stopped !== old && note(stopped, true, 'stopped'))),
+    why,
     asks(ui, words.press, {
-      at: 'enter', name: 'cc.enter', target: `enter ${kind}`, kind: 'b go', off: waiting !== null || lacks || known.code !== typed.code,
+      at: 'enter', name: 'cc.enter', target: `enter ${fresh ? 'new' : kind}`, kind: 'b go', off: waiting !== null || lacks || known.code !== typed.code,
       // Only what is on the page: a name of the computer that is not there is the one it had
       input: () => {
         const only = (f: (typeof words.fields)[number]) => (words.fields.includes(f) ? typed[f] : null)
         pressed = { code: typed.code, label: known.label, recovery: typed.recovery }
-        return { code: typed.code, teamName: only('teamName'), name: only('name'), label: only('label') ?? known.label, recovery: only('recovery'), person: null }
+        return { code: fresh ? null : typed.code, teamName: only('teamName'), name: only('name'), label: fresh || kind === 'team' ? null : only('label') ?? known.label, recovery: only('recovery'), person: null }
       },
       then: asksWhich(ui, () => pressed),
     }),
@@ -160,7 +195,7 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
   if (g.how === 'deleted') return [
     title,
     quiet(g.by !== null && `${g.by}, an owner, deleted the team${at}.`, g.copy === 'gone' && `${g.by === null ? '' : ' '}Its messages and keys were deleted from this computer.`),
-    ui.said('erase'), erase(ui, 'erase', 'Paste a code', g.press),
+    ui.said('erase'), erase(ui, 'erase', 'Paste a code', g.press, (did) => { if (did.ok) { page = 'join'; ui.redraw() } }),
     ...(g.copy === 'gone' ? agentFiles(ui) : []),
   ]
   const turnTo = (d: boolean) => () => { deleting = d; ui.say('erase', null) }

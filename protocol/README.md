@@ -136,10 +136,10 @@ Address: `wss://<host>/v1/teams/<team id>`.
 
 | Call | Body | Answer |
 |------|------|--------|
-| `POST /v1/teams` | `{code, record}`, the record being a `genesis` | `{team}` |
+| `POST /v1/teams` | `{code?, record}`, the record being a `genesis` | `{team}` |
 | `POST /v1/owner-codes` | `{code}` | `{team}`: which team the code is for, without consuming it |
 
-`readTeamRequest` and `readOwnerRequest` read them, with a frame's limits of size and depth; the record is left for `applyRecord(null, record)`, which checks its signature too and refuses any other type. The answer is 200. An error is `{type: "error", code}`, with `retryAfter` where stated, and status 400, except `code_invalid` 403, `too_large` 413, `rate_limited` 429 and `internal` 500.
+`readTeamRequest` gives `code: null` for a body with no `code`, which only a service that is open to them takes. `readTeamRequest` and `readOwnerRequest` read them, with a frame's limits of size and depth; the record is left for `applyRecord(null, record)`, which checks its signature too and refuses any other type. The answer is 200. An error is `{type: "error", code}`, with `retryAfter` where stated, and status 400, except `code_invalid` 403, `too_large` 413, `rate_limited` 429 and `internal` 500.
 
 ### Client frames
 
@@ -203,7 +203,7 @@ The `wrap` of `append` and of `ready` is `{nonce, ct}`; in `ready` it is `null` 
 | `clock` | the time is too far from the server's clock |
 | `invite_closed` | the invitation is used, revoked, expired (the server alone judges that) or of an older epoch, or it was made for a person who has a machine again |
 | `code_invalid` | the operator's code is wrong, expired, used or of another kind |
-| `limit_reached` | a limit of the team or the person was reached |
+| `limit_reached` | a limit of the team or the person was reached; to a creation with no code, the service takes none now |
 | `rate_limited` | too many requests; `retryAfter` says how long |
 | `restoring` | the team's database is being restored |
 | `internal` | an error on the server |
@@ -267,7 +267,7 @@ The `wrap` of `append` and of `ready` is `{nonce, ct}`; in `ready` it is `null` 
 **The server, on what it stores:**
 
 - One at a time: every check here is asynchronous, so a record or a message is judged and written on the same state, with nothing in between. `ok` comes only after the write.
-- *Repeats* come before any other check, except while a restore has the team closed: a record or a message already stored gets the same answer, and the same id with other bytes is `id_conflict`. A creation code already used answers the team it made, for the same `genesis` and while that team exists, also for 7 days after it expires; for another `genesis` it is `code_invalid`.
+- *Repeats* come before any other check, except while a restore has the team closed: a record or a message already stored gets the same answer, and the same id with other bytes is `id_conflict`. A creation code already used answers the team it made, for the same `genesis` and while that team exists, also for 7 days after it expires; for another `genesis` it is `code_invalid`. A creation with no code, sent again, answers the same team, also once the service no longer takes them.
 - *The clock:* `at` within 24 hours, except in `genesis`, and `expiresAt`; neither for a `lost` record.
 - *While a restore has the team closed*, only `log` and a `lost` append are served, before the operator confirms a version: anything else, `sync` included, is `restoring`.
 - *`lost`* is accepted only while a restore has the team closed; otherwise `forbidden`, unless the record is already stored. It is kept apart, as what that machine offers: it enters no log, changes nobody's rights and is shown to nobody else, until the operator confirms a version.

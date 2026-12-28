@@ -3065,8 +3065,32 @@
       }
     },
     {
-      "name": "readTeamRequest: no code",
+      "name": "readTeamRequest: a record with no code",
       "op": "readTeamRequest",
+      "in": {
+        "text": "{\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "out": {
+        "body": {
+          "code": null,
+          "record": {
+            "payload": "e30",
+            "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      }
+    },
+    {
+      "name": "readTeamRequest: a code that is null",
+      "op": "readTeamRequest",
+      "in": {
+        "text": "{\"code\":null,\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
+      },
+      "refuse": "invalid"
+    },
+    {
+      "name": "readOwnerRequest: no code",
+      "op": "readOwnerRequest",
       "in": {
         "text": "{\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
       },
@@ -3139,14 +3163,6 @@
         }
       },
       "refuse": "too_large"
-    },
-    {
-      "name": "readOwnerRequest: no code",
-      "op": "readOwnerRequest",
-      "in": {
-        "text": "{\"record\":{\"payload\":\"e30\",\"sig\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}"
-      },
-      "refuse": "invalid"
     },
     {
       "name": "readOwnerRequest: an empty code",

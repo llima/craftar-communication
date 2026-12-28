@@ -1,6 +1,6 @@
 // Every sentence that the panel shows because of something the worker says, letter for letter as the user approved it
-// (Spec 69 section 4). A name that comes in is already `shown`. One that is still to be approved is `null`, and the panel
-// shows nothing in its place: `OPEN` names them, and `release.yml` releases nothing while it holds one.
+// (Spec 69 section 4). A name that comes in is already `shown`. `OPEN` names each one that is
+// still to be approved, and `release.yml` releases nothing while it holds one.
 
 import { Refused, type ErrorCode } from '../protocol/index'
 import type { Act } from './changes'
@@ -12,8 +12,8 @@ import type { Refusal } from './mail'
 import type { Back } from './outbox'
 import type { Change } from './team'
 
-/** Waiting for the user: none */
-export const OPEN = [] as const
+/** Waiting for the user: `SAY.no_teams`, which is the approved page's sentence without the limit that it named */
+export const OPEN = ['no_teams'] as const
 
 export const SAY = {
   changed: 'This changed while you were looking. Read it again.',
@@ -38,6 +38,7 @@ export const SAY = {
   names: 'Each name needs 1 to 60 characters, on one line.',
   entering: 'This computer is already in a team, or is still joining one.',
   limit: 'Your team reached a limit of the service. Nothing was changed. Try again later.',
+  no_teams: 'No new teams can be created now. You can still join a team with a code.',
   epochs: 'You turned off too many computers this month. Ask an owner to turn this one off.',
   own_codes: 'Too many codes for new computers are open. Wait 15 minutes, or cancel one of yours.',
   too_many: 'Your last change was not made: the service had too many requests. Do it again in a few minutes.',
@@ -88,7 +89,7 @@ export const NOTICE = {
   lost_page: 'Some drafts kept on this computer could not be read, and were lost.',
   recovery: 'Keep this recovery code somewhere safe. It is shown only now.',
   ready: (team: string) => `Team ${team} is ready`,
-  created: 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.',
+  created: 'Keep it somewhere safe. It stays here until you press I saved it.',
   created_more: 'If every computer of the team is lost, this code and one from the operator open the history again.',
   recovery_removed: (who: string) =>
     `${who} was an owner and may have the recovery code, so your team has a new one. The old one no longer works. Keep this one somewhere safe. It is shown only now.`,
@@ -221,6 +222,7 @@ export function why(e: unknown, during: During, limit: string | null = null, now
     case 'too_large':
       return SAY.long
     case 'limit_reached':
+      if (during === 'create') return SAY.no_teams
       return limit ?? SAY.limit
     default:
       return SAY.changed

@@ -12,6 +12,8 @@ type On = { hello(): void; ready(r: Ready): Promise<void>; line(l: Line): Promis
 export function gate(w: { service: Service | null; make(t: AcmeTeam): Service }) {
   const g = {
     codes: new Map<string, string | null>(), wraps: new Map<string, P.Wrap>(), posts: [] as unknown[], logins: [] as string[],
+    /** It makes a team for a request with no code */
+    open: true,
     /** It serves a computer that was removed as if it were not */
     blind: false,
     /** Another one after each restore */
@@ -28,16 +30,21 @@ export function gate(w: { service: Service | null; make(t: AcmeTeam): Service })
   const post = async (path: string, body: any): Promise<{ team: string }> => {
     g.posts.push({ path, ...body })
     await g.before({ type: path })
-    if (!g.codes.has(body.code)) throw new ServiceError('code_invalid')
+    const free = path === '/v1/teams' && !('code' in body)
+    if (free && !g.open) throw new ServiceError('limit_reached')
+    if (!free && !g.codes.has(body.code)) throw new ServiceError('code_invalid')
     if (path === '/v1/owner-codes') return { team: team()!.state.team }
     const { hash } = await P.readRecord(body.record)
-    const used = g.codes.get(body.code)
+    // With no code the record alone says which team it is
+    const key = free ? hash : body.code
+    const used = g.codes.get(key)
     if (used && used !== hash) throw new ServiceError('code_invalid')
     if (!used) {
       const t = new (AcmeTeam as any)() as AcmeTeam
       t.records = []
       await t.keep(body.record)
-      g.codes.set(body.code, hash)
+      g.codes.set(key, hash)
+      if (free && w.service) throw new Error('there is a team here')
       w.service = w.make(t)
     }
     await g.after({ type: path })

@@ -1836,8 +1836,11 @@ function generateFramesJson({ actors, machine, four, logs }) {
   const body = (op, name, value, out) => cases.push({ name: `${op}: ${name}`, op, in: { text: typeof value === 'string' ? value : JSON.stringify(value) }, ...(out ? { out: { body: out } } : { refuse: 'invalid' }) })
   body('readTeamRequest', 'a code and a record', { code: 'ccm1-team.acme', record: signedText, extra: 1 }, { code: 'ccm1-team.acme', record: signedText })
   body('readOwnerRequest', 'a code', { code: 'ccm1-owner.acme' }, { code: 'ccm1-owner.acme' })
+  // a team may be asked for with no code; a code that is there and is no code is refused
+  body('readTeamRequest', 'a record with no code', { record: signedText }, { code: null, record: signedText })
+  body('readTeamRequest', 'a code that is null', { code: null, record: signedText })
+  body('readOwnerRequest', 'no code', { record: signedText })
   for (const op of ['readTeamRequest', 'readOwnerRequest']) {
-    body(op, 'no code', { record: signedText })
     body(op, 'an empty code', { code: '', record: signedText })
     body(op, 'a code with a newline', { code: 'a\n', record: signedText })
     body(op, 'a code that is a number', { code: 1, record: signedText })

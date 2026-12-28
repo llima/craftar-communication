@@ -67,6 +67,69 @@ test('a team is made with one code, and its recovery code is shown until it was 
   assert.ok(![...c.data.values()].join().includes(shown.slice(0, 14)))
 })
 
+test('a team is made with no code: one request, which has none, and its recovery code is there', async () => {
+  const { g, c } = await empty()
+  const made = c.entering.create({ code: null, ...NEW })
+  await c.run()
+  assert.equal(await made, 'in')
+  isIn(c, g.team())
+  assert.equal(g.posts.length, 1)
+  assert.deepEqual(Object.keys(g.posts[0] as object).sort(), ['path', 'record'])
+  assert.ok(c.recovery.pending())
+  assert.ok(c.recovery.first())
+})
+
+test('with no code, a lost answer and a restart: the same bytes, and one team', async () => {
+  for (const [when, why] of [['after', 'lost'], ['before', 'lost'], ['before', 'internal']] as const) {
+    const { g, c } = await empty()
+    fails(g, when, '/v1/teams', why, 2)
+    assert.equal(await c.entering.create({ code: null, ...NEW }), 'waiting')
+    assert.deepEqual([c.entering.waiting(), c.recovery.pending()], ['create', null])
+    const d = await c.again()
+    await d.entering.resume()
+    await d.run()
+    isIn(d, g.team())
+    assert.ok(g.posts.length > 1)
+    assert.equal(new Set(g.posts.map((p) => JSON.stringify(p))).size, 1)
+    assert.ok(!('code' in (g.posts[0] as object)))
+    assert.ok(d.recovery.pending())
+  }
+})
+
+test('a service that takes no new team: nothing is left here, and an invitation still works', async () => {
+  const { t, ana, g, c } = await acme()
+  g.open = false
+  await assert.rejects(c.entering.create({ code: null, ...NEW }), { code: 'limit_reached' })
+  isOut(c)
+  const { code } = await invitation(g, ana)
+  const joined = c.entering.join({ code, name: 'Cat', label: 'Computer 1' })
+  await c.run()
+  assert.equal(await joined, 'in')
+  isIn(c, t)
+})
+
+test('a service that closed after making a team whose answer was lost: the computer is in it', async () => {
+  const { g, c } = await empty()
+  fails(g, 'after', '/v1/teams', 'lost')
+  assert.equal(await c.entering.create({ code: null, ...NEW }), 'waiting')
+  g.open = false
+  await c.run()
+  assert.equal(g.posts.length, 2)
+  assert.equal(JSON.stringify(g.posts[0]), JSON.stringify(g.posts[1]))
+  isIn(c, g.team())
+  assert.ok(c.recovery.pending())
+})
+
+test('a service that closed before a waiting creation reached it: it ends, and why is kept for the page', async () => {
+  const { g, c } = await empty()
+  fails(g, 'before', '/v1/teams', 'lost')
+  assert.equal(await c.entering.create({ code: null, ...NEW }), 'waiting')
+  g.open = false
+  await c.run()
+  isOut(c)
+  assert.deepEqual(c.entering.stopped(), { kind: 'create', code: 'limit_reached' })
+})
+
 test('a code with a changed character, or of another kind, asks nobody', async () => {
   const { g, code, c } = await empty()
   const bad = code.slice(0, -1) + (code.endsWith('A') ? 'B' : 'A')
@@ -76,7 +139,7 @@ test('a code with a changed character, or of another kind, asks nobody', async (
   await assert.rejects(c.entering.create({ code: owner, ...NEW }), { reason: 'code_invalid' })
   await assert.rejects(c.entering.join({ code, name: 'Ben', label: 'x' }), { reason: 'code_invalid' })
   await assert.rejects(c.entering.recover({ code: owner, recovery: 'AAAA', label: 'x' }), { reason: 'code_invalid' })
-  await assert.rejects(c.entering.create({ code, ...NEW, name: '' }), P.Refused)
+  for (const one of [code, null]) await assert.rejects(c.entering.create({ code: one, ...NEW, name: '' }), P.Refused)
   assert.deepEqual([g.posts, g.logins, c.data.size, c.secrets.w.writes], [[], [], 0, 0])
 })
 

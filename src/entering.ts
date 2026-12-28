@@ -18,7 +18,7 @@ type Machine = { id: string; label: string }
 /** `tried`: its record may have reached the service */
 type Pending = { machine: Machine; tried: boolean } & (
   /** `wait`: when the service asked for time, by this computer's clock, and how long it was */
-  | { kind: 'create'; code: string; record: SignedRecord; wait?: { until: number; ms: number } | null }
+  | { kind: 'create'; code: string | null; record: SignedRecord; wait?: { until: number; ms: number } | null }
   | { kind: 'join'; code: string; person: { id: string; name: string } | null; record: SignedRecord | null }
   /** `touches`: what the first record stood on. In another place in the log it is signed again only while that is the same. */
   | { kind: 'recover'; code: string; recovery: string; person: string | null; record: SignedRecord | null; touches: string | null }
@@ -173,12 +173,12 @@ export class Entering {
     return readCode(code).then((c) => c.kind, () => null)
   }
 
-  create(p: { code: string; teamName: string; name: string; label: string }): Promise<Entry> {
+  create(p: { code: string | null; teamName: string; name: string; label: string }): Promise<Entry> {
     return this.pressing(() => this.creates(p))
   }
 
-  private async creates(p: { code: string; teamName: string; name: string; label: string }): Promise<Entry> {
-    await this.codeOf(p.code, ['team'])
+  private async creates(p: { code: string | null; teamName: string; name: string; label: string }): Promise<Entry> {
+    if (p.code !== null) await this.codeOf(p.code, ['team'])
     for (const s of [p.teamName, p.name, p.label]) checkName(s)
     const m = await this.newMachine()
     const [key, first20, person] = [this.random(32), this.random(20), this.id()]
@@ -191,7 +191,7 @@ export class Entering {
       machine: { id: m.id, ...m.pub, label: p.label }, retentionDays: 365, recoveryKeys: pubs, epoch,
     })
     const { state } = await applyRecord(null, record)
-    const pending: Pending = { kind: 'create', code: p.code.trim(), record, machine: { id: m.id, label: p.label }, tried: false }
+    const pending: Pending = { kind: 'create', code: p.code?.trim() ?? null, record, machine: { id: m.id, label: p.label }, tried: false }
     return this.begin(m, state.team, [key], pending, async () => this.postTeam(pending), async () => this.recovery.keep(await newRecovery(first20, state.team), 1))
   }
 
@@ -451,7 +451,7 @@ export class Entering {
       return this.later(p)
     }
     try {
-      await this.post('/v1/teams', { code: p.code, record: p.record })
+      await this.post('/v1/teams', p.code === null ? { record: p.record } : { code: p.code, record: p.record })
     } catch (e) {
       const code = e instanceof ServiceError ? e.code : 'lost'
       if (first && (code === 'restoring' || code === 'rate_limited')) return this.undo(e)

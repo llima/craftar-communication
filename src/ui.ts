@@ -13,6 +13,8 @@ export type Ui = {
   ask<T>(name: string, input?: Input): Promise<T>
   /** A press (`whole` gets the answer as it came): what failed is said beside `at`, and the worker is read again. `ok` is that it was taken: whether it is done, the view says. */
   act(at: string, name: string, input: Input, whole?: (answer: unknown) => void): Promise<Did>
+  /** Whether the last press at `at` has no answer yet */
+  acting(at: string): boolean
   /** What the last press at `at` said. `known`: what is said there already. */
   said(at: string, known?: string | null): Node_ | null
   say(at: string, text: string | null): void

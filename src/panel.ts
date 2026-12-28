@@ -7,7 +7,7 @@ import { PANEL_CSS } from './panel-styles'
 import type { Did } from './requests'
 import { entry, entryLeft, entryRead, gone, gonePlace, locked, noStore, readsGone } from './panel-entry'
 import { handLeft, measure } from './panel-hand'
-import { NOT_COPIED, notices } from './panel-cards'
+import { NOT_COPIED, codeRead, firstCode, notices } from './panel-cards'
 import { history, historyLeft, historyPlace, historyRead, historyScroll, historyHidden } from './panel-history'
 import { projects, projectsLeft, projectsPlace, projectsRead } from './panel-projects'
 import { talkHidden, talkScroll } from './panel-talk'
@@ -32,6 +32,8 @@ let again = false
 /** Whether anything of a team may be in what the tabs hold */
 let held = false
 const says = new Map<string, string>()
+/** Where a press has no answer yet */
+const acting = new Set<string>()
 /** The page that is on the screen */
 let drawn = ''
 /** One stay in a team: what a press of the one before says is dropped */
@@ -50,6 +52,9 @@ async function read(): Promise<void> {
       // The worker is starting, or gone: what is on the screen stays, and each press is checked by the worker
       const now = (await orca.plugin.request('cc.view', {}).catch(() => null)) as View | null
       if (now === null) continue
+      // A team that was just made: its owner invites somebody next
+      if (view?.screen === 'enter' && firstCode(now)) tab = 'Team'
+      codeRead(now)
       view = now
       show()
       void readTab()
@@ -90,8 +95,11 @@ const ui: Ui = {
   get view() { return view as View },
   get tab() { return tab },
   ask: (name, input = {}) => orca.plugin.request(name, input) as Promise<never>,
+  acting: (at) => acting.has(at),
   async act(at, name, input, whole) {
+    acting.add(at)
     says.delete(at)
+    show()
     const mine = stay
     let did: Did = { ok: false, say: 'The service did not answer. Try again when you are connected.', marked: null }
     try {
@@ -100,6 +108,7 @@ const ui: Ui = {
       did = 'did' in said ? said.did : said
     } finally {
       if (!did.ok && did.say !== null && stay === mine) says.set(at, did.say)
+      acting.delete(at)
       await read()
       show()
     }
@@ -133,11 +142,9 @@ function show(): void {
 
 function paint(): void {
   const { screen, teamName, online, count } = view as View
-  // A team that was just made shows its recovery code first
-  const made = screen === 'team' && firstCode(view as View)
-  const inside = screen === 'team' && !made
+  const inside = screen === 'team'
   const words = online ? 'Connected' : 'Offline'
-  const key = inside ? `${tab} ${place()}` : made ? 'made' : screen === 'gone' && readsGone() ? `gone ${gonePlace(ui)}` : screen
+  const key = inside ? `${tab} ${place()}` : screen === 'gone' && readsGone() ? `gone ${gonePlace(ui)}` : screen
   // Another page is drawn anew: nothing is selected there
   if (key !== drawn) for (const [at, said] of says) if (said === NOT_COPIED) says.delete(at)
   drawn = key
@@ -152,7 +159,6 @@ function paint(): void {
   ])
 }
 
-const firstCode = (v: View) => v.notices.some((n) => n.kind === 'recovery_code' && n.more !== null)
 const place = () => (tab === 'History' ? historyPlace(ui) : tab === 'Team' ? teamPlace() : projectsPlace(ui))
 const scrolled = () => {
   if (tab === 'History') historyScroll(ui, true)
@@ -168,7 +174,6 @@ function body(): Kid[] {
   if (screen === 'enter') return entry(ui)
   if (screen === 'gone') return left === null ? [] : gone(ui, left)
   if (screen !== 'team') return []
-  if (firstCode(view as View)) return notices(ui, (view as View).notices)
   if (tab === 'History') return history(ui)
   if (tab === 'Team') return its === null ? [] : team(ui, its)
   return waits === null ? [] : projects(ui, waits)

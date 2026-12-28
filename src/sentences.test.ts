@@ -30,6 +30,7 @@ test('why a press failed: never as done, and never a sentence for another cause'
     [new Refused('invalid', 'name'), 'join', 'Each name needs 1 to 60 characters, on one line.'],
     [new ServiceError('forbidden'), 'join', 'This computer is already in a team, or is still joining one.'],
     [new ServiceError('limit_reached'), 'invite', SAY.invites],
+    [new ServiceError('limit_reached'), 'create', 'No new teams can be created now. You can still join a team with a code.'],
   ] as [unknown, During, string | null][]) assert.equal(why(e, during, SAY.invites, now), says, `${String(e)} ${during}`)
   const limit = 'Your team reached a limit of the service. Nothing was changed. Try again later.'
   assert.equal(why(new ServiceError('limit_reached'), 'recovery'), limit, 'a limit nobody can name is not given the name of another')

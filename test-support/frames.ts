@@ -114,8 +114,10 @@ const LEFT_OUT: Partial<GoneView> = { how: 'left_out', by: null, at: null, owner
   { seq: 13, at: at(14, 10), type: 'x', text: 'Cora was removed', by: 'by Ana' }, { seq: 14, at: at(14, 22), type: 'x', text: 'Dan joined', by: 'invited by Ana' }] }
 const LOST_INVITES: Partial<GoneView> = { ...LEFT_OUT, lost: [
   { seq: 13, at: at(14, 10), type: 'x', text: 'An invitation was made', by: 'by Ana' }, { seq: 14, at: at(14, 22), type: 'x', text: 'An invitation was cancelled', by: 'by Ana' }] }
-const CODE_FIRST = notice('recovery_code', 'You are its owner. Keep this recovery code somewhere safe. It is shown only now.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })
-const CODE_LEFT = { ...CODE_FIRST, title: null }
+const CODE_FIRST = notice('recovery_code', 'Keep it somewhere safe. It stays here until you press I saved it.', { title: 'Team acme is ready', act: 'saved', code: 'EXAMPLE-0000-0000-0000-0000', more: 'If every computer of the team is lost, this code and one from the operator open the history again.' })
+const CODE_LEFT = { ...CODE_FIRST, title: null, text: 'Keep this recovery code somewhere safe. It is shown only now.' }
+/** Ana, alone in the team that she just made */
+const ALONE = { people: [someone('Ana', { me: true, role: 'owner', computers: [computer('a1')] })], computers: [{ ...computer('a1'), here: true }] }
 const NO_KEYS = notice('no_keys', 'This computer is in the team, but the team key did not come with the code. It cannot read or send. Ask an owner to remove it and invite you again.', { act: 'erase', press: 'p' })
 const JOINING = { waiting: 'join' as const, text: 'You are not in the team yet. You do not need to paste the code again.' + KEEPS }
 
@@ -228,17 +230,24 @@ export const FRAMES: Record<string, Frame> = {
   'team files removed': shows(team({}, ['Skill and program>Remove'], { end: true, then: { setup: NOT_SET } }), 'The skill and the program were removed.'),
 
   'enter': { view: enter() },
-  'enter create': { view: enter(), type: ['EXAMPLE-CREATE-0000', 'acme', 'Ana'] },
-  'enter second computer': { view: enter(), type: ['EXAMPLE-MACHINE-0000'] },
-  'enter recover': { view: enter(), type: ['EXAMPLE-RECOVER-0000'] },
+  'enter create': shows({ view: enter(), press: ['Create a team'], type: ['acme', 'Ana'] }, 'The service can read these two names.'),
+  'enter no teams': shows({ view: enter(), press: ['Create a team'], type: ['acme', 'Ana'], after: ['Create'], answers: { 'cc.enter': no('No new teams can be created now. You can still join a team with a code.') } }, 'No new teams can be created now.'),
+  'enter join': shows({ view: enter(), press: ['Join a team'], type: ['EXAMPLE-INVITE-0000', 'Ben'] }, 'No code?'),
+  'enter operator code': shows({ view: enter(), press: ['Join a team'], type: ['EXAMPLE-CREATE-0000', 'acme', 'Ana'] }, 'Create your team'),
+  'enter second computer': shows({ view: enter(), press: ['Join a team'], type: ['EXAMPLE-MACHINE-0000'] }, 'Add this computer'),
+  'enter recover': shows({ view: enter(), press: ['Join a team'], type: ['EXAMPLE-RECOVER-0000'] }, 'Recover your team'),
   'enter waits': { view: enter(JOINING) },
-  'enter waits, typed': { view: enter(), type: ['EXAMPLE-INVITE-0000', 'Ben'], then: enter(JOINING) },
+  'enter waits, typed': shows({ view: enter(), press: ['Join a team'], type: ['EXAMPLE-INVITE-0000', 'Ben'], then: enter(JOINING) }, 'You are not in the team yet.'),
   'enter recover waits': { view: enter({ waiting: 'recover', text: 'Your team is not recovered yet. Your lost computers are still on, and the old recovery code still works. Keep it.' + KEEPS }) },
   'enter stopped': { view: enter({ stopped: 'This code no longer works. Ask for a new one.' }) },
+  'enter join, stopped': shows({ view: enter({ stopped: 'This code no longer works. Ask for a new one.' }), press: ['Join a team'] }, 'This code no longer works.', 'No code?'),
   'no key store': { view: out('no_store') },
   'key store locked': { view: out('locked', { say: 'Offline. The key store of your system does not answer, so your messages cannot be read. Unlock it, then try again.' }) },
   'service closed': { view: out('closed', { say: 'The service is not open yet. Update Craftar Communication when it is.' }) },
-  'team ready': told(CODE_FIRST),
+  'team ready': shows(team(ALONE, [], { view: { notices: [CODE_FIRST] } }), 'Invite the first person'),
+  'team ready, invited': shows(team({ ...ALONE, invites: [invite()] }, [], { view: { notices: [CODE_FIRST] } }), 'EXAMPLE-INVITE', 'Save your recovery code'),
+  'team ready, code open': shows(team({ ...ALONE, invites: [invite()] }, ['Show the code'], { view: { notices: [CODE_FIRST] } }), 'It stays here until you press I saved it.', 'EXAMPLE-0000'),
+  'team ready, on Projects': told(CODE_FIRST, { team: { ...TEAM, ...ALONE } }),
   'left': { view: gone() },
   'left, by the same person': { view: gone({ mine: true }) },
   'left, no files': { view: { ...gone(), setup: NOT_SET } },
@@ -271,7 +280,7 @@ export const FRAMES: Record<string, Frame> = {
   'no keys, ask': shows({ ...told(NO_KEYS, { online: false }), press: ['Delete this copy'] }, 'Delete the copy on this computer?'),
   'not erased, restart': { view: gone({ copy: 'going', stopped: 'This copy is not fully erased yet. Restart Orca to finish.' }) },
   'not erased, locked': { view: gone({ copy: 'going', stopped: 'This copy is not fully erased yet, because the key store of your system does not answer. Unlock it and keep Orca open. Craftar Communication keeps trying.' }) },
-  'which owner': shows({ view: enter(), type: ['EXAMPLE-RECOVER-0000', 'EXAMPLE-RECOVERY'], after: ['Recover'], answers: { 'cc.enter': { ok: false, say: null, marked: null, owners: { team: 'acme', people: [P('Ana'), P('Ben')] } } } }, 'This is me'),
+  'which owner': shows({ view: enter(), press: ['Join a team'], type: ['EXAMPLE-RECOVER-0000', 'EXAMPLE-RECOVERY'], after: ['Recover'], answers: { 'cc.enter': { ok: false, say: null, marked: null, owners: { team: 'acme', people: [P('Ana'), P('Ben')] } } } }, 'This is me'),
   'list stop trying': shows(projects({ leaving: [{ ...LEAVES, canCancel: false, stuck: 'The service does not take this message. If you stop and send it again, Ben may get it twice.' }, { ...LEAVES, id: 'l2', to: P('Cora'), title: 'Colours of the new shop' }] }), 'Stop trying'),
   'talk recipient left': shows(conversation([mine()], { drafts: [draft({ canSend: false, why: 'Ben is no longer in the team, so this was not sent. Copy what you need, then discard it.' })] }), 'Copy what you need'),
   'talk no room': shows(conversation([mine()], { drafts: [draft({ why: 'Not sent. The service has no more room for your messages. Delete old ones that you wrote, then send it again.' })] }), 'no more room'),
@@ -294,7 +303,7 @@ export const FRAMES: Record<string, Frame> = {
     { text: BAD, rows: { ...list(agent(BAD, { name: BAD, off: BAD })), project: BAD, gone: BAD } }), '<b>x</b>', 'Not sent yet'),
   'markup which project': shows(conversation([waits()], { project: null }, { answers: choices([choice(BAD, 1, { folder: BAD })]) }), '<b>x</b>', 'Which project'),
   'markup history': shows(past([], { history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null } }), '<b>x</b>'),
-  'markup which owner': shows({ view: enter(), type: ['EXAMPLE-RECOVER-0000', 'EXAMPLE-RECOVERY'], after: ['Recover'], answers: { 'cc.enter': { ok: false, say: null, marked: null, owners: { team: BAD, people: [bad, P('Ana')] } } } }, '<b>x</b>', 'This is me'),
+  'markup which owner': shows({ view: enter(), press: ['Join a team'], type: ['EXAMPLE-RECOVER-0000', 'EXAMPLE-RECOVERY'], after: ['Recover'], answers: { 'cc.enter': { ok: false, say: null, marked: null, owners: { team: BAD, people: [bad, P('Ana')] } } } }, '<b>x</b>', 'This is me'),
   'markup conversation': shows(past([BAD], { text: BAD, history: { items: [found('c1', { person: bad, title: BAD })], before: null, say: null }, talk: { ...TALK, title: BAD, person: bad, say: BAD, items: [item({ mine: false, from: bad, read: { by: BAD, place: BAD, at: day(12, 24, 11) }, closed: BAD }), item({ id: 'm2' })] } }), '<b>x</b>', 'Back to History'),
   'markup team': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)], pending: BAD })], computers: [{ ...computer('a1', BAD), here: true }], invites: [invite({ person: bad, kind: 'machine', code: BAD, until: hours(0.1) })] }, [], { changes: [{ seq: 1, at: day(12, 24), type: 'x', text: BAD, by: BAD }], view: { teamName: BAD } }), '<b>x</b>', 'Your agents'),
   'markup left': { view: { ...gone({ by: BAD }), teamName: BAD } },
@@ -332,13 +341,13 @@ export const FRAMES: Record<string, Frame> = {
   'person, no key yet': shows(team({}, ['Cora', 'Code for a new computer'], { answers: { 'cc.act': no('This computer does not hold the current team key yet. Nothing was changed. Try again later.') } }), 'does not hold the current team key yet.'),
   'team last change refused': shows(team({}, [], { view: { notices: [notice('stopped', 'Your last change was not made: the service had too many requests. Do it again in a few minutes.', { act: 'dismiss' })] } }), 'Your last change was not made', 'Add a computer'),
   'team files not removed': shows(team({}, ['Skill and program>Remove'], { end: true, answers: { 'cc.setup': { did: no('Some files for your agents could not be removed. Try again.'), ruleToDelete: null, kept: [] } } }), 'Some files for your agents could not be removed.'),
-  'enter bad name': shows({ view: enter(), type: ['EXAMPLE-INVITE-0000', 'Ben'], after: ['Join'], answers: { 'cc.enter': no('Each name needs 1 to 60 characters, on one line.') } }, 'Each name needs 1 to 60 characters'),
+  'enter bad name': shows({ view: enter(), press: ['Join a team'], type: ['EXAMPLE-INVITE-0000', 'Ben'], after: ['Join'], answers: { 'cc.enter': no('Each name needs 1 to 60 characters, on one line.') } }, 'Each name needs 1 to 60 characters'),
   'team own codes': shows(team({}, ['Add a computer'], { answers: { 'cc.act': no('Too many codes for new computers are open. Wait 15 minutes, or cancel one of yours.') } }), 'Too many codes'),
   'team not changed': shows(team({}, ['Invite someone'], { answers: { 'cc.act': no('The service did not answer. Try again when you are connected.') } }), 'The service did not answer.'),
   'team files, one stays': shows(team({}, ['Skill and program>Remove'], { end: true, then: { setup: NOT_SET }, answers: { 'cc.setup': { did: { ok: true }, ruleToDelete: RULE, kept: ['~/.claude/skills/craftar-communication/SKILL.md'] } } }), 'This file was changed by hand, so it stays:'),
   'team Windows': shows(team({}, [], { end: true, view: { setup: { ...READY, state: 'unsupported', hand: false, ours: false, rule: null } } }), 'Agents cannot use Craftar Communication on Windows yet.'),
   'enter create waits': { view: enter({ waiting: 'create', text: 'Your team is not ready yet. You do not need to paste the code again.' + KEEPS }) },
-  'enter refused': shows({ view: enter(), type: ['EXAMPLE-INVITE-0000', 'Ben'], after: ['Join'], answers: { 'cc.enter': no('This code no longer works. Ask for a new one.') } }, 'This code no longer works.'),
+  'enter refused': shows({ view: enter(), press: ['Join a team'], type: ['EXAMPLE-INVITE-0000', 'Ben'], after: ['Join'], answers: { 'cc.enter': no('This code no longer works. Ask for a new one.') } }, 'This code no longer works.'),
   'markup person': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)] })] }, [BAD + ' \u00b7 7kq2']), 'Make owner'),
   'markup question': shows(team({ people: [ana, someone(BAD, { who: bad, computers: [computer('b', BAD)] })] }, ['Remove']), '<b>x</b>', 'from acme?'),
   'markup edit': shows(conversation([], { drafts: [draft({ to: bad })] }, { text: BAD, press: ['Edit'] }), '<b>x</b>', 'Cancel'),
