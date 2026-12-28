@@ -1,3 +1,4 @@
+import '../test-support/no-network'
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeServer, hello, READY, welcome, type Peer } from '../test-support/fake-server'
@@ -9,7 +10,7 @@ import { service, SERVICE, setServiceForTests } from './service'
 const cleanups: (() => unknown)[] = []
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c()
-  setServiceForTests(null)
+  setServiceForTests('none')
   setTimersForTests(null)
 })
 
@@ -82,8 +83,13 @@ const MINUTE = 60_000
 const deleted = (event: number) => ({ type: 'event', event, kind: 'deleted', id: ID })
 const lostOnes = (p: Promise<unknown>) => p.then(() => 'answered', (e) => (e instanceof ServiceError ? [e.code, e.retryAfter, e.message.includes('MARKER')] : e))
 
-test('with no address chosen nothing is ever dialled, and a test can name this computer only', async () => {
-  assert.ok(SERVICE.endsWith('.invalid'))
+test('the address is the one that the user chose, and it is the one in use when a test names no other', () => {
+  assert.equal(SERVICE, 'wss://relay.craftar.dev')
+  setServiceForTests(null)
+  assert.equal(service(), SERVICE)
+})
+
+test('with no address nothing is ever dialled, and a test can name this computer only', async () => {
   assert.equal(service(), null)
   for (const url of ['wss://acme.example', 'ws://acme.example:80', 'ws://127.0.0.1', 'ws://127.0.0.1:80/x', 'ws://127.0.0.1:80@acme.example']) assert.throws(() => setServiceForTests(url), url)
   const c = new Connection(LOGIN, { hello() {}, async ready() {}, async event() {}, line() {} }, new TeamClock({ get: () => null, async put() {} }, () => 0))

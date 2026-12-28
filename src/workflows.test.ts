@@ -187,12 +187,12 @@ test('release.yml: check refuses a release while the service has no address, and
   const line = now.split('\n').find((l) => l.startsWith('export const SERVICE'))!
   const as = (l: string) => exit(now.replace(line, l))
   assert.equal(as("export const SERVICE: string = 'wss://service.acme.example'"), 0)
-  assert.equal(exit(now), now.includes(".invalid'\n") ? 1 : 0)
+  assert.equal(exit(now), 0)
   for (const l of [
     "export const SERVICE: string = 'wss://craftar-communication.invalid'", "export const SERVICE: string = 'ws://service.acme.example'",
     "export const SERVICE: string = 'wss://craftar-communication.invalid.'", "/*\nexport const SERVICE: string = 'wss://service.acme.example'\n*/\n" + line,
     "export const SERVICE: string = 'wss://localhost'", "export const SERVICE: string = 'wss://..'", "export const SERVICE: string = ''", "// export const SERVICE: string = 'wss://service.acme.example'", '',
   ]) assert.equal(as(l), 1, l)
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
-  assert.equal(readme.includes('**The service is not open yet.**'), exit(now) === 1, 'the README says whether it is open')
+  assert.ok(!/service is not open/i.test(readme) && readme.includes(line.split("'wss://")[1]!.slice(0, -1)), 'the README names the address')
 })

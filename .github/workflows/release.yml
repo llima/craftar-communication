@@ -91,7 +91,7 @@ jobs:
             exit 1
           fi
           echo "orca-release requires $reviewers reviewer(s)" >> "$GITHUB_STEP_SUMMARY"
-      # Until the user chooses the service's address, src/service.ts holds one that cannot exist, and a release would be of no use.
+      # With an address that cannot exist, or that is not one of the internet, a release would be of no use.
       - name: The service has an address
         if: steps.tag.outputs.publish == 'true'
         shell: bash
@@ -99,7 +99,7 @@ jobs:
           set -euo pipefail
           line=$(grep "export const SERVICE" src/service.ts || true)
           if ! [[ "$line" =~ ^export\ const\ SERVICE:\ string\ =\ \'wss://([a-z0-9-]+\.)+[a-z]+\'$ ]] || [[ "$line" == *.invalid\' ]]; then
-            echo "src/service.ts has no address of the service yet: nothing to release"
+            echo "src/service.ts holds no address that a service could have: nothing to release"
             exit 1
           fi
       # Words of the screen that the user has not approved yet are named there, and none is published.

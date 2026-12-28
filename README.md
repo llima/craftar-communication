@@ -14,8 +14,6 @@ orca-ide plugin install llima/craftar-communication
 
 Orca asks you to approve it and lists the capabilities it asks for; the Warning above says what that list does not show.
 
-**The service is not open yet.** Until it is, the panel says so and nothing is dialled.
-
 ## Set up
 
 To create a team, press *Create a team* and type two names: the team's, and yours. The service can stop taking new teams, and the panel says so then. To join one, press *Join a team* and paste the code that its owner or your own other computer gave you. A code from the service's operator, to create a team or to recover one, is pasted there too. This computer makes its own keys and keeps them in the system's key store: with no key store there is no team.
@@ -79,7 +77,7 @@ Uninstalling does not take you out of the team, and does not delete the skill an
 
 ## The connection
 
-The worker reaches one fixed address, by one WebSocket and by two kinds of `POST` request: to create a team, with a code or with none, and to use an owner code. The WebSocket client is that of the Node inside Orca, and it has limits that the plugin cannot change: it accepts compression when a server offers it, takes a message of up to 128 MiB before the plugin sees its size, and may keep a second TCP connection open for a moment while one closes. The plugin refuses what is larger than its own limit.
+The worker reaches one fixed address, `relay.craftar.dev`, by one WebSocket and by two kinds of `POST` request: to create a team, with a code or with none, and to use an owner code. The WebSocket client is that of the Node inside Orca, and it has limits that the plugin cannot change: it accepts compression when a server offers it, takes a message of up to 128 MiB before the plugin sees its size, and may keep a second TCP connection open for a moment while one closes. The plugin refuses what is larger than its own limit.
 
 ## Development
 

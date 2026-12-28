@@ -1,3 +1,4 @@
+import '../test-support/no-network'
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { notice, person, sent, settle, w } from '../test-support/panel'

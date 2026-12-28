@@ -1,3 +1,4 @@
+import '../test-support/no-network'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { button, fakePage, press } from '../test-support/dom'

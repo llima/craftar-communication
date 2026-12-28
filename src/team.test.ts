@@ -1,3 +1,4 @@
+import '../test-support/no-network'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AcmeTeam, AT, newMachine, service, type Machine } from '../test-support/acme-team'

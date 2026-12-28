@@ -1,3 +1,4 @@
+import '../test-support/no-network'
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nonJsonPath } from '../test-support/orca-json'

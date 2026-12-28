@@ -1,3 +1,4 @@
+import '../test-support/no-network'
 import assert from 'node:assert/strict'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'

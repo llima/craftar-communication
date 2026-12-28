@@ -24,7 +24,7 @@ const ends: (() => unknown)[] = []
 export async function endWorlds(): Promise<void> {
   for (const end of ends.splice(0).reverse()) await end()
   main.setWorldForTests(null)
-  setServiceForTests(null)
+  setServiceForTests('none')
   setTimersForTests(null)
   await removeTempDirs()
 }
