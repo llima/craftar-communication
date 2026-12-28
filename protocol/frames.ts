@@ -150,10 +150,11 @@ function open(source: string): Fields {
   return fields(parseJson(source), 'frame')
 }
 
-// The body of POST /v1/teams. The record stays as it came: applyRecord(null, record) is what checks it, signature included
-export function readTeamRequest(source: string): { code: string; record: SignedRecord } {
+// The body of POST /v1/teams. With no code it is null; one that is there is checked. The record stays as it came:
+// applyRecord(null, record) is what checks it, signature included
+export function readTeamRequest(source: string): { code: string | null; record: SignedRecord } {
   const f = open(source)
-  return { code: checkLine(f['code'], 'code'), record: record(f['record'], 'record') }
+  return { code: Object.hasOwn(f, 'code') ? checkLine(f['code'], 'code') : null, record: record(f['record'], 'record') }
 }
 
 // The body of POST /v1/owner-codes
