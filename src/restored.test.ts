@@ -1,5 +1,6 @@
 // A restore of the service, seen by the whole plugin and by its page (Spec 69 section 5.6).
 
+import '../test-support/no-network'
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { waitsIn } from '../test-support/panel-reads'

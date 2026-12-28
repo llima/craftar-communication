@@ -83,7 +83,7 @@ const MINUTE = 60_000
 const deleted = (event: number) => ({ type: 'event', event, kind: 'deleted', id: ID })
 const lostOnes = (p: Promise<unknown>) => p.then(() => 'answered', (e) => (e instanceof ServiceError ? [e.code, e.retryAfter, e.message.includes('MARKER')] : e))
 
-test('the address is the one that the user chose, and it is what is dialled', () => {
+test('the address is the one that the user chose, and it is the one in use when a test names no other', () => {
   assert.equal(SERVICE, 'wss://relay.craftar.dev')
   setServiceForTests(null)
   assert.equal(service(), SERVICE)

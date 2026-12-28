@@ -1,4 +1,3 @@
-import '../test-support/no-network'
 import { test } from 'node:test'
 import * as limits from '../protocol/limits'
 import assert from 'node:assert/strict'

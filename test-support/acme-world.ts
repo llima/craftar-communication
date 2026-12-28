@@ -1,6 +1,5 @@
 // The whole plugin as Orca starts it, over a throwaway home, a stub of Orca's CLI, a service on loopback and time in a test's hand.
 
-import './no-network'
 import { spawn } from 'node:child_process'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'

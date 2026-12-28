@@ -1,5 +1,6 @@
 // The scenario of two-sided.mjs, which copies it to be a test. Each step is a line, and the first difference ends it.
 
+import '../test-support/no-network'
 import assert from 'node:assert/strict'
 import { connect, createServer, type Socket } from 'node:net'
 import { afterEach, test } from 'node:test'
