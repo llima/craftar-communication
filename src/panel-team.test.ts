@@ -1,3 +1,4 @@
+import '../test-support/no-network'
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { RETENTION_MAX, RETENTION_MIN } from '../protocol/index'

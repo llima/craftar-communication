@@ -91,7 +91,7 @@ jobs:
             exit 1
           fi
           echo "orca-release requires $reviewers reviewer(s)" >> "$GITHUB_STEP_SUMMARY"
-      # Until the user chooses the service's address, src/service.ts holds one that cannot exist, and a release would be of no use.
+      # With an address that cannot exist, or that is not one of the internet, a release would be of no use.
       - name: The service has an address
         if: steps.tag.outputs.publish == 'true'
         shell: bash

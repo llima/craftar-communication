@@ -1,3 +1,4 @@
+import '../test-support/no-network'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { write } from '../test-support/acme-mail'

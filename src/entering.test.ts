@@ -1,3 +1,4 @@
+import '../test-support/no-network'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { computer, invitation, service, type Computer } from '../test-support/acme-computer'

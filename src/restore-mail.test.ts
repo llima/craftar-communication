@@ -1,5 +1,6 @@
 // What a computer does by itself once a restored team is open again (Spec 68 section 8.4, step 6).
 
+import '../test-support/no-network'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { write } from '../test-support/acme-mail'

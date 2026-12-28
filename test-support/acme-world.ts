@@ -1,5 +1,6 @@
 // The whole plugin as Orca starts it, over a throwaway home, a stub of Orca's CLI, a service on loopback and time in a test's hand.
 
+import './no-network'
 import { spawn } from 'node:child_process'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
@@ -24,7 +25,7 @@ const ends: (() => unknown)[] = []
 export async function endWorlds(): Promise<void> {
   for (const end of ends.splice(0).reverse()) await end()
   main.setWorldForTests(null)
-  setServiceForTests(null)
+  setServiceForTests('none')
   setTimersForTests(null)
   await removeTempDirs()
 }
