@@ -146,6 +146,30 @@ test('Back keeps the names, and forgets the code and what was said', async () =>
   assert.equal(input(TEAM).value, 'acme')
 })
 
+test('Back while the view is read after an answer: who comes back is not asked any more', async () => {
+  did = () => ({ ok: false, say: null, marked: null, owners: { team: 'acme', people: [{ ...person('Ana'), id: 'a1' }, { ...person('Ana', '7kq2'), id: 'a2' }] } })
+  await write(CODE, 'c4')
+  await write('Recovery code of your team', 'r1')
+  const { plugin } = (globalThis as any).orca
+  const { request } = plugin
+  let go = () => {}
+  const held = new Promise<void>((r) => { go = r })
+  plugin.request = async (name: string, i: unknown) => { if (name === 'cc.view') await held; return request(name, i) }
+  try {
+    await w.click('Recover')
+    await write('Recovery code of your team', 'r2')
+    await w.click('Back')
+    go()
+    await settle()
+  } finally { plugin.request = request }
+  assert.equal(w.words(), FIRST)
+  for (const page of ['Create a team', 'Join a team']) {
+    await w.click(page)
+    w.not('Which one are you?')
+    await w.click('Back')
+  }
+})
+
 test('Back waits for the answer of a press, and for no longer when there is none', async () => {
   await opens()
   await w.click('Create a team')
@@ -356,7 +380,7 @@ test('while it waits, nothing is pressed or typed again, a restart of the page i
     w.says(title, notDone(waiting))
     assert.ok(w.buttons().every((b) => b.startsWith('-')) && w.buttons().length === 1)
     assert.ok(w.place().all.filter((e) => e.tagName === 'INPUT').every((e) => e.disabled))
-    assert.equal(labels().length > 0, code !== 'c4')
+    assert.deepEqual(labels(), { c1: [CODE, NAME], c3: [CODE, TEAM, NAME], c4: [] }[code])
     w.not('r1')
     await w.show()
     await enter({ waiting, text: notDone(waiting) })
@@ -485,6 +509,11 @@ test('on Team, what to do first comes first, and the reminder after the invitati
   starts('Something else.')
   w.says(CARD, 'Change the recovery code?')
   w.not('is ready')
+  await w.click('Keep it')
+  // And beside the page of a person
+  await made({})
+  await w.click('Ben')
+  w.says('Back to Team', CARD)
 })
 
 test('the reminder hides no warning, and a code that replaced another is shown at once', async () => {

@@ -23,6 +23,8 @@ let old: string | null = null
 /** Of a team with more than one owner: who comes back is asked, for the code that was pressed */
 type Pressed = { code: string; label: string; recovery: string }
 let owners: { team: string; people: Who[]; sent: Pressed } | null = null
+/** One stay on a form: what a press of the one before Back asks is dropped */
+let stay = {}
 /** One of them was chosen: what comes of it is said over the form */
 let chosen = false
 /** The history of a team that is gone is read, and whether its copy is to be deleted is asked */
@@ -87,6 +89,7 @@ function write(ui: Ui, code: string): void {
 /** The names stay */
 function back(ui: Ui): void {
   page = 'first'
+  stay = {}
   typed.code = ''
   known = { code: '', kind: null, label: '' }
   old = ui.view.enter?.stopped ?? null
@@ -106,10 +109,13 @@ async function look(ui: Ui): Promise<void> {
 }
 
 /** Another press than the first answers it: whatever that says is over the form again */
-const asksWhich = (ui: Ui, sent: () => Pressed) => (did: Did): void => {
-  chosen = false
-  owners = did.ok || !did.owners ? null : { ...did.owners, sent: sent() }
-  ui.redraw()
+const asksWhich = (ui: Ui, sent: () => Pressed) => {
+  const mine = stay
+  return (did: Did): void => {
+    chosen = false
+    owners = did.ok || !did.owners || stay !== mine ? null : { ...did.owners, sent: sent() }
+    ui.redraw()
+  }
 }
 
 function which(ui: Ui, { team, people, sent }: NonNullable<typeof owners>): Kid[] {
