@@ -1368,13 +1368,35 @@ test('a limit met while a team is created or come back to is not said to be the 
   const p = w.plugin as any
   const refuse = async () => { throw new ServiceError('limit_reached') }
   p.create = p.recover = p.join = refuse
-  const say = async (kind: string) => {
+  const say = async (kind: string, code: string | null = 'x') => {
     p.entering.whatIs = async () => kind
-    const did: any = await asks(w, 'cc.enter', { code: 'x', teamName: 'acme', name: 'Ana', label: 'Laptop', recovery: 'y', person: null })
+    const did: any = await asks(w, 'cc.enter', { code, teamName: 'acme', name: 'Ana', label: 'Laptop', recovery: 'y', person: null })
     return did.say
   }
   const other = 'Your team reached a limit of the service. Nothing was changed. Try again later.'
-  assert.deepEqual([await say('team'), await say('owner'), await say('invite'), await say('machine')], [other, other, SAY.full_team, SAY.computers])
+  assert.equal(SAY.no_teams, 'No new teams can be created now. You can still join a team with a code.')
+  assert.deepEqual([await say('team'), await say('team', null), await say('owner'), await say('invite'), await say('machine')], [SAY.no_teams, SAY.no_teams, other, SAY.full_team, SAY.computers])
+})
+
+test('two names and no code create a team, and a computer that was given no name is Computer 1', async () => {
+  const w = await orca()
+  const p = w.plugin as any
+  const made: unknown[] = []
+  for (const way of ['create', 'join']) p[way] = async (i: object) => { made.push([way, i]) }
+  const enter = (more: object) => asks<any>(w, 'cc.enter', { code: null, teamName: 'acme', name: 'Ana', label: null, recovery: null, person: null, ...more })
+  assert.deepEqual(await enter({}), { ok: true })
+  assert.deepEqual(await enter({ label: 'Laptop' }), { ok: true })
+  for (const lacks of [{ teamName: null }, { name: null }]) assert.deepEqual(await enter(lacks), { ok: false, say: SAY.code, marked: null })
+  for (const lacks of [{ teamName: ' ' }, { name: '' }, { label: ' ' }]) assert.deepEqual(await enter(lacks), { ok: false, say: SAY.names, marked: null })
+  // What was typed and is no code is never taken for none
+  for (const code of ['', 'x']) assert.equal((await enter({ code })).say, SAY.code)
+  p.entering.whatIs = async () => 'invite'
+  assert.deepEqual(await enter({ code: 'x', teamName: null, name: 'Ben' }), { ok: true })
+  assert.deepEqual(made, [
+    ['create', { code: null, teamName: 'acme', name: 'Ana', label: 'Computer 1' }],
+    ['create', { code: null, teamName: 'acme', name: 'Ana', label: 'Laptop' }],
+    ['join', { code: 'x', name: 'Ben', label: 'Computer 1' }],
+  ])
 })
 
 const removedOne = async (): Promise<Orca> => {

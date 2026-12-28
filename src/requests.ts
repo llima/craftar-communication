@@ -64,6 +64,8 @@ type Of<S extends Record<string, Kind>> = {
   [K in keyof S]: S[K] extends 'string' ? string : S[K] extends 'string?' ? string | null : S[K] extends 'number' ? number : number | null
 }
 const LONGEST = 200_000
+/** This computer's name in the team, until the person types one */
+const UNNAMED = 'Computer 1'
 function read<S extends Record<string, Kind>>(input: unknown, shape: S): Of<S> {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Invalid()
   const given = input as Record<string, unknown>
@@ -122,7 +124,7 @@ export class Requests {
       'cc.conversation': (i) => this.conversation(read(i, { id: 'string', count: 'number', older: 'number' })),
       'cc.delete': (i) => this.remove(read(i, { message: 'string', press: 'string' })),
       'cc.code': (i) => this.code(read(i, { code: 'string' })),
-      'cc.enter': (i) => this.enter(read(i, { code: 'string', teamName: 'string?', name: 'string?', label: 'string', recovery: 'string?', person: 'string?' })),
+      'cc.enter': (i) => this.enter(read(i, { code: 'string?', teamName: 'string?', name: 'string?', label: 'string?', recovery: 'string?', person: 'string?' })),
       'cc.saved': (i) => this.saved(read(i, { code: 'string' })),
       'cc.shown': (i) => this.does('send', async ({ id }) => { await this.p.changes.shown(id) }, i),
       'cc.act': (i) => this.act(read(i, { act: 'string', target: 'string?', press: 'string', typed: 'string?', days: 'number?' })),
@@ -398,16 +400,18 @@ export class Requests {
   // The team
 
   async code({ code }: { code: string }): Promise<{ kind: string | null; label: string }> {
-    return { kind: await this.p.entering.whatIs(code), label: 'Computer 1' }
+    return { kind: await this.p.entering.whatIs(code), label: UNNAMED }
   }
 
-  async enter(i: { code: string; teamName: string | null; name: string | null; label: string; recovery: string | null; person: string | null }): Promise<Did> {
+  async enter(i: { code: string | null; teamName: string | null; name: string | null; label: string | null; recovery: string | null; person: string | null }): Promise<Did> {
     if ([i.label, i.name, i.teamName].some((s) => s !== null && s.trim() === '')) return no(SAY.names)
-    const kind = await this.p.entering.whatIs(i.code)
+    const kind = i.code === null ? 'team' : await this.p.entering.whatIs(i.code)
     const during = kind === 'team' ? 'create' : kind === 'owner' ? 'recover' : 'join'
     return this.did(during, async () => {
-      const { code, label, name, teamName, recovery, person } = i
+      const { code, name, teamName, recovery, person } = i
+      const label = i.label ?? UNNAMED
       if (kind === 'team' && name !== null && teamName !== null) await this.p.create({ code, teamName, name, label })
+      else if (code === null) return no(SAY.code)
       else if (kind === 'invite' && name !== null) await this.p.join({ code, name, label })
       else if (kind === 'machine') await this.p.join({ code, name: null, label })
       else if (kind === 'owner' && recovery !== null) await this.p.recover({ code, recovery, label, ...(person !== null && { person }) })

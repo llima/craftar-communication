@@ -38,6 +38,7 @@ export const SAY = {
   names: 'Each name needs 1 to 60 characters, on one line.',
   entering: 'This computer is already in a team, or is still joining one.',
   limit: 'Your team reached a limit of the service. Nothing was changed. Try again later.',
+  no_teams: 'No new teams can be created now. You can still join a team with a code.',
   epochs: 'You turned off too many computers this month. Ask an owner to turn this one off.',
   own_codes: 'Too many codes for new computers are open. Wait 15 minutes, or cancel one of yours.',
   too_many: 'Your last change was not made: the service had too many requests. Do it again in a few minutes.',
@@ -221,6 +222,7 @@ export function why(e: unknown, during: During, limit: string | null = null, now
     case 'too_large':
       return SAY.long
     case 'limit_reached':
+      if (during === 'create') return SAY.no_teams
       return limit ?? SAY.limit
     default:
       return SAY.changed
