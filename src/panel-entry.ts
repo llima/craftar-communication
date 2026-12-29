@@ -223,7 +223,7 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
   ]
   return [
     title,
-    quiet(why, why && ' ', left ? 'What it had received stays here.' : 'Your copy is still on this computer.', left && (g.mine ? ' To come back, make a code on another of your computers.' : g.by !== null && ` To come back, ask ${g.by} for a code.`)),
+    quiet(why, why && ' ', left ? 'What it had received stays here.' : 'Your copy is still on this computer.', left && !g.recovered && (g.mine ? ' To come back, make a code on another of your computers.' : g.by !== null && ` To come back, ask ${g.by} for a code.`)),
     ...code,
     line(left && read('Read the history', 'b go'), turn('Delete this copy', turnTo(true), left ? 'b' : go), !left && read('Keep it')),
     ...(reading ? book(ui) : []),

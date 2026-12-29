@@ -309,7 +309,7 @@ function ask(ui: Ui, t: TeamView, q: Question): Node_ {
   }
   if (q.act === 'delete-team') {
     return card(`Delete the team ${name}?`,
-      ['Every message is deleted on the server now, and on each computer that connects in the next 30 days. A computer that connects later keeps its copy until somebody deletes it there. Nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.'],
+      ['Every message is deleted on the server now, and on each computer that connects in the next 30 days. A computer that connects later, or that was removed before, can still have its copy. Nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.'],
       `Delete ${name}`, t.press.deleteTeam, 'Keep it', true)
   }
   const press = x!.press!

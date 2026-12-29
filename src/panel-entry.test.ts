@@ -702,6 +702,7 @@ test('the person turned this computer off: said as their own act', async () => {
 test('a computer that a recovery turned off does not say that its person did it', async () => {
   await gone({ mine: true, recovered: true })
   w.says('It was turned off on 24 Dec, 14:10, when Ana came back with the recovery code. If that was not you, tell your team. What it had received stays here.')
+  w.not('To come back')
   w.not('You turned it off')
   await gone({ mine: true, recovered: true, copy: 'going' })
   w.says('when Ana came back with the recovery code. If that was not you, tell your team.')

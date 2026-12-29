@@ -100,7 +100,7 @@ Then uninstall it. Orca deletes the plugin's files and the folder of what it sav
 orca-ide plugin uninstall llima.craftar-communication
 ```
 
-**To erase the messages of everyone**, an owner presses *Delete team* in *Team*. The service erases the messages at once and the names of the team 30 days later, and each computer of the team erases its copy when it connects in those 30 days. A computer that comes back later, or that was removed before, keeps its copy until the person who uses it presses *Delete this copy*. What an agent read stays too. For up to 30 days after each erasure, whoever controls the service's account could still recover what was erased, with the messages encrypted. Short of that, each person can delete the messages they sent, one by one, by *Delete for both*, and an owner can shorten the time that all are kept. Removing somebody from the team erases none of their messages.
+**To erase the messages of everyone**, an owner presses *Delete team* in *Team*. The service erases the messages at once and the names of the team 30 days later, and each computer of the team erases its copy when it connects in those 30 days. A computer that comes back later, or that was removed before, keeps its copy until the person who uses it presses *Delete this copy*, or until the messages reach the end of their time. What an agent read stays too. For up to 30 days after each erasure, whoever controls the service's account could still recover what was erased, with the messages encrypted. Short of that, each person can delete the messages they sent, one by one, by *Delete for both*, and an owner can shorten the time that all are kept. Removing somebody from the team erases none of their messages.
 
 ## Capabilities
 

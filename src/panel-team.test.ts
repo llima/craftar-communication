@@ -215,16 +215,16 @@ test('the recovery code, and the whole team', async () => {
   w.says('Ben was removedwhyAAACopy codeI saved it')
   await w.show()
   await w.click('Delete team')
-  w.says('Delete the team acme?Every message is deleted on the server now, and on each computer that connects in the next 30 days. A computer that connects later keeps its copy until somebody deletes it there. Nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.')
+  w.says('Delete the team acme?Every message is deleted on the server now, and on each computer that connects in the next 30 days. A computer that connects later, or that was removed before, can still have its copy. Nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.')
   await w.types('acme')
   await w.click('Delete acme')
   assert.deepEqual(acts().at(-1), pressed('delete-team', null, 'del', { typed: 'acme' }))
 })
 
-test('a team of one is deleted with no count of people', async () => {
+test('a team of one is told the same when it is deleted', async () => {
   await w.show({ people: [someone('Ana', { me: true, role: 'owner' })] })
   await w.click('Delete team')
-  w.says('Delete the team acme?Every message is deleted on the server now, and on each computer that connects in the next 30 days. A computer that connects later keeps its copy until somebody deletes it there. Nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.')
+  w.says('Delete the team acme?Every message is deleted on the server now, and on each computer that connects in the next 30 days. A computer that connects later, or that was removed before, can still have its copy. Nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.')
   w.not('people')
 })
 
