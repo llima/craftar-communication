@@ -292,6 +292,31 @@ test('what was on the screen is what is pressed: an entry that changed refuses i
   assert.equal(appends(s).length, 0)
 })
 
+test('the team is not deleted by a card that showed another number of people', async () => {
+  const { t, ana, cat, s, p } = await acme()
+  const joins = async () => { await t.join(ana, 'Dan', await newMachine()) }
+  const before = p.changes.view('delete-team', null)
+  await joins()
+  await p.team.catchUp()
+  await assert.rejects(p.changes.press({ act: 'delete-team', target: null, seen: before }), { why: 'changed' }, 'one more')
+  const more = p.changes.view('delete-team', null)
+  await t.remove(ana, { persons: [cat.person] })
+  await p.team.catchUp()
+  await assert.rejects(p.changes.press({ act: 'delete-team', target: null, seen: more }), { why: 'changed' }, 'one less')
+  assert.equal(appends(s).length, 0)
+  // Someone joins between the press and its record
+  answers(s, 'append', joins)
+  await assert.rejects(press(p, 'delete-team'), { why: 'changed' })
+  assert.equal(t.state.deleted, false)
+  nothing(p)
+  // A new computer changes nothing that the card shows
+  const same = p.changes.view('delete-team', null)
+  await t.join(ana, 'Ana', await newMachine(ana.person))
+  await p.team.catchUp()
+  assert.equal(p.changes.view('delete-team', null), same)
+  assert.equal((await press(p, 'delete-team')).done, true)
+})
+
 test('two presses at once are one', async () => {
   const { s, p } = await acme()
   const both = await Promise.all([press(p, 'invite').then(() => 'done'), press(p, 'invite').catch((e) => e.why)])
