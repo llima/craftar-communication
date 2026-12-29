@@ -12,11 +12,14 @@ function orca(spaces: Space[], more: { cut?: boolean; fail?: Fail } = {}) {
   let now = 0
   let most = 0
   const call = async (method: string, params?: { workspaceId?: string }) => {
-    calls.push(`${method} ${params?.workspaceId ?? ''}`.trim())
+    const asked = `${method} ${params?.workspaceId ?? ''}`.trim()
+    calls.push(asked)
+    // Counted now: another call may be the last one after the wait
+    const n = calls.filter((c) => c === asked).length
     most = Math.max(most, ++now)
     await new Promise((r) => setTimeout(r, 1))
     now--
-    const failed = await more.fail?.(method, params?.workspaceId, calls.filter((c) => c === calls.at(-1)).length)
+    const failed = await more.fail?.(method, params?.workspaceId, n)
     if (failed) throw failed
     if (method === 'workspace.list')
       return { truncated: more.cut ?? false, workspaces: spaces.map((s) => ({ id: s.id, name: s.name ?? s.id, kind: s.kind ?? 'worktree', project: s.project === undefined ? (s.name ?? s.id) : s.project, ...(s.projectId !== undefined && { projectId: s.projectId }), hostId: s.hostId === undefined ? 'local' : s.hostId, path: s.path ?? '/acme' })) }
@@ -111,6 +114,14 @@ test('a list cut short says so, and one workspace that fails keeps the others', 
   // An agent that a list cut short does not name is still there
   const { rows } = await listRows(orca([{ id: 'w', cut: true, agents: [agent('t9', 'done', { title: 'its own' })] }]).host, [], HERE)
   assert.deepEqual(rows.map((r) => [r.terminal, r.title]), [['t9', 'its own']])
+})
+
+test('the stand-in counts each call apart, whatever is asked meanwhile', async () => {
+  const seen: string[] = []
+  const { host } = orca([{ id: 'w1' }, { id: 'w2' }], { fail: (_, w, n) => void seen.push(`${w} ${n}`) })
+  const ask = (workspaceId: string) => host.call('agents.list', { workspaceId })
+  await Promise.all([ask('w1'), ask('w1'), ask('w2')])
+  assert.deepEqual(seen, ['w1 1', 'w1 2', 'w2 1'])
 })
 
 test('four calls at a time, and a wait that Orca asks for is done once', async () => {

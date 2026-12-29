@@ -35,7 +35,7 @@ export async function fakeServer(
   scripts: ((p: Peer) => Promise<unknown>)[],
   answer: (req: IncomingMessage, body: string, res: ServerResponse) => void = (_req, _body, res) => res.writeHead(404).end()
 ) {
-  const w = { connections: 0, open: () => sockets.size, pings: 0, pongs: true, failed: [] as unknown[] }
+  const w = { connections: 0, open: () => sockets.size, pings: 0, pongs: true, /** What stands before the service answers in its place, whole */ refuses: null as string | null, failed: [] as unknown[] }
   const sockets = new Set<Socket>()
   const http = createServer((req, res) => {
     let body = ''
@@ -46,6 +46,7 @@ export async function fakeServer(
     s.on('close', () => sockets.delete(s)).on('error', () => {})
   })
   http.on('upgrade', (req: IncomingMessage, socket: Socket) => {
+    if (w.refuses !== null) return void socket.end(w.refuses)
     const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
     const put = (op: number, data: Uint8Array) => {
