@@ -432,6 +432,26 @@ test('a call: its answer, its error, and anything else is lost', async () => {
   assert.equal(seen[0], 'POST /v1/owner-codes application/json {"code":"c"}')
 })
 
+test('an error page in place of the service is a lost connection, tried again until the service is back', async () => {
+  const time = handTimers()
+  const page = '<html>Error 1027 MARKER</html>'
+  const s = await setup([welcome])
+  await s.state('ready')
+  s.c.stop()
+  s.server.w.refuses = `HTTP/1.1 429 Too Many Requests\r\ncontent-type: text/html\r\ncontent-length: ${page.length}\r\nconnection: close\r\n\r\n${page}`
+  s.c.start()
+  for (let i = 0; i < 3; i++) {
+    await s.state('offline', 'lost')
+    time.pass(MINUTE)
+  }
+  s.server.w.refuses = null
+  await until(() => { time.pass(MINUTE); return s.c.line().state === 'ready' })
+  const calls = await fakeServer([], (_req, _body, res) => res.writeHead(429, { 'content-type': 'text/html' }).end(page))
+  cleanups.push(calls.stop)
+  setServiceForTests(calls.url)
+  assert.deepEqual(await lostOnes(post('/v1/teams', {})), ['lost', null, false])
+})
+
 test('a redirect is not followed, and a call that never ends is left', async () => {
   const time = handTimers()
   let reached = 0
