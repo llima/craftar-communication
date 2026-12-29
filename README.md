@@ -48,12 +48,12 @@ The plugin never writes it for you. Orca's own `orchestration check`, which the 
 - **On the service.** It runs on Cloudflare, and its databases are created in Cloudflare's United States jurisdiction. It keeps the messages, encrypted, for the time the team chose: 12 months at first, and an owner can choose any number of days from 30 on, or no limit. The names, of people removed too, stay for as long as the team exists. It also keeps, in clear, what *What the operator sees* lists, but for the network addresses, which it does not store. It writes no log of names, codes or content.
 - **On your computer.** The plugin keeps the team, the drafts and the recent messages in its own folder of Orca, encrypted, and the key that opens them among its secrets in Orca. Older messages come back from the service when you scroll or search. The search runs on your computer.
 - **Encrypted**, before they leave your computer: the title and the text of a message. The computers of the team hold the keys, and the recovery code opens the history too; the service has neither. Any of those keys opens every message of its time, and it is the service that gives a message only to who wrote it and who it is for. A computer that was removed keeps the keys it had.
-- **An owner can enter as you.** They can turn off your computers, make a code for a new one in your name, and with it read your conversations and write as you. The whole team sees that it was made.
+- **An owner can enter as you.** They can turn off your computers, make a code for a new one in your name, and with it read your conversations and write as you. Once the code is used, the whole team sees the new computer and who made its code. Until then only the owners and you see that there is one, and nobody is told.
 - **Not encrypted for the service**: the names and everything else in *What the operator sees*.
 
 ## When the service stops
 
-The service runs on Cloudflare's free plan, whose limits all the teams share. Some are for a day: once they are used up, by any team or by a stranger, the service can stop for everyone until midnight UTC. The room for data is 5 GB for all the teams together, with a smaller limit for each team, and it does not come back at midnight. When it is full, the service can refuse messages, changes and deletions, and let nobody connect, until the operator makes room. While the service is stopped, erasing messages whose time ended can be late too. **Nothing promises that it is up**, or that it goes on: it can stop, refuse new teams or lose recent messages.
+The service runs on Cloudflare's free plan, whose limits all the teams share. Some are for a day: once they are used up, by any team or by a stranger, the service can stop for everyone until midnight UTC. The room for data is 5 GB for all the teams together, and it does not come back at midnight. When the room for all is full, the service can refuse messages, changes and deletions, and let nobody connect, until the operator makes room. While the service is stopped, erasing messages whose time ended can be late too. **Nothing promises that it is up**, or that it goes on: it can stop, refuse new teams or lose recent messages.
 
 The plugin does not know which limit it was. What you see:
 
@@ -67,7 +67,7 @@ The plugin does not know which limit it was. What you see:
 
 - **What an agent read stays in its conversation**, kept by the agent's own program. No deletion and no time limit here reaches it.
 - **`--file` leaves its file on the disk**, in clear. The skill tells the agent to use `--stdin`.
-- Whoever leaves a team keeps what they had received. *Delete for both* erases the server's copy and the plugin's copies, the other person's when their computer next connects, and not what a person or an agent copied. For up to 30 days, whoever controls the server's account could still recover what was erased there, encrypted.
+- Whoever leaves a team keeps what they had received. *Delete for both* erases the server's copy and the plugin's copies, the other person's when their computer next connects, and not what a person or an agent copied. The service keeps who wrote to whom and when until the message would have expired: with no limit of time, for as long as the team exists. For up to 30 days, whoever controls the server's account could still recover what was erased there, encrypted.
 - A program that runs as you can reach what you can: the encryption protects the messages from the service, not from this computer.
 
 ## What the operator sees
