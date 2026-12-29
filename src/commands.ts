@@ -142,6 +142,10 @@ function people(team: string, on: On): Answer {
       lines.push(`  only for reading, never to type: ${name} \u00b7 ${a.short}`)
     }
   }
+  if (!everyone.some((p) => p.current && !p.me)) {
+    lines.push('Nobody else is in the team now, so there is nobody to write to. Tell your user.')
+    return { exit: 0, text: lines.join('\n') }
+  }
   const word = endWord([], on.random)
   lines.push(
     'To write to one of them, put what follows --to above in place of PERSON, the title on the first line, and leave the second empty:',
