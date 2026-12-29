@@ -882,6 +882,6 @@ test('README does not name wrong folders', () => {
 
 test('README has a section for each thing the person has to know', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
-  const headings = ['Install', 'Set up', 'The rule', 'What is kept, and where', 'What stays outside', 'What the operator sees', 'What was not checked', 'Remove', 'Capabilities', 'Settings', 'The connection', 'Development', 'License']
+  const headings = ['Install', 'Set up', 'The rule', 'What is kept, and where', 'When the service stops', 'What stays outside', 'What the operator sees', 'What was not checked', 'Remove', 'Capabilities', 'Settings', 'The connection', 'Development', 'License']
   assert.deepEqual(readme.split('\n').filter((l) => l.startsWith('## ')), headings.map((h) => '## ' + h))
 })

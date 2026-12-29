@@ -51,6 +51,16 @@ The plugin never writes it for you. Orca's own `orchestration check`, which the 
 - **An owner can enter as you.** They can turn off your computers, make a code for a new one in your name, and with it read your conversations and write as you. The whole team sees that it was made.
 - **Not encrypted for the service**: the names and everything else in *What the operator sees*.
 
+## When the service stops
+
+The service runs on Cloudflare's free plan, whose limits all the teams share. Some are for a day: once they are used up, by any team or by a stranger, the service can stop for everyone until midnight UTC. The room for data is 5 GB for all the teams together, and it does not come back at midnight: full, the service can stop taking messages and teams until the operator makes room. **Nothing promises that it is up**, or that it goes on: it can stop, refuse new teams or lose recent messages.
+
+The plugin does not know which limit it was. What you see:
+
+- *Offline. Trying again on its own.*, after about a minute with no connection. You can still read what is on this computer.
+- A message you sent waits in *Leaves when connected* and leaves by itself later. You can cancel it while it was never tried, and stop one that the service has refused for more than a day.
+- A team you were creating says that it is not ready yet, and goes on by itself. Another change says that it is not done yet, or that the service did not answer.
+
 ## What stays outside
 
 - **What an agent read stays in its conversation**, kept by the agent's own program. No deletion and no time limit here reaches it.
@@ -68,7 +78,6 @@ A team whose owners lost every computer needs two codes to come back: its recove
 
 - **No outside audit** was made of the encryption, the plugin or the service. The algorithms are standard, and their combination is ours.
 - **No legal check** was made of the service against any data protection law, the Brazilian (LGPD) and the European (GDPR) ones included. The databases are in Cloudflare's United States jurisdiction; where Cloudflare keeps the data that can restore them, and where it runs the service's code, was not confirmed. Whether you may put your work or a client's in it is for you to find out.
-- **Nothing promises that the service stays up**, or that it goes on. It can stop, refuse new teams or lose recent messages.
 - **It was tested on Linux, with Claude Code.** It was not run on macOS or Windows.
 - **A conversation between two people, each on their own computer, was not tested yet**: the tests ran both sides on one computer, with a copy of the service on it. On the real service, creating a team, joining it and deleting it were tested, with one person at both sides, and messages were not.
 
