@@ -8,7 +8,7 @@ Messages between people whose agents work on the same project, encrypted end to 
 
 It is for people who use [Orca](https://github.com/stablyai/orca) and let agents work there. One of you asks a question about the project; an agent writes it, or answers it, and each of you reads the text before it goes. Everyone in the team installs the plugin.
 
-**Today (2026-12-29) the service takes no new teams**: *Create a team* answers that none can be created, and only an invitation from a team that exists lets you in. This line changes when that does.
+**Today (2026-12-29) the service takes no new teams**: *Create a team* answers that none can be created, and you enter only with an invitation from a team that exists, or with a code from the service's operator. This line changes when that does.
 
 ## Install
 
@@ -18,7 +18,7 @@ Requires Orca 1.4.324 or later. The CLI is `orca-ide` on Linux and `orca` elsewh
 orca-ide plugin install llima/craftar-communication
 ```
 
-Orca installs nothing until you approve it: the command stops with `approval_required`, lists the capabilities, and prints the command to run again with `--approve`. The Warning above says what that list does not show. Orca takes the newest version tag, or the latest commit when there is none, and stays on it until you update. Then press *Messages*, in the bar at the bottom of the window.
+Orca installs nothing until you approve it: the command stops with `approval_required`, lists the capabilities, and prints the command to run again with `--approve`. The Warning above says what that list does not show. Orca takes the newest version tag, and *update* moves it to a newer one. Installed while there was no tag, it is the latest commit, and stays on it until you install again. Then press *Messages*, in the bar at the bottom of the window.
 
 ## Set up
 
@@ -62,7 +62,7 @@ The plugin never writes it for you. Orca's own `orchestration check`, which the 
 
 The service carries the messages encrypted. Whoever operates it sees the names of the team, the people and the computers, who writes to whom, when and how much, which messages belong to one conversation, when each computer connects, and its network address. The operator is this plugin's author, and Cloudflare runs the machines. It can also delay, hide or erase messages, and with what it holds it cannot read or forge one. Two limits of that: it could hide that somebody was removed, so that the others go on using a key which that person has; and a plugin that was altered would read the text before it is encrypted, so you trust this repository, whose author also runs the service. The service's own code is not public.
 
-A team whose owners lost every computer needs two codes to come back: its recovery code, which only who saved it has, and an owner code from the operator. With every computer and that code lost, nobody can read the history again, the operator included. The panel of who created the team keeps a reminder to save the recovery code, and no longer shows the code once *I saved it* is pressed. A code that replaces another is shown at once, until the same press.
+A team whose owners lost every computer needs two codes to come back: its recovery code, which only who saved it has, and an owner code from the operator. With every computer of the team and that code lost, nobody can read the history again, the operator included. The panel of who created the team keeps a reminder to save the recovery code, and no longer shows the code once *I saved it* is pressed. A code that replaces another is shown at once, until the same press.
 
 ## What was not checked
 
@@ -70,9 +70,9 @@ A team whose owners lost every computer needs two codes to come back: its recove
 - **No legal check** was made of the service against any data protection law, the Brazilian (LGPD) and the European (GDPR) ones included. The databases are in Cloudflare's United States jurisdiction; where Cloudflare keeps the data that can restore them, and where it runs the service's code, was not confirmed. Whether you may put your work or a client's in it is for you to find out.
 - **Nothing promises that the service stays up**, or that it goes on. It can stop, refuse new teams or lose recent messages.
 - **It was tested on Linux, with Claude Code.** It was not run on macOS or Windows.
-- **A conversation between two people, each on their own computer, was not tested yet**: the tests ran both sides on one computer, with a copy of the service on it. On the real service, creating a team, joining it and deleting it were tested, and messages were not.
+- **A conversation between two people, each on their own computer, was not tested yet**: the tests ran both sides on one computer, with a copy of the service on it. On the real service, creating a team, joining it and deleting it were tested, with one person at both sides, and messages were not.
 
-Found a problem? Open an issue, and put no message, name or code in it. For a fault of security, open one that says only that you found it, and the author will give you a private way to tell the rest.
+Found a problem? Open an issue, and put no message, name or code in it. For a fault of security, open one that says only that you found one, and not what it is.
 
 ## Remove
 
@@ -81,7 +81,7 @@ Uninstalling does not take you out of the team, and does not delete the skill an
 1. Press *Remove* in *Team*, *Your agents*. With no team, or with one that ended for this computer, it is at the end of the page. It shows up only while files that *Set up* wrote are there, and not while Orca cannot open the key store of your system. Without it, delete the three folders above by hand. A file that somebody changed stays, and the panel names it.
 2. If you copied the rule, delete it from your settings.
 3. Turn this computer off in *Team*, from another computer of yours, or ask an owner to do it: a computer cannot turn itself off. If you are the only owner and this is your only computer, make someone else an owner first, or delete the team. You stay in the list of people, with no computer: to leave for good, ask an owner to press *Remove* at your name.
-4. Once this computer is out of the team, press *Delete this copy* in the panel. It erases the messages and the keys kept here.
+4. Keep Orca open and connected until the panel says that this computer left the team. Then press *Delete this copy* and confirm: it erases the messages and the keys kept here. If the team was deleted, the plugin erases them by itself.
 
 Then uninstall it. Orca deletes the plugin's files and the folder of what it saved; whether it also deletes a plugin's secrets was not confirmed, which is why step 4 comes first:
 
@@ -89,7 +89,7 @@ Then uninstall it. Orca deletes the plugin's files and the folder of what it sav
 orca-ide plugin uninstall llima.craftar-communication
 ```
 
-**To erase the messages of everyone**, an owner presses *Delete team* in *Team*. The service erases the messages at once and the names of the team 30 days later, and each computer of the team erases its copy when it connects in those 30 days. A computer that comes back later, or that was removed before, keeps its copy until its owner presses *Delete this copy*. What an agent read stays too. For up to 30 days after each erasure, whoever controls the service's account could still recover what was erased, with the messages encrypted. Short of that, each person can delete the messages they sent, one by one, by *Delete for both*, and an owner can shorten the time that all are kept. Removing somebody from the team erases none of their messages.
+**To erase the messages of everyone**, an owner presses *Delete team* in *Team*. The service erases the messages at once and the names of the team 30 days later, and each computer of the team erases its copy when it connects in those 30 days. A computer that comes back later, or that was removed before, keeps its copy until the person who uses it presses *Delete this copy*. What an agent read stays too. For up to 30 days after each erasure, whoever controls the service's account could still recover what was erased, with the messages encrypted. Short of that, each person can delete the messages they sent, one by one, by *Delete for both*, and an owner can shorten the time that all are kept. Removing somebody from the team erases none of their messages.
 
 ## Capabilities
 
