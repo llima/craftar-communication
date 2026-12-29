@@ -2,7 +2,11 @@
 
 Messages between people whose agents work on the same project, encrypted end to end. No message leaves or reaches an agent without your click.
 
+![Craftar Communication beside two of its panels, on made-up data](assets/cover.png)
+
 **Warning**: approving this plugin gives its worker the full rights of a Node process run as you (the `trusted-worker` profile). Its CLI calls reach further than its capabilities, into Orca's orchestration mail. Set up, on your press, writes a skill and a small program into three folders of yours (`~/.claude/skills/craftar-communication/`, `~/.agents/skills/craftar-communication/` and `~/.local/share/craftar/communication/`). From then on, each time Orca starts, the plugin writes a socket and its secret into the `run/` folder of the third, and any agent of yours can ask the program for the names and roles of your team. It keeps a connection to its service, and the service's operator can see who writes to whom and when, but not the text. It runs the Orca CLI as `orchestration send` and `plugin open` of its own panel, and Set up runs `node --version` to find a Node to use.
+
+It is for people who use [Orca](https://github.com/stablyai/orca) and let agents work there. One of you asks a question about the project; an agent writes it, or answers it, and each of you reads the text before it goes. Everyone in the team installs the plugin.
 
 ## Install
 
@@ -12,7 +16,7 @@ Requires Orca 1.4.324 or later. The CLI is `orca-ide` on Linux and `orca` elsewh
 orca-ide plugin install llima/craftar-communication
 ```
 
-Orca asks you to approve it and lists the capabilities it asks for; the Warning above says what that list does not show.
+Orca asks you to approve it and lists the capabilities it asks for; the Warning above says what that list does not show. Then press *Messages*, in the bar at the bottom of the window.
 
 ## Set up
 
@@ -37,6 +41,13 @@ Bash(/home/ana/.local/share/craftar/communication/craftar-message read *)
 
 The plugin never writes it for you. Orca's own `orchestration check`, which the notice needs, gets no rule, and Claude Code asks once for each notice. Look that the command reads exactly `orca-ide orchestration check --terminal <id>`, or `orca-ide orchestration check --run <id> --terminal <id>` for an agent that coordinates a Run of Orca, and choose *Yes*, never *don't ask again*: with other arguments that command can send data out of this computer. Writing a draft or a reply asks too.
 
+## What is kept, and where
+
+- **On the service.** It runs on Cloudflare, and its databases are created in Cloudflare's United States jurisdiction. It keeps the messages, encrypted, for the time the team chose: 12 months at first, and an owner can choose any number of days from 30 on, or no limit. It also keeps, in clear, what *What the operator sees* lists, but for the network addresses, which it does not store. It writes no log of names, codes or content.
+- **On your computer.** The plugin keeps the team, the drafts and the recent messages in its own folder of Orca, encrypted, and the key that opens them in the system's key store. Older messages come back from the service when you scroll or search. The search runs on your computer.
+- **Encrypted**, before they leave your computer: the title and the text of a message. Only the computers of the team hold the keys. All of them can open every message of the team; the service gives a message only to who wrote it and who it is for.
+- **Not encrypted for the service**: the names and everything else in *What the operator sees*.
+
 ## What stays outside
 
 - **What an agent read stays in its conversation**, kept by the agent's own program. No deletion and no time limit here reaches it.
@@ -46,11 +57,19 @@ The plugin never writes it for you. Orca's own `orchestration check`, which the 
 
 ## What the operator sees
 
-The service carries the messages encrypted. Whoever operates it sees the names of the team, the people and the computers, who writes to whom, when and how much, which messages belong to one conversation, when each computer connects, and its network address. It can also delay, hide or erase messages, and it cannot read or forge one.
+The service carries the messages encrypted. Whoever operates it sees the names of the team, the people and the computers, who writes to whom, when and how much, which messages belong to one conversation, when each computer connects, and its network address. The operator is this plugin's author, and Cloudflare runs the machines. It can also delay, hide or erase messages, and it cannot read or forge one.
 
 A team whose owners lost every computer needs two codes to come back: its recovery code, which nobody else has, the operator included, and an owner code from the operator. The panel of who created the team keeps a reminder to save the recovery code, and no longer shows the code once *I saved it* is pressed. A code that replaces another is shown at once, until the same press.
 
-The algorithms are standard and their combination is ours. No outside audit was made.
+## What was not checked
+
+- **No outside audit** was made of the encryption, the plugin or the service. The algorithms are standard, and their combination is ours.
+- **No legal check** was made of the service against any data protection law, the Brazilian (LGPD) and the European (GDPR) ones included. The data is in the United States. Whether you may put your work or a client's in it is for you to find out.
+- **Nothing promises that the service stays up**, or that it goes on. It can stop, refuse new teams or lose recent messages.
+- **It was tested on Linux, with Claude Code.** It was not run on macOS or Windows.
+- **A conversation between two people, each on their own computer, was not tested yet**: the tests ran both sides on one.
+
+Found a problem? Open an issue, and put no message, name or code in it.
 
 ## Remove
 
@@ -59,6 +78,14 @@ Uninstalling does not take you out of the team, and does not delete the skill an
 1. Press *Remove* in *Team*, *Your agents*. With no team, or with one that ended for this computer, it is at the end of the page. It shows up only while files that *Set up* wrote are there, and not while Orca cannot open the key store of your system. Without it, delete the three folders above by hand. A file that somebody changed stays, and the panel names it.
 2. If you copied the rule, delete it from your settings.
 3. Turn this computer off in *Team*, from another computer of yours, or ask an owner to do it: a computer cannot turn itself off. If you are the only owner and this is your only computer, make someone else an owner first, or delete the team.
+
+Then uninstall it, which deletes what the plugin saved on this computer:
+
+```
+orca-ide plugin uninstall llima.craftar-communication
+```
+
+**To erase the messages of everyone**, an owner presses *Delete team* in *Team*. The service erases the messages at once and the names of the team 30 days later, and the other computers erase their copies when they connect. For up to 30 days after each, whoever controls the service's account could still recover what was erased. A person who is not an owner can delete only the messages they sent, one by one, by *Delete for both*. Removing somebody from the team erases none of their messages.
 
 ## Capabilities
 
