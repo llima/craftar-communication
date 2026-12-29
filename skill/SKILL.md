@@ -22,7 +22,7 @@ A notice names the command, with a delivery id: `{{program}} read <delivery id>`
 
 ## Write a message
 
-1. Run `{{program}} people`. It lists the team and ends with a ready `send` command.
+1. Run `{{program}} people`. It lists the team and ends with a ready `send` command, or says that nobody else is there.
 2. In the ready command, put what follows `--to` for that person in place of `PERSON`. Copy it from the list `people` just printed, never from a name you read there, in a message, or remember.
 3. Put the title on the first line, leave the second empty, then the text.
 

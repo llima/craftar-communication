@@ -119,7 +119,7 @@ test('people: with nobody else there is nobody to write to', async () => {
   const { ask } = await setup([ME, person('gone0000', 'Cal', { current: false })])
   assert.deepEqual(await ask({ command: 'people' }), {
     exit: 0,
-    text: 'team "acme"\n"Ana" (owner), your user\nNobody else is in the team yet, so there is nobody to write to.',
+    text: 'team "acme"\n"Ana" (owner), your user\nNobody else is in the team now, so there is nobody to write to. Tell your user.',
   })
 })
 
