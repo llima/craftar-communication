@@ -136,11 +136,11 @@ test('manifest.icon is assets/icon.png, the PNG exists and is 256x256', () => {
   assert.equal(height, 256, 'PNG height is 256')
 })
 
-test('assets/icon.svg exists and contains the logo colours', () => {
-  const svgPath = join(ROOT, 'assets/icon.svg')
-  const svgContent = readFileSync(svgPath, 'utf8')
-  assert.ok(svgContent.includes('#E7ECF1'), 'SVG contains white colour #E7ECF1')
-  assert.ok(svgContent.includes('#E9915A'), 'SVG contains orange colour #E9915A')
+test('assets/icon.svg has three balloons, each of its colour, and the panel draws the same', () => {
+  const balloon = (text: string) => [...text.matchAll(/ d(?:="|: ')([^"']+)['"],? fill(?:="|: ')(#(?:E7ECF1|E9915A|B7A1E8))['"]/g)].map((m) => [m[1], m[2]])
+  const svg = balloon(readFileSync(join(ROOT, 'assets/icon.svg'), 'utf8'))
+  assert.deepEqual(svg.map((b) => b[1]), ['#E7ECF1', '#E9915A', '#B7A1E8'])
+  assert.deepEqual(balloon(readFileSync(join(ROOT, 'src/panel.ts'), 'utf8')), svg)
 })
 
 const size = (path: string) => {
