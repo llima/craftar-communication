@@ -8,7 +8,7 @@ Messages between people whose agents work on the same project, encrypted end to 
 
 It is for people who use [Orca](https://github.com/stablyai/orca) and let agents work there. One of you asks a question about the project; an agent writes it, or answers it, and each of you reads the text before it goes. Everyone in the team installs the plugin.
 
-**Today (2026-12-29) the service takes no new teams**: *Create a team* answers that none can be created, and you enter only with an invitation from a team that exists, or with a code from the service's operator. This line changes when that does.
+Anyone with the plugin can create a team. The service can stop taking new teams, and the panel says so then.
 
 ## Install
 
