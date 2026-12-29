@@ -510,7 +510,7 @@ function viewOf(act: Act, target: string | null, s: LogState, me: string | null)
       case 'repair':
         return [role, s.epochs.length]
       case 'delete-team':
-        return [role, s.teamName]
+        return [role, s.teamName, s.persons.filter((p) => p.to === null).length]
       case 'delete-message':
         return null
       default:
