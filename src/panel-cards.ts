@@ -57,7 +57,7 @@ export function eraseCard(ui: Ui, at: string, press: string, keep: () => void, k
   const team = ui.view.teamName
   return h('div', { class: 'card', key: 'erase' },
     h('b', {}, 'Delete the copy on this computer?'),
-    quiet(`The messages and keys${team === null ? '' : ` of ${team}`} are deleted from here. This cannot be undone. The other people keep theirs.`),
+    quiet(`The messages and keys${team === null ? '' : ` of ${team}`} are deleted from here. This cannot be undone.${ui.view.alone ? '' : ' The other people keep theirs.'}`),
     ui.said(at), line(erase(ui, at, 'Delete this copy', press, undefined, kind), turn('Keep it', keep)))
 }
 

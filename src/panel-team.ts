@@ -219,7 +219,7 @@ function listed(): Kid[] {
 
 const wereRemoved = (ui: Ui, { rule, kept: files }: NonNullable<typeof removed>): Kid[] => {
   return [
-    files.length > 0 && quiet('This file was changed by hand, so it stays:'),
+    files.length > 0 && quiet(files.length > 1 ? 'These files were changed by hand, so they stay:' : 'This file was changed by hand, so it stays:'),
     ...files.map((f) => h('p', { class: 'msg', key: 'kept ' + f }, f)),
     (rule !== null || files.length === 0) && quiet(files.length === 0 && 'The skill and the program were removed. ', 'If you copied the permission rule, delete it from your settings too:'),
     rule !== null && toCopy('team rule', rule), ui.said('team rule'), rule !== null && turn('Copy rule', () => void copy(ui, 'team rule', rule)),
@@ -274,7 +274,7 @@ function personPage(ui: Ui, t: TeamView, x: Person): Kid[] {
     turn('Back to Team', () => { page = null; ui.redraw() }, 'lk'),
     h('div', { class: 't', key: 'name' }, h('b', {}, name), h('span', { class: 'chip' }, x.pending ?? (none ? 'no computer' : x.role))),
     !none && h('div', { class: 'card rows', key: 'computers' }, ...x.computers.map((c) => row(c.id, c.label, c.pending ?? lastSeen(c.id), opens(ui, t, 'Turn off', 'turn-off', c.id)))),
-    none && code.length === 0 && quiet(`A code lets whoever pastes it enter as ${name}, read ${name}\u2019s conversations and write as ${name}. Send it only to ${name}. The whole team sees that you made it.`),
+    none && code.length === 0 && quiet(`A code lets whoever pastes it enter as ${name}, read ${name}\u2019s conversations and write as ${name}. Send it only to ${name}. Once it is used, Changes shows everyone that you made it.`),
     ...codes(ui, t, code, 'Cancel'),
     code.length > 0 && h('p', { class: 'm', key: 'how entered' }, `Send it only to ${name}. It works once, for 48 hours.`),
     ...code.map((i) => saidOf(ui, 'cancel', i.id)),
@@ -309,7 +309,7 @@ function ask(ui: Ui, t: TeamView, q: Question): Node_ {
   }
   if (q.act === 'delete-team') {
     return card(`Delete the team ${name}?`,
-      [`Every message is deleted${t.people.length === 1 ? ', on the server and on your computers,' : ` for all ${t.people.length} people, on the server and on their computers,`} and nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.`],
+      ['Every message is deleted on the server now, and on each computer that connects in the next 30 days. A computer that connects later keeps its copy until somebody deletes it there. Nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.'],
       `Delete ${name}`, t.press.deleteTeam, 'Keep it', true)
   }
   const press = x!.press!
@@ -318,11 +318,12 @@ function ask(ui: Ui, t: TeamView, q: Question): Node_ {
   if (q.act === 'turn-off') {
     const c = x!.computers.find((m) => m.id === q.target)!
     const last = `${p} cannot use the team until someone makes a code for a new one.`
-    return card(`Turn off ${c.label} of ${p}?`, c.typed ? [`${p} is an owner and this is ${p}\u2019s last computer. ${last}`] : [x!.computers.length === 1 ? last : `It is disconnected, and the team gets a new key. ${p} keeps the other computers.`], 'Turn off', c.press, 'Keep it on', c.typed)
+    return card(`Turn off ${c.label} of ${p}?`, c.typed ? [`${p} is an owner and this is ${p}\u2019s last computer. ${last}`] : [x!.computers.length === 1 ? last : `It is disconnected, and the team gets a new key. ${p} keeps the other ${x!.computers.length === 2 ? 'computer' : 'computers'}.`], 'Turn off', c.press, 'Keep it on', c.typed)
   }
+  const removed = x!.computers.length === 0 ? 'The team gets a new key' : x!.computers.length === 1 ? `${p}\u2019s computer is disconnected, and the team gets a new key` : `All of ${p}\u2019s computers are disconnected, and the team gets a new key`
   return x!.removeTyped
-    ? card(`Remove ${p}, an owner, from ${name}?`, [`All of ${p}\u2019s computers are disconnected, and the team gets a new key and a new recovery code. ${p} keeps what was already received.`], `Remove ${p}`, press.remove, `Keep ${p}`, true)
-    : card(`Remove ${p} from ${name}?`, [`All of ${p}\u2019s computers are disconnected, and the team gets a new key. ${p} keeps what was already received. To come back, ${p} needs a new invitation.`], `Remove ${p}`, press.remove, `Keep ${p}`)
+    ? card(`Remove ${p}, an owner, from ${name}?`, [`${removed} and a new recovery code. ${p} keeps what was already received.`], `Remove ${p}`, press.remove, `Keep ${p}`, true)
+    : card(`Remove ${p} from ${name}?`, [`${removed}. ${p} keeps what was already received. To come back, ${p} needs a new invitation.`], `Remove ${p}`, press.remove, `Keep ${p}`)
 }
 
 /** `null`: no limit. `undefined`: not a number of days that the team can have. */
@@ -339,7 +340,7 @@ function retention(ui: Ui, t: TeamView, q: Question): Node_ {
   return h('div', { class: 'card', key: 'ask retention' },
     h('b', {}, days ? `Keep messages for ${kept(days)}?` : days === null ? 'Keep messages with no limit?' : 'Keep messages'),
     h('label', { key: 'days' }, 'Days, from 30, or empty for no limit', h('input', { value: field, input: (v) => count(ui, t, v) })),
-    n > 0 && note(`This deletes ${plus(n, 'message')} now, for the whole team.`, true, 'count'),
+    n > 0 && note(`This deletes ${plus(n, 'message')} for the whole team. A computer that is off deletes them when it connects.`, true, 'count'),
     counted !== null && counted.say !== null && note(counted.say, true, 'why'), ui.said('retention ', counted?.say),
     line(change(ui, t, n > 0 ? 'Change and delete' : 'Change', 'retention', null, t.press.retention, {
       // How many it deletes is part of what is pressed

@@ -78,7 +78,7 @@ test('a computer of one\u2019s own', async () => {
 test('Remove asks first, and the name of the team when it is an owner', async () => {
   await w.click('Remove Ben')
   assert.deepEqual(acts(), [])
-  assert.equal(w.words(), 'Remove Ben from acme?All of Ben\u2019s computers are disconnected, and the team gets a new key. Ben keeps what was already received. To come back, Ben needs a new invitation.Remove BenKeep Ben')
+  assert.equal(w.words(), 'Remove Ben from acme?Ben\u2019s computer is disconnected, and the team gets a new key. Ben keeps what was already received. To come back, Ben needs a new invitation.Remove BenKeep Ben')
   await w.click('Keep Ben')
   w.says('People')
   await w.click('Remove Ben')
@@ -89,7 +89,7 @@ test('Remove asks first, and the name of the team when it is an owner', async ()
   const people = [someone('Ana', { me: true, role: 'owner' }), someone('Ben', { role: 'owner', removeTyped: true })]
   await w.show({ people })
   await w.click('Remove Ben')
-  assert.equal(w.words(), 'Remove Ben, an owner, from acme?All of Ben\u2019s computers are disconnected, and the team gets a new key and a new recovery code. Ben keeps what was already received.Type acme to confirmRemove BenKeep Ben')
+  assert.equal(w.words(), 'Remove Ben, an owner, from acme?Ben\u2019s computer is disconnected, and the team gets a new key and a new recovery code. Ben keeps what was already received.Type acme to confirmRemove BenKeep Ben')
   assert.deepEqual(w.buttons(), ['-Remove Ben', 'Keep Ben'])
   await w.types('ACME')
   assert.deepEqual(w.buttons(), ['-Remove Ben', 'Keep Ben'])
@@ -138,7 +138,7 @@ test('a person: their role, their computers, and a code when they have none', as
 
   const none = [someone('Ana', { me: true, role: 'owner' }), someone('Ben', { computers: [] })]
   await w.show({ people: none })
-  assert.equal(w.words(), 'Back to TeamBenno computerA code lets whoever pastes it enter as Ben, read Ben\u2019s conversations and write as Ben. Send it only to Ben. The whole team sees that you made it.Code for a new computerRemove')
+  assert.equal(w.words(), 'Back to TeamBenno computerA code lets whoever pastes it enter as Ben, read Ben\u2019s conversations and write as Ben. Send it only to Ben. Once it is used, Changes shows everyone that you made it.Code for a new computerRemove')
   await w.click('Code for a new computer')
   assert.deepEqual(acts().at(-1), pressed('computer', 'Ben', 'code Ben'))
   await w.show({ people: none, invites: [invite({ kind: 'machine', person: person('Ben') })] })
@@ -163,7 +163,7 @@ test('the days: what a shorter time deletes is counted before the button is ther
   count({ count: 41, say: null })
   await settle(710)
   await w.show()
-  w.says('This deletes 41 messages now, for the whole team.')
+  w.says('This deletes 41 messages for the whole team. A computer that is off deletes them when it connects.')
   await w.click('Change and delete')
   assert.deepEqual(acts(), [pressed('retention', null, 'ret', { days: 90 })])
   // Another number is another count, and one for the number before does not stand for it
@@ -187,7 +187,7 @@ test('the days: what a shorter time deletes is counted before the button is ther
   await settle()
   late({ count: 41, say: null })
   await settle()
-  w.says('This deletes 7 messages now')
+  w.says('This deletes 7 messages for the whole team. A computer that is off deletes them when it connects.')
   await w.types('')
   await w.show()
   await w.click('Change')
@@ -215,7 +215,7 @@ test('the recovery code, and the whole team', async () => {
   w.says('Ben was removedwhyAAACopy codeI saved it')
   await w.show()
   await w.click('Delete team')
-  w.says('Delete the team acme?Every message is deleted for all 2 people, on the server and on their computers, and nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.')
+  w.says('Delete the team acme?Every message is deleted on the server now, and on each computer that connects in the next 30 days. A computer that connects later keeps its copy until somebody deletes it there. Nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.')
   await w.types('acme')
   await w.click('Delete acme')
   assert.deepEqual(acts().at(-1), pressed('delete-team', null, 'del', { typed: 'acme' }))
@@ -224,7 +224,7 @@ test('the recovery code, and the whole team', async () => {
 test('a team of one is deleted with no count of people', async () => {
   await w.show({ people: [someone('Ana', { me: true, role: 'owner' })] })
   await w.click('Delete team')
-  w.says('Delete the team acme?Every message is deleted, on the server and on your computers, and nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.')
+  w.says('Delete the team acme?Every message is deleted on the server now, and on each computer that connects in the next 30 days. A computer that connects later keeps its copy until somebody deletes it there. Nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.')
   w.not('people')
 })
 
@@ -314,6 +314,34 @@ test('the agents\u2019 files: Remove, what stays, and the rule that is the perso
   await w.click('Remove', w.place().all.find((e) => e.className === 'row' && e.textContent.startsWith('Skill and program'))!)
   w.says('This file was changed by hand, so it stays:~/b/craftar-messageIf you copied the permission rule, delete it from your settings too:' + RULE)
   w.not('were removed')
+  await w.show({}, { screen: 'closed', team: null, projects: null })
+  await w.show()
+  await w.tab('Team')
+  more['cc.setup'] = () => {
+    w.view!.setup = { ...READY, state: 'none', hand: false, ours: false, rule: null }
+    return { did: { ok: true }, ruleToDelete: null, kept: ['~/b/one', '~/b/two'] }
+  }
+  await w.click('Remove', w.place().all.find((e) => e.className === 'row' && e.textContent.startsWith('Skill and program'))!)
+  w.says('These files were changed by hand, so they stay:~/b/one~/b/two')
+})
+
+test('Remove and Turn off count the computers', async () => {
+  const laptops = (n: number) => Array.from({ length: n }, (_, i) => computer(`b${i}`, `Laptop ${i}`))
+  for (const [n, says] of [[0, 'The team gets a new key.'], [1, 'Ben\u2019s computer is disconnected, and the team gets a new key.'], [2, 'All of Ben\u2019s computers are disconnected, and the team gets a new key.']] as const) {
+    for (const typed of [false, true]) {
+      await w.show({ people: [someone('Ana', { me: true, role: 'owner' }), someone('Ben', { computers: laptops(n), role: typed ? 'owner' : 'member', removeTyped: typed })] })
+      await w.tab('Team')
+      if (w.buttons().includes('Ben')) await w.click('Ben')
+      await w.click('Remove')
+      w.says((typed ? 'Remove Ben, an owner, from acme?' : 'Remove Ben from acme?') + (typed ? says.replace(/\.$/, ' and a new recovery code.') : says) + ' Ben keeps what was already received.')
+      await w.click('Keep Ben')
+      if (w.buttons().includes('Back to Team')) await w.click('Back to Team')
+    }
+  }
+  await w.show({ people: [someone('Ana', { me: true, role: 'owner' }), someone('Ben', { computers: laptops(3) })] })
+  await w.click('Ben')
+  await w.click('Turn off', w.place().all.find((e) => e.className === 'row')!)
+  w.says('Ben keeps the other computers.')
 })
 
 test('agents\u2019 files that are not there', async () => {
@@ -351,7 +379,7 @@ test('a shorter time that was refused is counted again, and can be pressed', asy
   n = 50
   await settle(330)
   assert.equal(w.of('cc.preview').length, 2)
-  w.says('This deletes 50 messages now')
+  w.says('This deletes 50 messages for the whole team. A computer that is off deletes them when it connects.')
   await w.click('Change and delete')
   assert.equal(acts().length, 1, 'another number is another press')
   await w.click('Change and delete')
@@ -466,7 +494,7 @@ test('a computer that is not the last one of its person: what turning it off doe
   await w.show({ people: [someone('Ana', { me: true, role: 'owner' }), someone('Ben', { computers: [computer('b1', 'Laptop'), computer('b2', 'Office')] })] })
   await w.click('Ben')
   await w.click('Turn off', w.place().all.find((e) => e.className === 'row')!)
-  w.says('Turn off Laptop of Ben?', 'It is disconnected, and the team gets a new key. Ben keeps the other computers.')
+  w.says('Turn off Laptop of Ben?', 'It is disconnected, and the team gets a new key. Ben keeps the other computer.')
 })
 
 test('a change that nobody else made has only its time', async () => {

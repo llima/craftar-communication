@@ -204,7 +204,7 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
   const go = code.length > 0 ? 'b' : 'b go'
   const left = g.how === 'removed'
   const out = g.how === 'left_out'
-  const why = left ? (g.mine ? `You turned it off${at}.` : g.by !== null && `${g.by} removed it${at}.`) : g.how === 'unknown' && 'The server says it does not know this team. It may have been deleted.'
+  const why = left ? (g.mine && g.recovered ? `It was turned off${at}, when ${g.by} came back with the recovery code. If that was not you, tell your team.` : g.mine ? `You turned it off${at}.` : g.by !== null && `${g.by} removed it${at}.`) : g.how === 'unknown' && 'The server says it does not know this team. It may have been deleted.'
   // The person asked for that already, and nothing of it is here to be read
   if (g.copy !== 'here') {
     [reading, deleting] = [false, false]

@@ -699,6 +699,20 @@ test('the person turned this computer off: said as their own act', async () => {
   assert.deepEqual(w.buttons(), ['Delete this copy'])
 })
 
+test('a computer that a recovery turned off does not say that its person did it', async () => {
+  await gone({ mine: true, recovered: true })
+  w.says('It was turned off on 24 Dec, 14:10, when Ana came back with the recovery code. If that was not you, tell your team. What it had received stays here.')
+  w.not('You turned it off')
+  await gone({ mine: true, recovered: true, copy: 'going' })
+  w.says('when Ana came back with the recovery code. If that was not you, tell your team.')
+})
+
+test('who is alone in the team is not told of other people when the copy goes', async () => {
+  await gone({}, 'acme', { alone: true })
+  await w.click('Delete this copy')
+  assert.equal(w.words(), 'Delete the copy on this computer?The messages and keys of acme are deleted from here. This cannot be undone.Delete this copyKeep it')
+})
+
 test('out of the team, the agents\u2019 files can still be removed', async () => {
   await gone()
   w.says('Your agents', 'Skill and programready')
