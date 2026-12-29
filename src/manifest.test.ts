@@ -44,7 +44,7 @@ test('capabilities deep equal the six required ones in order', () => {
 // The panel icon, of one colour: the three balloons of assets/icon.svg scaled by 0.375 to Orca's 24 unit box
 const PANEL_ICON_PATH = 'M9 1.5h6a1.875 1.875 0 0 1 1.875 1.875v3.75a1.875 1.875 0 0 1 -1.875 1.875h-1.688l-1.312 2.25 -1.312 -2.25h-1.688a1.875 1.875 0 0 1 -1.875 -1.875V3.375a1.875 1.875 0 0 1 1.875 -1.875zM3.375 12h6a1.875 1.875 0 0 1 1.875 1.875v3.75a1.875 1.875 0 0 1 -1.875 1.875h-3l-2.625 2.625v-2.625h-0.375a1.875 1.875 0 0 1 -1.875 -1.875V13.875a1.875 1.875 0 0 1 1.875 -1.875zM14.625 12h6a1.875 1.875 0 0 1 1.875 1.875v3.75a1.875 1.875 0 0 1 -1.875 1.875h-0.375v2.625l-2.625 -2.625h-3a1.875 1.875 0 0 1 -1.875 -1.875V13.875a1.875 1.875 0 0 1 1.875 -1.875z'
 
-test('contributes.panels deep equal one panel with the speech bubbles icon', () => {
+test('contributes.panels deep equal one panel with the three balloons as its icon', () => {
   assert.equal(manifest.contributes.panels.length, 1)
   const panel = manifest.contributes.panels[0]
   assert.deepEqual(panel.icon, { path: PANEL_ICON_PATH, mode: 'fill' })
@@ -141,6 +141,18 @@ test('assets/icon.svg has three balloons, each of its colour, and the panel draw
   const svg = balloon(readFileSync(join(ROOT, 'assets/icon.svg'), 'utf8'))
   assert.deepEqual(svg.map((b) => b[1]), ['#E7ECF1', '#E9915A', '#B7A1E8'])
   assert.deepEqual(balloon(readFileSync(join(ROOT, 'src/panel.ts'), 'utf8')), svg)
+  const drawn = readFileSync(join(ROOT, 'src/panel.ts'), 'utf8').split('const logo = ')[1]!.split('\n\n')[0]!
+  assert.deepEqual([...drawn.matchAll(/h\('(\w+)'/g)].map((m) => m[1]), ['svg', 'rect', 'path', 'path', 'path'], 'nothing inside the balloons')
+  // In these paths no number touches the next one, but for the sign of a negative one
+  const numbers = (d: string) => (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number)
+  const letters = (d: string) => d.replace(/[^A-Za-z]/g, '')
+  const whole = svg.map((b) => b[0]).join('')
+  assert.equal(letters(PANEL_ICON_PATH), letters(whole))
+  // The three numbers in the middle of an arc are its turn and its flags, which have no size
+  const sizes = (d: string, by: number) => [...d.matchAll(/([A-Za-z])([^A-Za-z]*)/g)].flatMap((m) => numbers(m[2]!).map((n, i) => (m[1] === 'a' && [2, 3, 4].includes(i % 7) ? n : n * by)))
+  const [scaled, icon] = [sizes(whole, 0.375), sizes(PANEL_ICON_PATH, 1)]
+  assert.equal(icon.length, scaled.length)
+  icon.forEach((n, i) => assert.ok(Math.abs(n - scaled[i]!) <= 0.00051, `${i}: ${n} for ${scaled[i]}`))
 })
 
 const size = (path: string) => {
