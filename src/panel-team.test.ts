@@ -221,6 +221,13 @@ test('the recovery code, and the whole team', async () => {
   assert.deepEqual(acts().at(-1), pressed('delete-team', null, 'del', { typed: 'acme' }))
 })
 
+test('a team of one is deleted with no count of people', async () => {
+  await w.show({ people: [someone('Ana', { me: true, role: 'owner' })] })
+  await w.click('Delete team')
+  w.says('Delete the team acme?Every message is deleted, on the server and on your computers, and nobody can use this team again. For up to 30 days the operator could still restore it, encrypted.')
+  w.not('people')
+})
+
 test('one owner is told, but not to a team of one', async () => {
   await w.show({ oneOwner: true })
   w.says('Your team has one owner. If you lose your computers and the recovery code')
