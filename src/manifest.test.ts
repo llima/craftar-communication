@@ -41,8 +41,8 @@ test('capabilities deep equal the six required ones in order', () => {
   ])
 })
 
-// The panel icon: two speech bubbles scaled by 0.375 to Orca's 24 unit box
-const PANEL_ICON_PATH = 'M5.25 4.5h9a1.88 1.88 0 0 1 1.88 1.88v4.5a1.88 1.88 0 0 1 -1.88 1.88H9l-3 2.63v-2.63h-0.75a1.88 1.88 0 0 1 -1.88 -1.88V6.38a1.88 1.88 0 0 1 1.88 -1.88zM17.63 9.75h1.13a1.88 1.88 0 0 1 1.88 1.88v4.13a1.88 1.88 0 0 1 -1.88 1.88h-0.38v2.63l-3 -2.63H11.63a1.88 1.88 0 0 1 -1.88 -1.88v-1.13h5.25a2.63 2.63 0 0 0 2.63 -2.63z'
+// The panel icon, of one colour: the three balloons of assets/icon.svg scaled by 0.375 to Orca's 24 unit box
+const PANEL_ICON_PATH = 'M9 1.5h6a1.875 1.875 0 0 1 1.875 1.875v3.75a1.875 1.875 0 0 1 -1.875 1.875h-1.688l-1.312 2.25 -1.312 -2.25h-1.688a1.875 1.875 0 0 1 -1.875 -1.875V3.375a1.875 1.875 0 0 1 1.875 -1.875zM3.375 12h6a1.875 1.875 0 0 1 1.875 1.875v3.75a1.875 1.875 0 0 1 -1.875 1.875h-3l-2.625 2.625v-2.625h-0.375a1.875 1.875 0 0 1 -1.875 -1.875V13.875a1.875 1.875 0 0 1 1.875 -1.875zM14.625 12h6a1.875 1.875 0 0 1 1.875 1.875v3.75a1.875 1.875 0 0 1 -1.875 1.875h-0.375v2.625l-2.625 -2.625h-3a1.875 1.875 0 0 1 -1.875 -1.875V13.875a1.875 1.875 0 0 1 1.875 -1.875z'
 
 test('contributes.panels deep equal one panel with the speech bubbles icon', () => {
   assert.equal(manifest.contributes.panels.length, 1)
