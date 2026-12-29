@@ -53,7 +53,7 @@ The plugin never writes it for you. Orca's own `orchestration check`, which the 
 
 ## When the service stops
 
-The service runs on Cloudflare's free plan, whose limits all the teams share. Some are for a day: once they are used up, by any team or by a stranger, the service can stop for everyone until midnight UTC. The room for data is 5 GB for all the teams together, with a smaller limit for each team, and it does not come back at midnight. When it is full, the service can refuse messages, changes and deletions, and let nobody connect, until the operator makes room. While the service is stopped, erasing messages whose time ended can be late too. **Nothing promises that it is up**, or that it goes on: it can stop, refuse new teams or lose recent messages.
+The service runs on Cloudflare's free plan, whose limits all the teams share. Some are for a day: once they are used up, by any team or by a stranger, the service can stop for everyone until midnight UTC. The room for data is 5 GB for all the teams together, and it does not come back at midnight. A team stops taking messages at 800 MB, and a person at 200 MB of what they sent. When it is full, the service can refuse messages, changes and deletions, and let nobody connect, until the operator makes room. While the service is stopped, erasing messages whose time ended can be late too. To make room, the operator may delete a team that has one person, no message and no open invitation, and that nobody used for 30 days: that computer keeps its copy, says that the service does not know the team, and lets you delete it. **Nothing promises that it is up**, or that it goes on: it can stop, refuse new teams or lose recent messages.
 
 The plugin does not know which limit it was. What you see:
 
