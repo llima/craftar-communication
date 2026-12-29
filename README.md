@@ -79,7 +79,7 @@ A team whose owners lost every computer needs two codes to come back: its recove
 ## What was not checked
 
 - **No outside audit** was made of the encryption, the plugin or the service. The algorithms are standard, and their combination is ours.
-- **No legal check** was made of the service against any data protection law, the Brazilian (LGPD) and the European (GDPR) ones included. The databases are in Cloudflare's United States jurisdiction; where Cloudflare keeps the data that can restore them, and where it runs the service's code, was not confirmed. Whether you may put your work or a client's in it is for you to find out.
+- **No legal check** was made of the service against any data protection law, the Brazilian (LGPD) and the European (GDPR) ones included. The databases are in Cloudflare's United States jurisdiction; where Cloudflare keeps the data that can restore them was not confirmed. It may run the service's code in any country, and it logs the ids of the databases outside that jurisdiction. Whether you may put your work or a client's in it is for you to find out.
 - **It was tested on Linux, with Claude Code.** It was not run on macOS or Windows.
 - **A conversation between two people, each on their own computer, was not tested yet**: the tests ran both sides on one computer, with a copy of the service on it. On the real service, creating a team, joining it and deleting it were tested, with one person at both sides, and messages were not.
 
