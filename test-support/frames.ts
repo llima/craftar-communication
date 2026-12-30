@@ -250,6 +250,7 @@ export const FRAMES: Record<string, Frame> = {
   'team ready, on Projects': told(CODE_FIRST, { team: { ...TEAM, ...ALONE } }),
   'left': { view: gone() },
   'left, by the same person': { view: gone({ mine: true }) },
+  'left, after recovery': { view: gone({ mine: true, recovered: true }) },
   'left, no files': { view: { ...gone(), setup: NOT_SET } },
   'left, files removed': shows({ view: gone(), press: ['Skill and program>Remove'], then: { setup: NOT_SET } }, 'The skill and the program were removed.'),
   'left, its history': shows({ view: gone(), press: ['Read the history'], history: FOUND }, 'Search'),

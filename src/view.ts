@@ -57,7 +57,7 @@ export type TeamView = {
 }
 /** `lost`: what the team's log lacks, and `owner` what an owner does about it */
 /** `mine`: this person did it, on another computer of theirs */
-export type GoneView = { mine?: boolean; lost?: ChangeView[]; owner?: string | null; how: 'removed' | 'deleted' | 'unknown' | 'left_out' | 'not_known'; by: string | null; at: string | null; /** What was here: still, being erased (or it was not), or no more */ copy: 'here' | 'going' | 'gone'; /** Why its copy is not erased yet, when only the person can end that */ stopped: string | null; press: Press }
+export type GoneView = { mine?: boolean; recovered?: true; lost?: ChangeView[]; owner?: string | null; how: 'removed' | 'deleted' | 'unknown' | 'left_out' | 'not_known'; by: string | null; at: string | null; /** What was here: still, being erased (or it was not), or no more */ copy: 'here' | 'going' | 'gone'; /** Why its copy is not erased yet, when only the person can end that */ stopped: string | null; press: Press }
 /** `text`: `null` for one that *Changes* does not tell. `by`: empty when nobody else did it. */
 export type ChangeView = { seq: number; at: string; type: string; text: string | null; by: string | null }
 export type SetupView = {
@@ -65,11 +65,13 @@ export type SetupView = {
 }
 export type EnterView = { waiting: 'create' | 'join' | 'recover' | null; text: string | null; stopped: string | null }
 export type View = {
+  /** Nobody else is in the team */ alone?: true
   screen: Screen; teamName: string | null; count: number; online: boolean; notices: Notice[]; say: string | null
   enter: EnterView | null; projects: Projects | null; team: TeamView | null; gone: GoneView | null; setup: SetupView
 }
 
 export const LIST = 50
+const alone = (state: LogState | null, p: Plugin): boolean => state !== null && state.persons.every((x) => x.to !== null || x.id === p.team.me().person)
 /** Of the service (Spec 70), and not of the protocol: codes that are open for people's own computers, and the epochs that a member begins in so many days */
 const [OWN_CODES, ALL_OWN_CODES, EPOCHS, EPOCHS_MS] = [5, 10, 10, 30 * 24 * 60 * 60_000]
 
@@ -106,6 +108,7 @@ export const called = (w: Who): string => (w.short === null ? w.name : `${w.name
 function pendingText(state: LogState | null, w: ReturnType<Changes['waiting']>, who: ReturnType<typeof names>, p: Plugin): string | null {
   if (!w) return null
   if (w.act === 'delete-message') return notDone(w.act, called(who(p.mail.item(w.target ?? '')?.to)))
+  if (w.act === 'delete-team') return notDone(w.act, '', '', alone(state, p))
   const m = state?.machines.find((x) => x.id === w.target)
   return m ? notDone(w.act, called(who(m.person)), shown(m.label)) : notDone(w.act, called(who(w.target)))
 }
@@ -133,7 +136,7 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   // Everything that a button stands on is read at one moment, before anything is waited for
   const setup = setupView(p, look)
   const last = p.farewell()
-  const gone = screen !== 'gone' ? null : last ? { how: last.how, mine: last.mine, by: last.by && called({ id: '', ...last.by }), at: last.at, copy: last.erased ? 'gone' as const : 'going' as const }
+  const gone = screen !== 'gone' ? null : last ? { how: last.how, mine: last.mine, ...(last.recovered && { recovered: true as const }), by: last.by && called({ id: '', ...last.by }), at: last.at, copy: last.erased ? 'gone' as const : 'going' as const }
     : ((g) => g && { ...g, mine: g.by !== null && g.by === p.team.me().person, by: g.by === null ? null : called(who(g.by)), copy: 'here' as const })(p.team.gone())
   const says: Partial<Record<Screen, string>> = { closed: NOTICE.closed, locked: NOTICE.locked }
   // The code that opens the team again if it comes back, before its copy goes. Neither the title nor the text says that a team is there.
@@ -147,6 +150,7 @@ export async function makeView(p: Plugin, look: Look): Promise<View> {
   const projects = screen === 'team' ? await projectsView(p, state) : null
   return {
     screen,
+    ...(alone(state, p) && { alone: true as const }),
     teamName: screen === 'team' || screen === 'gone' ? shownOr(last?.team ?? state?.teamName ?? null) : null,
     count: projects ? projects.projects.reduce((n, x) => n + x.waits, projects.waitsNone) : 0,
     online,

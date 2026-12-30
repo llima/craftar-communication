@@ -1316,6 +1316,47 @@ test('a computer that its own person turned off knows it, also while its copy go
   assert.deepEqual([gone!.copy, gone!.mine], ['going', true])
 })
 
+test('a computer that a recovery turned off knows that, also while its copy goes', async () => {
+  const a = await acme('Ana', ['Cora'])
+  const w = await owner(a)
+  const [t, me] = [a.t, w.plugin.team.me().person!]
+  const m = await newMachine(me)
+  const pub = { id: m.id, sign: (await P.signKey(P.fromB64(m.sign))).pub, box: (await P.boxKey(P.fromB64(m.box))).pub, label: 'New' }
+  const old = t.state.machines.filter((x) => x.person === me && x.to === null).map((x) => x.id)
+  const was = t.recovery.sign
+  await t.newRecovery()
+  // The epoch is for the computer that comes back too, which no record has yet
+  const now = t.state
+  t.state = { ...now, machines: [...now.machines, { ...pub, person: me, invite: null, from: now.seq, to: null }] }
+  const { epoch } = await t.epoch(old)
+  t.state = now
+  const payload = t.payload('recover', m.id, { person: me, machine: pub, machines: old, epoch, recoveryKeys: t.recovery.pubs })
+  const [x, y] = [await P.signPayload('log', was, payload), await P.signPayload('log', await P.signKey(P.fromB64(m.sign)), payload)]
+  const made = await t.keep({ ...x, machineSig: y.sig })
+  await record(a, Promise.resolve(made))
+  await until(async () => (await view(w)).screen === 'gone')
+  const { gone } = await view(w)
+  assert.deepEqual([gone!.how, gone!.mine, gone!.by, gone!.recovered, gone!.copy], ['removed', true, 'Ben', true, 'here'])
+  w.plugin.store.erase = async () => { throw new Error('no') }
+  await asks(w, 'cc.erase', { press: gone!.press })
+  const going = (await view(w)).gone
+  assert.deepEqual([going!.copy, going!.recovered], ['going', true])
+})
+
+test('who is alone in the team, and what a team of one that is not deleted yet says', async () => {
+  const a = await acme()
+  const w = await owner(a)
+  const { team, changes } = w.plugin
+  changes.waiting = () => ({ act: 'delete-team', target: null }) as ReturnType<typeof changes.waiting>
+  const pending = async () => (await view(w)).notices.find((n) => n.kind === 'pending')!.text
+  assert.ok(!('alone' in await view(w)))
+  assert.ok((await pending()).startsWith('The team is not deleted yet. Everyone still has it.'))
+  const [s, me] = [team.state()!, team.me().person]
+  team.state = () => ({ ...s, persons: s.persons.map((p) => (p.id === me ? p : { ...p, to: s.seq })) })
+  assert.equal((await view(w)).alone, true)
+  assert.ok(!(await pending()).includes('Everyone'))
+})
+
 test('the recovery code comes before every warning', async () => {
   const a = await acme()
   const w = await member(a)
