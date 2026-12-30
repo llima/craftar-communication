@@ -116,7 +116,7 @@ export const refusedMessage = (at: string, why: Refusal) => `A message was refus
 export const tooMany = (at: number) => `Too many requests. Try again at ${clock(at)}.`
 
 /** What is still true while a change is not done (Spec 69 section 4.5). `who`: the person it touches; `computer`: its name. */
-export function notDone(act: Act | 'join' | 'create' | 'recover', who = '', computer = ''): string {
+export function notDone(act: Act | 'join' | 'create' | 'recover', who = '', computer = '', alone = false): string {
   const says = {
     remove: `${who} is not removed yet. ${who} is still in the team and can still read new messages.`,
     invite: 'The invitation is not ready yet. Its code shows up here when it works.',
@@ -126,7 +126,7 @@ export function notDone(act: Act | 'join' | 'create' | 'recover', who = '', comp
     'delete-message': `This message is not deleted yet. ${who} still has it.`,
     'turn-off': `${computer} of ${who} is not turned off yet. It can still read and send messages.`,
     recovery: 'The recovery code is not changed yet. The old one still works.',
-    'delete-team': 'The team is not deleted yet. Everyone still has it.',
+    'delete-team': alone ? 'The team is not deleted yet.' : 'The team is not deleted yet. Everyone still has it.',
   } as Partial<Record<typeof act, string>>
   return (says[act === 'computer' ? 'invite' : act] ?? 'This change is not done yet.') + KEEPS
 }

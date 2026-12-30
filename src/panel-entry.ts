@@ -204,7 +204,7 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
   const go = code.length > 0 ? 'b' : 'b go'
   const left = g.how === 'removed'
   const out = g.how === 'left_out'
-  const why = left ? (g.mine ? `You turned it off${at}.` : g.by !== null && `${g.by} removed it${at}.`) : g.how === 'unknown' && 'The server says it does not know this team. It may have been deleted.'
+  const why = left ? (g.mine && g.recovered ? `It was turned off${at}, when ${g.by} came back with the recovery code. If that was not you, tell your team.` : g.mine ? `You turned it off${at}.` : g.by !== null && `${g.by} removed it${at}.`) : g.how === 'unknown' && 'The server says it does not know this team. It may have been deleted.'
   // The person asked for that already, and nothing of it is here to be read
   if (g.copy !== 'here') {
     [reading, deleting] = [false, false]
@@ -223,7 +223,7 @@ export function gone(ui: Ui, g: GoneView): Kid[] {
   ]
   return [
     title,
-    quiet(why, why && ' ', left ? 'What it had received stays here.' : 'Your copy is still on this computer.', left && (g.mine ? ' To come back, make a code on another of your computers.' : g.by !== null && ` To come back, ask ${g.by} for a code.`)),
+    quiet(why, why && ' ', left ? 'What it had received stays here.' : 'Your copy is still on this computer.', left && !g.recovered && (g.mine ? ' To come back, make a code on another of your computers.' : g.by !== null && ` To come back, ask ${g.by} for a code.`)),
     ...code,
     line(left && read('Read the history', 'b go'), turn('Delete this copy', turnTo(true), left ? 'b' : go), !left && read('Keep it')),
     ...(reading ? book(ui) : []),
