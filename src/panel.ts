@@ -18,12 +18,13 @@ import type { View } from './view'
 
 const TABS: Tab[] = ['Projects', 'History', 'Team']
 
-/** The mark, ours */
+/** The mark, ours: the balloons of assets/icon.svg, with nothing inside, since at this size the drawings are only stains */
 const logo = (): Node_ =>
   h('svg', { svg: { class: 'logo', viewBox: '0 0 64 64', 'aria-hidden': 'true' } },
     h('rect', { svg: { width: '64', height: '64', rx: '10', fill: '#0A0E13' } }),
-    h('path', { svg: { d: 'M14 12h24a5 5 0 0 1 5 5v12a5 5 0 0 1-5 5H24l-8 7v-7h-2a5 5 0 0 1-5-5V17a5 5 0 0 1 5-5z', fill: '#E7ECF1' } }),
-    h('path', { svg: { d: 'M47 26h3a5 5 0 0 1 5 5v11a5 5 0 0 1-5 5h-1v7l-8-7H31a5 5 0 0 1-5-5v-3h14a7 7 0 0 0 7-7z', fill: '#E9915A' } }))
+    h('path', { svg: { d: 'M24 4h16a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5h-4.5l-3.5 6-3.5-6h-4.5a5 5 0 0 1-5-5V9a5 5 0 0 1 5-5z', fill: '#E7ECF1' } }),
+    h('path', { svg: { d: 'M9 32h16a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5h-8l-7 7v-7h-1a5 5 0 0 1-5-5V37a5 5 0 0 1 5-5z', fill: '#E9915A' } }),
+    h('path', { svg: { d: 'M39 32h16a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5h-1v7l-7-7h-8a5 5 0 0 1-5-5V37a5 5 0 0 1 5-5z', fill: '#B7A1E8' } }))
 
 let view: View | null = null
 let tab: Tab = 'Projects'

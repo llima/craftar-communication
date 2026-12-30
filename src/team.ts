@@ -18,7 +18,7 @@ export type Warning = 'hidden_change' | 'two_logs' | 'bad_key' | 'bad_log' | 'un
 /** `repaired`: a later epoch opens here */
 export type Warned = { kind: Warning; person?: string; seq?: number; hash?: string; repaired?: true }
 /** `unknown`: the service does not know the team. `left_out`: after a restore, the team's log is not the one that is here. */
-export type Gone = { how: 'removed' | 'deleted' | 'unknown' | 'left_out'; by: string | null; at: string | null }
+export type Gone = { how: 'removed' | 'deleted' | 'unknown' | 'left_out'; by: string | null; at: string | null; /** Its person came back with the recovery code, which turned it off */ recovered?: true }
 /** One for each person or computer that a record touched */
 export type Change = { seq: number; at: string; type: LogRecord['type']; by: string | null; person: string | null; machine: string | null; is: Is }
 /** A `join` of a new `person`; the role given; the days of `settings`; `recovery`: it brought another recovery code */
@@ -347,7 +347,7 @@ export class Team {
     const at = held?.state.deleted ? held.state.seq : held && this.removedAt(this.id())
     if (held && at) {
       const c = held.changes.find((x) => x.seq === at)
-      return { how: held.state.deleted ? 'deleted' : 'removed', by: c?.by ?? null, at: c?.at ?? null }
+      return { how: held.state.deleted ? 'deleted' : 'removed', by: c?.by ?? null, at: c?.at ?? null, ...(c?.type === 'recover' && { recovered: true as const }) }
     }
     const how = this.out() !== null ? 'left_out' : this.unknown ? 'unknown' : null
     return how && { how, by: null, at: null }
