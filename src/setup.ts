@@ -292,16 +292,22 @@ export class Setup {
       if (hash !== null) notes.push({ path: file, why: its(file)?.isSymbolicLink() ? 'link' : 'edited' })
     }
     let more = false
+    let same = true
     if (!blocked && record)
       for (const file of this.files(record.node)) {
-        if (known.has(file.path)) continue
+        if (known.has(file.path)) {
+          if (!record.files.some((f) => f.path === file.path && f.sha256 === file.sha256)) same = false
+          continue
+        }
+        same = false
         // One that is in a folder of ours, and that no record knows
         if (its(file.path)) notes.push({ path: file.path, why: 'edited' })
         // Such as the skill of a Claude Code installed later
         else more = true
       }
 
-    const current = record?.version === this.p.version && !more
+    // By its files too, or a version that changed none would offer them. An update that a crash cut still has to end.
+    const current = !more && (record?.version === this.p.version || (!!record && !record.fresh && same))
     const state = !has ? 'none' : !right ? 'broken' : !alive ? 'no_node' : current ? 'ready' : 'update'
     if (!node) notes.push({ path: '', why: 'node' })
     const hand = state === 'ready' || (state === 'update' && ACCEPTED.includes(record!.protocol))

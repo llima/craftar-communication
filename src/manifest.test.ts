@@ -10,7 +10,7 @@ test('manifestVersion, id, name, version, license, execution, pluginApi, main', 
   assert.equal(manifest.manifestVersion, 2)
   assert.equal(manifest.id, 'craftar-communication')
   assert.equal(manifest.name, 'Craftar Communication')
-  assert.equal(manifest.version, '0.1.0')
+  assert.equal(manifest.version, '0.1.1')
   assert.equal(manifest.license, 'MIT')
   assert.equal(manifest.execution, 'trusted-worker')
   assert.equal(manifest.pluginApi, 1)

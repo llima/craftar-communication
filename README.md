@@ -8,7 +8,7 @@ Messages between people whose agents work on the same project, encrypted end to 
 
 It is for people who use [Orca](https://github.com/stablyai/orca) and let agents work there. One of you asks a question about the project; an agent writes it, or answers it, and each of you reads the text before it goes. Everyone in the team installs the plugin.
 
-**Today (2026-12-29) the service takes no new teams**: *Create a team* answers that none can be created, and you enter only with an invitation from a team that exists, or with a code from the service's operator. This line changes when that does.
+Anyone with the plugin can create a team. The service can stop taking new teams, and the panel says so then.
 
 ## Install
 
@@ -45,7 +45,7 @@ The plugin never writes it for you. Orca's own `orchestration check`, which the 
 
 ## What is kept, and where
 
-- **On the service.** It runs on Cloudflare, and its databases are created in Cloudflare's United States jurisdiction. It keeps the messages, encrypted, for the time the team chose: 12 months at first, and an owner can choose any number of days from 30 on, or no limit. The names, of people removed too, stay for as long as the team exists, and for 30 days after it is deleted. It also keeps, in clear, what *What the operator sees* lists, but for the network addresses, which it does not store. It writes no log of names, codes or content.
+- **On the service.** It runs on Cloudflare, and its databases are created in Cloudflare's United States jurisdiction. It keeps the messages, encrypted, for the time the team chose: 12 months at first, and an owner can choose any number of days from 30 on, or no limit. The names, of people removed too, stay for as long as the team exists, and for 30 days after an owner deletes it. It also keeps, in clear, what *What the operator sees* lists, but for the network addresses, which it does not store. It writes no log of names, codes or content.
 - **On your computer.** The plugin keeps the team, the drafts and the recent messages in its own folder of Orca, encrypted, and the key that opens them among its secrets in Orca. Older messages come back from the service when you scroll or search. The search runs on your computer.
 - **Encrypted**, before they leave your computer: the title and the text of a message. The computers of the team hold the keys, and the recovery code opens the history too; the service has neither. Any of those keys opens every message of its time, and it is the service that gives a message only to who wrote it and who it is for. A computer that was removed keeps the keys it had.
 - **An owner can enter as you.** They have to turn off any computer you have first. Then they can make a code for a new one in your name, and with it read your conversations and write as you. *Changes*, in *Team*, shows everyone in the team who turned off your computers and, once the code is used, that you have a new one and who made its code. Before that only the owners see that there is a code. Your computer says who removed it, when it next connects; the other people get no notice.
@@ -53,9 +53,11 @@ The plugin never writes it for you. Orca's own `orchestration check`, which the 
 
 ## When the service stops
 
-The service runs on Cloudflare's free plan, whose limits all the teams share. Some are for a day: once they are used up, by any team or by a stranger, the service can stop for everyone until midnight UTC. The room for data is 5 GB for all the teams together, and 1 GB for each team, and it does not come back at midnight. When the room for all is full, or for one team its own, the service can refuse messages, changes and deletions, and let nobody connect, until the operator makes room. While the service is stopped, erasing messages whose time ended can be late too. **Nothing promises that it is up**, or that it goes on: it can stop, refuse new teams or lose recent messages.
+The service runs on Cloudflare's free plan, whose limits all the teams share. Some are for a day: once they are used up, by any team or by a stranger, the service can stop for everyone until midnight UTC. The room for data is 5 GB for all the teams together, and 1 GB for each team, and it does not come back at midnight. A team stops taking messages when it keeps 800 MB, and it keeps up to 200 MB of what one person sent: deleting some of yours makes room for you again. When the room for all is full, or for one team its own 1 GB, the service can refuse messages, changes and deletions, and let nobody connect, until the operator makes room. While the service is stopped, erasing messages whose time ended can be late too.
 
-The plugin does not know which limit it was. What you see:
+To make room, the operator may delete a team that was made with no code, never had a second person or a message, has no open invitation and no code from the operator that still works, and to which no computer was connected for 30 days. A computer of that team keeps its copy, says that the service does not know the team, and offers *Delete this copy*. **Nothing promises that the service is up**, or that it goes on: it can stop, refuse new teams or lose recent messages.
+
+When a message is refused because the team reached its 800 MB, or you your 200 MB, the plugin says that it was not sent and asks you to delete old ones that you wrote: it does not know which of the two limits it was. Nor does it know which of the other limits it was. What you see:
 
 - *Offline. Trying again on its own.*, after about a minute with no connection. You can still read what is on this computer.
 - While the connection only looks open, the panel can say nothing for some minutes, or at all: a message that stays in *Leaves when connected* is then the sign.
@@ -92,7 +94,7 @@ Uninstalling does not take you out of the team, and does not delete the skill an
 1. Press *Remove* in *Team*, *Your agents*. With no team, or with one that ended for this computer, it is at the end of the page. It shows up only while files that *Set up* wrote are there, and not while Orca cannot open the key store of your system. Without it, delete the three folders above by hand. A file that somebody changed stays, and the panel names it.
 2. If you copied the rule, delete it from your settings.
 3. Turn this computer off in *Team*, from another computer of yours, or ask an owner to do it: a computer cannot turn itself off. If you are the only owner and this is your only computer, make someone else an owner first, or delete the team. You stay in the list of people, with no computer: to leave for good, ask an owner to press *Remove* at your name.
-4. Keep Orca open and connected until the panel says that this computer left the team. Then press *Delete this copy* and confirm: it erases the messages and the keys kept here. If the team was deleted, the plugin erases them by itself.
+4. Keep Orca open and connected until the panel says that this computer left the team. Then press *Delete this copy* and confirm: it erases the messages and the keys kept here. If an owner deleted the team, the plugin erases them by itself.
 
 Then uninstall it. Orca deletes the plugin's files and the folder of what it saved; whether it also deletes a plugin's secrets was not confirmed, which is why step 4 comes first:
 

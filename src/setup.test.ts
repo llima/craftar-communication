@@ -415,6 +415,107 @@ test('a new version replaces nothing by itself, and Update replaces what still m
   assert.equal(statSync(w.at(`${BASE}/craftar-message`)).mode & 0o777, 0o700)
 })
 
+/** A plugin of another version, in a folder of its own, with one of its files changed or none */
+function other(w: ReturnType<typeof place>, version: string, change?: { file: string; to: (was: string) => string }): void {
+  const plugin = join(w.top, 'plugin ' + version)
+  for (const f of ['program', 'skill']) cpSync(join(PLUGIN, f), join(plugin, f), { recursive: true })
+  if (change) writeFileSync(join(plugin, change.file), change.to(readFileSync(join(plugin, change.file), 'utf8')))
+  w.plugin = plugin
+  w.version = version
+}
+
+test('a new version with the same files is up to date at each start, and writes nothing', async (t) => {
+  const w = place(t)
+  await w.press()
+  const [was, saves] = [tree(w.home), w.saves.length]
+  other(w, '1.0.1')
+  for (let start = 0; start < 3; start++) {
+    const l = await w.make().look()
+    assert.deepEqual([l.state, l.hand, l.notes, l.rule !== null], ['ready', true, [], true], String(start))
+  }
+  assert.deepEqual(tree(w.home), was)
+  assert.equal(w.saves.length, saves)
+  assert.equal(w.record!.version, '1.0.0')
+  // The one after it changed a file
+  next(w)
+  assert.equal((await w.make().look()).state, 'update')
+  assert.equal((await w.press('update')).state, 'ready')
+  assert.equal(w.record!.version, '1.1.0')
+})
+
+test('a new version that changed any one file is an update, which nothing but the press writes', async (t) => {
+  for (const file of ['program/craftar-message.mjs', 'program/craftar-message', 'skill/SKILL.md']) {
+    const w = place(t)
+    await w.press()
+    const [was, saves] = [tree(w.home), w.saves.length]
+    other(w, '1.0.1', { file, to: (text) => text + '\n' })
+    const l = await w.make().look()
+    assert.deepEqual([l.state, l.hand], ['update', true], file)
+    assert.deepEqual(tree(w.home), was, file)
+    assert.equal(w.saves.length, saves, file)
+    assert.equal((await w.press('update')).state, 'ready', file)
+    assert.notDeepEqual(tree(w.home), was, file)
+    assert.equal(w.record!.version, '1.0.1', file)
+  }
+})
+
+test('with the same files in a new version, one gone or edited is still broken, and nobody writes over an edit', async (t) => {
+  const w = place(t)
+  await w.press()
+  const [gone, edited] = [w.at(`${CLAUDE}/SKILL.md`), w.at(`${AGENTS}/SKILL.md`)]
+  other(w, '1.0.1')
+  unlinkSync(gone)
+  assert.deepEqual([(await w.make().look()).state, (await w.make().look()).hand], ['broken', false])
+  assert.ok(!existsSync(gone))
+  writeFileSync(edited, 'mine')
+  for (const act of ['install', 'update'] as const) {
+    const l = await w.press(act)
+    assert.deepEqual([l.state, l.notes], ['broken', [{ path: edited, why: 'edited' }]], act)
+    assert.equal(readFileSync(edited, 'utf8'), 'mine', act)
+    assert.ok(existsSync(gone), act)
+  }
+})
+
+test('with the same files in a new version, a skill folder that was not there before is still offered', async (t) => {
+  const w = place(t)
+  rmSync(w.at('.claude'), { recursive: true })
+  await w.press()
+  other(w, '1.0.1')
+  assert.equal((await w.make().look()).state, 'ready')
+  mkdirSync(w.at('.claude'), { mode: 0o700 })
+  assert.equal((await w.make().look()).state, 'update')
+  assert.ok(!existsSync(w.at('.claude/skills')))
+})
+
+test('an update that stopped before its last record still has to end, though every file is the new one', async (t) => {
+  const w = place(t)
+  await w.press()
+  next(w)
+  w.before = (step) => {
+    if (step === 'last') throw new Error('crash')
+  }
+  await assert.rejects(w.press('update'))
+  w.before = () => {}
+  assert.equal(readFileSync(w.at(`${CLAUDE}/SKILL.md`), 'utf8').endsWith('\n\n'), true)
+  assert.equal((await w.make().look()).state, 'update')
+  assert.equal((await w.press('update')).state, 'ready')
+  assert.deepEqual([w.record!.version, w.record!.fresh], ['1.1.0', undefined])
+})
+
+test('other line ends are another file; on Windows a new version offers nothing', async (t) => {
+  const w = place(t)
+  await w.press()
+  const [was, saves] = [tree(w.home), w.saves.length]
+  other(w, '1.0.1', { file: 'skill/SKILL.md', to: (text) => text.replaceAll('\n', '\r\n') })
+  assert.equal((await w.make().look()).state, 'update')
+  w.platform = 'win32'
+  const l = await w.make().look()
+  assert.deepEqual([l.state, l.hand, l.notes], ['unsupported', false, []])
+  assert.equal((await w.make().update(l)).state, 'unsupported')
+  assert.deepEqual(tree(w.home), was)
+  assert.equal(w.saves.length, saves)
+})
+
 test('an update leaves an edited file, before the click or between the check and the rename', async (t) => {
   for (const when of ['before', 'between']) {
     const w = place(t)
